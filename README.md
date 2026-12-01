@@ -1,8 +1,13 @@
-# ADF — AI Development Framework v5.7
+# ADF — AI Development Framework v5.8
 
 > **語言政策：人看的內容使用繁體中文；機器識別碼與程式代碼維持英文。**
 
 ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「相信可驗證的證據」。透過分析、規格、標準、設計、開發、測試、比對、Traceability 與 Human Gate，降低 AI 誤解需求與 Legacy 行為的風險。
+
+## v5.8.0 重點
+- **專案自訂 Hook**：在專案 `standards/hooks.md` 登記要在哪個階段前後執行的檢查，可設定啟用、必要與適用的 Work Type。指令型 Hook 呼叫專案自己的 `.mjs`／bat／sh／ps1（例如以 ASM 檢查 `.class`），流程型 Hook 由 AI 依自訂流程檔執行（例如 DBA 確認）。新工具 `hooks.mjs` 負責執行與記錄；`module-check.mjs --gate` 新增 `G-13`，結案時重新執行必要的指令型 Hook，並偵測跳步、停用或修改 Hook（`H-01～H-12`）。
+- **範例 Hook 預設不安裝**：`HK-MYBATIS-01`（跨平台 `.mjs`）、`HK-ASM-01`（bat／sh 呼叫專案的 ASM jar）、`HK-DBA-01`（流程型）只能以 `hooks.mjs sample <project> <HK-...>` 指定安裝，一律 `DRAFT` 且全部停用。
+- 沒有登記 Hook 的專案行為與 v5.7.0 相同。由 v5.7 升級見 [v5.7 → v5.8 SOP](docs/upgrades/5.7-to-5.8.md)，版本說明見 [docs/releases/5.8.md](docs/releases/5.8.md)。
 
 ## v5.7.0 重點
 - **Module 檢查工具正式納入強制流程**：共用規範 `core/module-format.md` 正式登錄為單一來源；`adf-development-complete` 結案前強制執行 `module-check.mjs --gate`（`exit 1 BLOCKED` 阻擋、`exit 2` 停止、`exit 3` 交 Human、`exit 0 READY` 進最終 Human Gate），`adf-traceability-check`、`adf-acceptance-checklist`、`adf-ask` 與產出階段 Skill 同步整合自檢。
@@ -190,11 +195,27 @@ node .claude/skills/adf-project-install/scripts/module-check.mjs modules/<module
   - manifest：結構與允許值；`work_item.changes` 與 `base_ref` 起的實際差異。
   - SQL 與 Secret：Verification SQL 只能用 `SELECT`；疑似金鑰或密碼。
   - 覆蓋率：只計已核准的測試，分子與分母都寫出來。
-- 結案預檢依 `adf-development-complete` 的 12 個 Gate 回報「通過／阻擋／待確認／不適用」，結論為 `READY`、`HUMAN_REQUIRED` 或 `BLOCKED`。**工具的結論不等於核准**，結案仍須 Human 確認。
+- 結案預檢依 `adf-development-complete` 的 13 個 Gate（含 `G-13` 專案自訂 Hook）回報「通過／阻擋／待確認／不適用」，結論為 `READY`、`HUMAN_REQUIRED` 或 `BLOCKED`。**工具的結論不等於核准**，結案仍須 Human 確認。
 - exit code：
   - 一般檢查：`0` 沒有錯誤、`1` 有錯誤、`2` 工具無法執行。
   - `--gate`：`0` READY、`1` BLOCKED、`3` HUMAN_REQUIRED。
 - 規則為正式單一來源 `core/module-format.md`；未達標文件調整策略（A／B／C 類與歷史 Module「碰到才轉換」）見 [v5.6 → v5.7 SOP](docs/upgrades/5.6-to-5.7.md)。
+
+### 專案自訂 Hook（v5.8.0）
+
+每個專案的規範不同，有些要用專案自己的工具檢查（例如 Java 以 ASM 檢查 `.class`、公司既有的 bat 檢查程式），有些完全不需要。ADF 不內建檢查內容，只提供插入點、呼叫方式與 Gate 保護：
+
+```bash
+node .claude/skills/adf-project-install/scripts/hooks.mjs run . --module modules/<module-id> --at after:development.backend   # 執行該插入點的 Hook
+node .claude/skills/adf-project-install/scripts/hooks.mjs record . --module modules/<module-id> --hook HK-DBA-01 --result PASS --evidence "DBA 確認，Issue #12"
+node .claude/skills/adf-project-install/scripts/hooks.mjs sample .                                                             # 只列出範例，不寫入
+```
+
+- 登記檔 `standards/hooks.md`（Human 維護，`APPROVED` 才生效）：位置（`before:<階段>`／`after:<階段>`／`before:completion`）、啟用、必要、適用、流程檔、指令（跨平台）、Windows 指令、Unix 指令、逾時。沒有這個檔案時不檢查。
+- 指令型：只執行專案內的腳本，不經過 shell 字串；`0` 通過、`1` 違規、其他為工具錯誤。選出的指令在目前作業系統無法執行時為 `ERROR`，不會略過。本機 bat、CI Linux 時把檢查邏輯寫成 `.mjs`，或放在 jar、bat／sh 只負責呼叫。
+- 流程型：AI 依 `standards/hooks/*.md` 執行後以 `record` 記錄，結案時交 Human 確認。
+- `module-check.mjs --gate` 的 `G-13` 會重新執行必要的指令型 Hook，並偵測跳步、手寫結果、停用或修改 Hook 設定與腳本、檢查工具被修改。只在本機執行只能偵測；需要強制時在 CI 執行 `--gate` 並以 CODEOWNERS 保護 Hook 設定。
+- 規則見 `core/module-format.md` 第 8 節；範例只能以 `hooks.mjs sample <project> <HK-...>` 或 `--all` 指定安裝，寫入前詢問 `[y/N]`，一律 `DRAFT` 且全部停用。
 
 ## Security
 
@@ -268,9 +289,9 @@ ADF_REF=main; t=$(mktemp -d) && curl -fsSL "https://codeload.github.com/chungtsa
 $r='main'; $t=Join-Path $env:TEMP "adf-$(New-Guid)"; Invoke-WebRequest -UseBasicParsing "https://codeload.github.com/chungtsai/adf-framework/zip/$r" -OutFile "$t.zip"; Expand-Archive "$t.zip" $t; & (Get-ChildItem "$t\*\scripts\install.ps1").FullName; Remove-Item -Recurse -Force $t, "$t.zip"
 ```
 
-`ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.7.0）安裝，才能留下 `skills-lock.json` 來源紀錄。
+`ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.8.0）安裝，才能留下 `skills-lock.json` 來源紀錄。
 
-腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.7.0 全部 34 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
+腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.8.0 全部 34 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
 
 安裝完成後的位置（Claude Code 預設）：
 
@@ -401,7 +422,7 @@ irm https://raw.githubusercontent.com/chungtsai/adf-framework/main/scripts/stand
 
 ## 既有專案：移轉與升級
 
-統一使用專案層級 `npx skills`。正式版本指令、手動來源轉接、前置備份與回復，從 v5.0 導入見 [v5.0 → v5.1 SOP](docs/upgrades/5.0-to-5.1.md)，從 v5.1 升級見 [v5.1 → v5.2 SOP](docs/upgrades/5.1-to-5.2.md)，從 v5.2 升級見 [v5.2 → v5.3 SOP](docs/upgrades/5.2-to-5.3.md)，從 v5.3 升級見 [v5.3 → v5.4 SOP](docs/upgrades/5.3-to-5.4.md)，從 v5.4 升級見 [v5.4 → v5.5 SOP](docs/upgrades/5.4-to-5.5.md)，從 v5.5 升級見 [v5.5 → v5.6 SOP](docs/upgrades/5.5-to-5.6.md)，從 v5.6 升級見 [v5.6 → v5.7 SOP](docs/upgrades/5.6-to-5.7.md)。v5.7.0 tag 發佈前，main 分支僅為候選版。
+統一使用專案層級 `npx skills`。正式版本指令、手動來源轉接、前置備份與回復，從 v5.0 導入見 [v5.0 → v5.1 SOP](docs/upgrades/5.0-to-5.1.md)，從 v5.1 升級見 [v5.1 → v5.2 SOP](docs/upgrades/5.1-to-5.2.md)，從 v5.2 升級見 [v5.2 → v5.3 SOP](docs/upgrades/5.2-to-5.3.md)，從 v5.3 升級見 [v5.3 → v5.4 SOP](docs/upgrades/5.3-to-5.4.md)，從 v5.4 升級見 [v5.4 → v5.5 SOP](docs/upgrades/5.4-to-5.5.md)，從 v5.5 升級見 [v5.5 → v5.6 SOP](docs/upgrades/5.5-to-5.6.md)，從 v5.6 升級見 [v5.6 → v5.7 SOP](docs/upgrades/5.6-to-5.7.md)，從 v5.7 升級見 [v5.7 → v5.8 SOP](docs/upgrades/5.7-to-5.8.md)。v5.8.0 tag 發佈前，main 分支僅為候選版。
 
 官方範本各自只有一個 owner，資源清單位於 `skills/adf-project-install/references/resources.json`；不建立專案 `.adf/templates/` 或客製範本。共用 Review 也採單一來源。規範範例歸位至 authoring Skills 的 assets，專案實際規範維持 `standards/`。
 

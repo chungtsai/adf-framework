@@ -31,6 +31,7 @@ description: ADF 統一開發 Orchestrator，依 NEW、CHANGE、MIGRATION 與 In
 
 ## Module 檢查與結案前哨
 
+- 專案有 `APPROVED` 的 `standards/hooks.md` 時，路由到下一個 Stage 前先確認該 Stage 的 `before:` Hook 已通過（`hooks.mjs run --at before:<階段>`）；未通過時先處理 Hook，不跳過。
 - 進入 `adf-development-complete` 前，強制經由 `module-check.mjs --gate`（規則見 `core/module-format.md`）預檢；`BLOCKED` 時依問題分類退回對應 Stage，不得直接結案。
 - 針對既有已完成 Module 僅需修正格式或拆列 `traceability.md`（不改變行為）時，建立 `Documentation Retrofit CHANGE`（`behavior.change_allowed: false`），不進入實作 Stage。
 

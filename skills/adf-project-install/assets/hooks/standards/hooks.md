@@ -1,7 +1,7 @@
 ---
 id: HOOKS
 status: DRAFT
-source: adf-framework/template/hooks/hooks.md
+source: adf-framework/template/hooks/standards/hooks.md
 ---
 # 專案自訂 Hook
 

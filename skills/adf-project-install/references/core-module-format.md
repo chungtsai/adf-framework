@@ -7,7 +7,7 @@
 閘門檢查由程式化的 `adf-project-install/scripts/module-check.mjs` 執行，確保同一 Module 的格式、ID 連結、覆蓋率與結案預檢結果一致且可重現。本規範只規範**程式需要讀取的部分**；表格以外的說明文字與補充章節不受限制。
 
 1. **向下相容**：既有 Module 範本表格原樣有效，不自動撤銷已核准狀態。
-2. **工具只報告事實**：`module-check.mjs` 只讀檔案，不改寫任何 Artifact，也不將任何項目標記為 `APPROVED`。
+2. **工具只報告事實**：`module-check.mjs` 不改寫任何 Artifact，也不將任何項目標記為 `APPROVED`。唯一例外是 `--gate` 會依專案 `standards/hooks.md` 重新執行必要的指令型 Hook，並把結果寫入 `verification/hooks.md`（第 8 節）。
 3. **單一解析器**：框架檢查工具與外部整合工具應依本規範或 `module-check.mjs --json`（format 1）解析。
 
 ## 1. 通用規則
@@ -93,14 +93,15 @@
 ### 6.1 執行方式
 ```bash
 node <skill-root>/scripts/module-check.mjs modules/<module-id>          # 產出階段自檢與覆蓋率
-node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate   # 結案預檢（G-01～G-12）
+node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate   # 結案預檢（G-01～G-13）
 node <skill-root>/scripts/module-check.mjs modules/<module-id> --json   # 機器可讀 JSON（format 1）
 ```
 
 - **格式（`L-01～L-14`）**：欄數、缺欄、ID 語法／重複、狀態值、前綴與章節、範圍寫法、`L-08` 非 `SELECT` 的 Verification SQL、`L-09` 疑似 Secret、`L-10` 單值欄多 ID、`L-11` 非 ID 文字、`L-12` 不允許前綴、`L-13` 混用寫法、`L-14` 必要欄空白。
 - **連結（`R-01～R-09`）**：ID 不存在、TC↔FS 不一致、孤兒 REQ/Rule/TC、`changes` 定義矛盾、`changes` 與 `base_ref` 實際差異不一致（`REVIEW_REQUIRED`）、引用未核准規範、狀態矛盾、`specification.md` 失效引用、有效列引用 `REMOVED`。
+- **專案自訂 Hook（`H-01～H-12`）**：見第 8 節；專案沒有 `standards/hooks.md` 或不是 `APPROVED` 時不檢查。
 - **覆蓋率**：計算 Requirement、Rule（BR/VAL/Q/UI）、Scenario、本次變更、Legacy 行為、驗收、執行結果；只計已核准（`APPROVED`/`VERIFIED`）TC；分母為 0 寫「不適用」，百分比無條件捨去。
-- **結案預檢（`G-01～G-12`）**：依序檢查格式與連結、Review/Approval、Blockers、Stage 狀態、未定案項目、測試執行結果、Traceability、Legacy 比對、Functional Scenario、規格書、驗收、Standards 適用性。
+- **結案預檢（`G-01～G-13`）**：依序檢查格式與連結、Review/Approval、Blockers、Stage 狀態、未定案項目、測試執行結果、Traceability、Legacy 比對、Functional Scenario、規格書、驗收、Standards 適用性、專案自訂 Hook。`G-01` 不計 `H-*`，由 `G-13` 判定。
 
 ### 6.2 強制檢核與 Exit Code 處置
 
@@ -117,11 +118,111 @@ node <skill-root>/scripts/module-check.mjs modules/<module-id> --json   # 機器
 
 | 分類 | 典型代碼 | 調整作法 | 紅線（禁止事項） |
 | --- | --- | --- | --- |
-| **A 類：純格式／寫法問題** | `L-01～L-03`、`L-06`、`L-13`、`L-14`、`M-01`、殘留範本範例列 | 內容與行為未變時直接修正排版、補標題欄或刪範例列；依 `core/invariants.md` 不登記 `work_item.changes`，不撤銷核准。 | 不得藉格式修正偷改需求或預期行為。 |
-| **B 類：追溯／紀錄未對齊** | `L-10`、`R-02`、`R-04`、`R-05`、`R-08`、`M-06`、`M-07` | 依可查證證據對齊並填寫 `Evidence` 欄；`R-05` 維持 `REVIEW_REQUIRED` 交 Human 確認。已完成 Module 走 Documentation Retrofit CHANGE。 | 嚴禁將舊列單一 Result 複製給拆開的多個 TC（查無證據填 `NOT_RUN`）；不得自動修正 `changes` 掩蓋 `R-05`。 |
-| **C 類：實質缺漏／合規風險** | `L-08`、`L-09`、`R-01`、`R-03`、`R-06`、`R-09`、`G-02/G-05/G-06/G-11` | **強制阻擋**，退回對應 Skill 補測、移除 Secret、修正 SQL 或補齊 Q&A，重走對應 Human Gate。 | 嚴禁刪列洗綠報告（刪除須保留列並標 `REMOVED`）；嚴禁弱化 Expected Result。 |
+| **A 類：純格式／寫法問題** | `L-01～L-03`、`L-06`、`L-13`、`L-14`、`M-01`、`H-01～H-03`、殘留範本範例列 | 內容與行為未變時直接修正排版、補標題欄或刪範例列；依 `core/invariants.md` 不登記 `work_item.changes`，不撤銷核准。 | 不得藉格式修正偷改需求或預期行為。 |
+| **B 類：追溯／紀錄未對齊** | `L-10`、`R-02`、`R-04`、`R-05`、`R-08`、`M-06`、`M-07`、`H-06`、`H-07`、`H-08` | 依可查證證據對齊並填寫 `Evidence` 欄；`R-05` 維持 `REVIEW_REQUIRED` 交 Human 確認。已完成 Module 走 Documentation Retrofit CHANGE。 | 嚴禁將舊列單一 Result 複製給拆開的多個 TC（查無證據填 `NOT_RUN`）；不得自動修正 `changes` 掩蓋 `R-05`。 |
+| **C 類：實質缺漏／合規風險** | `L-08`、`L-09`、`R-01`、`R-03`、`R-06`、`R-09`、`H-04`、`H-05`、`H-09`、`H-10`、`H-12`、`G-02/G-05/G-06/G-11/G-13` | **強制阻擋**，退回對應 Skill 補測、移除 Secret、修正 SQL 或補齊 Q&A，重走對應 Human Gate。 | 嚴禁刪列洗綠報告（刪除須保留列並標 `REMOVED`）；嚴禁弱化 Expected Result。 |
 
 ### 既有 Module 的漸進轉換
 - **新建 Module**：套用無範例列範本，各 Stage 自檢，結案前 `--gate` 不得為 `BLOCKED`。
-- **升版前 Active Work Item**：缺 5.5.0 欄位維持 `INFO`/`HUMAN`；A 類格式債務可經 Human 以「有條件通過」記入 `blockers` 轉後續 `CHANGE`，但 **`L-08`、`L-09`、`G-02`、`G-05`、`G-06` 一律不得豁免**。
+- **升版前 Active Work Item**：缺 5.5.0 欄位維持 `INFO`/`HUMAN`；A 類格式債務可經 Human 以「有條件通過」記入 `blockers` 轉後續 `CHANGE`，但 **`L-08`、`L-09`、`G-02`、`G-05`、`G-06`、`G-13` 一律不得豁免**（個別 Hook 的例外只能經 `WAIVED` 由 Human 核准）。
 - **已完成歷史 Module**：採「碰到才轉換（Touch-to-Migrate）」，維持既有核准不動，下次 `CHANGE` 修改該檔時順手正規化；或另開 **Documentation Retrofit CHANGE**（`behavior.change_allowed: false`），依序採信 `comparison.md`、自動化測試報告（含 TC ID）、測試管理系統紀錄、Human 簽核紀錄拆列並填入 `Evidence`，查無紀錄填 `NOT_RUN`，經 Traceability Human Gate 確認完成。
+
+## 8. 專案自訂 Hook（v5.8.0 起）
+
+專案可以在任一階段的前後插入自己的檢查。ADF 只規定登記格式、插入點、呼叫方式與判定規則；檢查內容（例如以 ASM 檢查 `.class`、呼叫公司既有的 bat／sh 工具、DBA 確認）由專案擁有。**沒有 `standards/hooks.md` 的專案行為與 v5.7.0 完全相同。**
+
+工具：`adf-project-install/scripts/hooks.mjs`（執行、記錄、安裝範例）與 `module-check.mjs`（`H-*`、`G-13`）。
+
+### 8.1 檔案
+
+| 檔案 | 位置 | 維護者 | 用途 |
+|---|---|---|---|
+| Hook 登記檔 | 專案 `standards/hooks.md` | Human | frontmatter `status: APPROVED` 才生效；「Hook 清單」表格 |
+| Hook 流程檔 | 專案 `standards/hooks/<名稱>.md` | Human | 給 AI 的執行說明：要讀什麼、失敗怎麼修正、要記錄什麼 |
+| Hook 腳本 | 專案內（建議 `tools/adf/hooks/`） | Human | 機械判定，以結束代碼回報 |
+| 執行紀錄 | Module `verification/hooks.md` | `hooks.mjs` | 第一次記錄時自動建立；只新增、不修改既有列 |
+| 執行 log | 專案 `.adf/hook-logs/<work_item>/` | `hooks.mjs` | 輸出最後 200 行、結果 JSON、異動檔案清單 |
+
+「Hook 清單」欄位（粗體為必要）：**Hook**（`HK-<名稱>-<nn>`）、**位置**（8.2）、**啟用**（`Y`／`N`）、**必要**（`Y`：未通過即阻擋；`N`：只產生 `WARN`）、**適用**（`NEW`、`CHANGE`、`MIGRATION` 的組合或 `全部`）、**說明**、流程（相對於 `standards/`）、指令（跨平台）、Windows 指令、Unix 指令、逾時（秒，預設 600）、Standard。三個指令欄都空白的是**流程型** Hook，`流程` 必填；其餘是**指令型**。
+
+### 8.2 插入點
+
+| 階段 | manifest `status` | 主要對應的 Skill |
+|---|---|---|
+| `analysis` | `analysis` | `adf-requirement-analysis`、`adf-business-rule`、`adf-query-analysis`、`adf-legacy-analysis`、`adf-target-analysis`、`adf-refactor-analysis`、`adf-security-analysis` |
+| `specification` | `specification` | `adf-screen-specification` |
+| `standards` | `standards` | `adf-standards-applicability` |
+| `prototype` | `prototype.status` | `adf-frontend-prototype`、`adf-prototype-review` |
+| `design` | `design` | `adf-development-design` |
+| `development` | `development.backend` 與 `development.frontend` | 兩者都完成才算完成 |
+| `development.backend` | `development.backend` | `adf-backend-development` |
+| `development.frontend` | `development.frontend` | `adf-frontend-development` |
+| `test_generation` | `verification.test_generation` | `adf-test-generation` |
+| `execution` | `verification.execution` | `adf-new-test` |
+| `security` | `verification.security` | `adf-security-verification` |
+| `legacy_baseline` | `verification.legacy_baseline` | `adf-legacy-baseline` |
+| `normalization` | `verification.normalization` | `adf-result-normalization` |
+| `comparison` | `verification.comparison` | `adf-result-comparison` |
+| `traceability` | `verification.traceability` | `adf-traceability-check` |
+| `acceptance` | `verification.acceptance` | `adf-acceptance-checklist` |
+| `completion` | 結案 | `adf-development-complete`（只有 `before:completion`） |
+
+- 插入點寫成 `before:<階段>` 或 `after:<階段>`。階段為 `not_applicable` 時該階段的 Hook 略過。
+- 階段完成（`done`／`passed`）時，其 `before:` 與 `after:` 都視為「已到達」；`before:completion` 只在 `--gate` 時到達。
+
+### 8.3 指令型 Hook 的呼叫規格
+
+- 指令欄是**專案內的腳本**加上固定參數（空白分隔，只允許英數與 `. _ / : = @ + , -`）；不經過 shell 字串，不支援引號、管線、重新導向。路徑不得含 `..` 或 symlink。
+- 依目前作業系統選擇：專用欄（Windows 指令／Unix 指令）優先，其次「指令」欄。依副檔名執行：`.mjs`／`.js` 以同一個 Node（任何作業系統）、`.bat`／`.cmd` 以 `cmd.exe /d /c`（只限 Windows）、`.ps1` 以 `powershell.exe`（Windows）或 `pwsh`（Linux／macOS）、`.sh` 以 `bash`（不支援 Windows）。**選出的指令在目前作業系統無法執行時為 `ERROR`，不會略過**；本機用 bat、CI 用 Linux 時，檢查邏輯改寫成 `.mjs`，或把邏輯放在 jar 等跨平台程式、bat／sh 只負責呼叫。
+- 工作目錄為專案根目錄；環境變數：`ADF_PROJECT`、`ADF_MODULE`、`ADF_WORK_ITEM`、`ADF_WORK_TYPE`、`ADF_HOOK`、`ADF_POSITION`、`ADF_BASE_REF`、`ADF_CHANGED_FILES`（`base_ref` 到工作目錄的異動檔案清單檔，一行一個、相對專案根目錄；沒有版控時為空檔）、`ADF_RESULT`（可寫入結果 JSON 的路徑）。
+- 結束代碼：`0` 為 `PASS`、`1` 為 `FAIL`，其他、逾時或無法啟動為 `ERROR`。
+- 結果 JSON（選用）：`{"format": 1, "summary": "…", "findings": [{"rule": "DEV-…-R1", "file": "…", "line": 1, "message": "…"}]}`；以結束代碼為準。
+
+### 8.4 執行與記錄
+
+```bash
+node <skill-root>/scripts/hooks.mjs run    <project> --module modules/<id> --at <插入點>   # 執行該插入點的指令型 Hook，列出流程型 Hook
+node <skill-root>/scripts/hooks.mjs run    <project> --module modules/<id> --all           # 所有已到達插入點
+node <skill-root>/scripts/hooks.mjs record <project> --module modules/<id> --hook <HK-*> --result PASS|FAIL|WAIVED|NOT_APPLICABLE --evidence <說明> [--approval <核准人與理由>]
+node <skill-root>/scripts/hooks.mjs list   <project> [--module modules/<id>]
+```
+
+- `run` 的 exit code：`0` 必要 Hook 都通過；`1` 有必要 Hook `FAIL`／`ERROR`（不得進入或標為完成）；`3` 有流程型 Hook 待執行或記錄；`2` 工具無法執行。
+- 指令型 Hook 的結果只能由 `run` 寫入；`record` 只用於流程型 Hook，以及經 Human 核准的豁免（`WAIVED`，`--approval` 必填）。
+- 執行紀錄欄位：**Work Item**、**Hook**、**位置**、**Result**（`PASS`、`FAIL`、`ERROR`、`WAIVED`、`NOT_RUN`、`NOT_APPLICABLE`）、**Commit**（HEAD；有未提交修改時加 `+dirty`）、時間、**執行者**（`hooks.mjs` 或 `AI`）、Evidence、核准。同一 Work Item、同一 Hook 以最後一列為準。
+
+### 8.5 檢查代碼與結案預檢
+
+| 代碼 | 條件 | 等級 |
+|---|---|---|
+| `H-01` | `hooks.md` 格式錯誤（缺欄、ID 重複、插入點不在清單、`Y`／`N`、適用、腳本類型、參數字元、逾時） | `ERROR` |
+| `H-02` | 流程型 Hook 沒有流程檔，或流程檔不存在 | `ERROR` |
+| `H-03` | 腳本不存在、在專案外或經過 symlink | `ERROR` |
+| `H-04` | 跳步：階段已完成但必要 Hook 沒有通過紀錄。Hook 在 `base_ref` 時已登記、或位置是 `before:completion` 時為 `ERROR`；本 Work Item 期間才登記時為 `WARN`（交 Human） | `ERROR`／`WARN` |
+| `H-05` | 指令型 Hook 的紀錄不是 `hooks.mjs` 寫入（`ERROR`）；紀錄的 Commit 不是目前 HEAD（`WARN`，結案時會重跑） | 依情況 |
+| `H-06` | `WAIVED` 沒有核准人與理由（`ERROR`）；有寫明時交 Human 確認（`WARN`） | 依情況 |
+| `H-07` | 本次範圍（`base_ref` → 工作目錄）內修改了 `hooks.md`、流程檔或 Hook 腳本 | `WARN`（交 Human） |
+| `H-08` | 本次範圍內 Hook 被刪除、啟用或必要改為 `N`、適用範圍縮小、位置或指令變更，或 `hooks.md` 被刪除、不再是 `APPROVED` | `WARN`（交 Human） |
+| `H-09` | 最後結果是 `FAIL` | 必要：`ERROR`；非必要：`WARN` |
+| `H-10` | 最後結果是 `ERROR`（含逾時、這個作業系統沒有指令） | 必要：`ERROR`；非必要：`WARN` |
+| `H-11` | 紀錄中有未登記的 Hook | `WARN` |
+| `H-12` | `--gate` 時 `adf-project-install` 的檔案與 `skills-lock.json` 的 `computedHash` 不同（`ERROR`）；本次範圍內修改了 `skills-lock.json`（`WARN`） | 依情況 |
+
+`G-13 專案自訂 Hook`：`--gate` 先重新執行所有已到達插入點（含 `before:completion`）的必要指令型 Hook，不採用既有紀錄；已核准豁免（`WAIVED`）的除外。有任何 `H-*` 的 `ERROR` 為 `BLOCKED`；有 `H-04`／`H-06`／`H-07`／`H-08`／`H-12` 的 `WARN`、必要流程型 Hook 的 `PASS` 或 `NOT_APPLICABLE`（工具無法判斷內容）時為 `HUMAN`；其餘為 `PASS`。
+
+只在本機執行只能偵測、無法保證：AI 與工具在同一個環境。需要強制時，在 CI 以 `skills-lock.json` 的 `ref` 對應的正式版工具執行 `--gate`，並把 `standards/hooks.md`、`standards/hooks/`、Hook 腳本目錄與 `skills-lock.json` 列入 CODEOWNERS。
+
+### 8.6 範例 Hook（預設不安裝）
+
+`adf-project-install/assets/hooks/` 提供三個範例：`HK-MYBATIS-01`（跨平台 `.mjs`，檢查 MyBatis `${}`）、`HK-ASM-01`（bat／sh 呼叫專案自行開發的 ASM 規則 jar）、`HK-DBA-01`（流程型，DBA 確認）。範例**不會**隨 `install`、`update`、`standards` 安裝，只能以獨立指令並指定範例安裝：
+
+```bash
+node <skill-root>/scripts/hooks.mjs sample <project>                                     # 只列出，不寫入
+node <skill-root>/scripts/hooks.mjs sample <project> HK-MYBATIS-01,HK-ASM-01 --dry-run   # 預覽
+node <skill-root>/scripts/hooks.mjs sample <project> HK-MYBATIS-01,HK-ASM-01             # 寫入前詢問 [y/N]；--yes 或 ADF_YES=1 略過
+node <skill-root>/scripts/hooks.mjs sample <project> --all
+```
+
+- 寫入的 `hooks.md` 一律 `status: DRAFT`、每個 Hook「啟用」為 `N`；Human 讀過腳本、啟用需要的 Hook、改成 `APPROVED` 後才生效。
+- 只新增：同路徑已存在就略過；`standards/hooks.md` 已存在時不修改，只印出所選範例的登記列。`.bat` 以 CRLF、其他以 LF 寫入；缺少 `.gitattributes` 設定時提示要加的行。
+- 沒有互動終端又沒有 `--yes` 時停止，不寫入。需要專案已安裝 ADF（有 `.adf/migration.json`）。

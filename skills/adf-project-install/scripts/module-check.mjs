@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// ADF Module 檢查工具：格式與 SQL／Secret（L-*）、manifest 結構（M-*）、連結與版控差異（R-*）檢查，以及覆蓋率與結案預檢。
-// 規則依共用規範 core/module-format.md；只讀檔案、不修改任何 Artifact，也不判定核准。
+// ADF Module 檢查工具：格式與 SQL／Secret（L-*）、manifest 結構（M-*）、連結與版控差異（R-*）、專案自訂 Hook（H-*）檢查，以及覆蓋率與結案預檢。
+// 規則依共用規範 core/module-format.md；不修改任何 Artifact，也不判定核准。
+// 例外：--gate 時依專案 standards/hooks.md 重新執行必要的指令型 Hook（hooks.mjs），結果寫入 verification/hooks.md。
 // 用法：node module-check.mjs <module-dir> [--project <專案根目錄>] [--json] [--no-git] [--gate]
 // exit code：0 沒有 ERROR；1 有 ERROR；2 工具無法執行（找不到 Module、manifest 超出 YAML 子集等）
 // --gate（結案預檢）：0 READY；1 BLOCKED；3 HUMAN_REQUIRED；2 工具無法執行
@@ -9,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {hookChecks} from './hooks.mjs';
 
 export const FORMAT = 1;
 
@@ -819,6 +821,14 @@ export function checkModule(moduleDir, opts = {}) {
   // M-09／R-05：版控
   if (manifest && opts.git !== false) gitChecks({dir, manifest, defs, add});
 
+  // H-*：專案自訂 Hook（core/module-format.md 第 8 節）；--gate 時先重新執行必要的指令型 Hook
+  let hookGate = null;
+  if (manifest && opts.hooks !== false && project) {
+    const hc = hookChecks({root: fs.realpathSync(project), moduleDir: dir, manifest, gate: !!opts.gate, gitEnabled: opts.git !== false, platform: opts.platform});
+    findings.push(...hc.findings);
+    hookGate = hc.gate;
+  }
+
   // R-08：規格書（Read Model）
   const spec = read('specification.md');
   if (spec !== null) {
@@ -846,7 +856,7 @@ export function checkModule(moduleDir, opts = {}) {
     summary, findings,
     coverage: computeCoverage({defs, rowsBy, manifest}),
   };
-  if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read});
+  if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read, hookGate});
   Object.defineProperty(result, 'defs', {value: defs, enumerable: false}); // 供 R-05 讀 base_ref 版本用，不輸出
   return result;
 }
@@ -856,7 +866,7 @@ export function checkModule(moduleDir, opts = {}) {
 // 工具只報告事實：結論為 READY 也只代表沒有找到阻擋項目，結案仍須 Human 在 Development Complete Gate 確認。
 export const GATE_STATES = {PASS: '通過', BLOCKED: '阻擋', HUMAN: '待確認', NOT_APPLICABLE: '不適用'};
 
-export function computeGate({manifest, defs, findings, coverage, read}) {
+export function computeGate({manifest, defs, findings, coverage, read, hookGate = null}) {
   const gates = [];
   const gate = (id, name, state, reasons = []) => gates.push({id, name, state, reasons: reasons.filter(Boolean)});
   const m = manifest || {};
@@ -867,7 +877,7 @@ export function computeGate({manifest, defs, findings, coverage, read}) {
   const done = v => DONE.includes(v);
 
   // G-01 檢查工具
-  const errors = findings.filter(f => f.level === 'ERROR');
+  const errors = findings.filter(f => f.level === 'ERROR' && !f.code.startsWith('H-')); // H-* 由 G-13 判定
   const byCode = [...new Set(errors.map(f => f.code))];
   gate('G-01', '格式、manifest 與連結檢查', errors.length ? 'BLOCKED' : 'PASS',
     errors.length ? [`有 ${errors.length} 個錯誤（${byCode.join('、')}），請先修正`] : ['沒有錯誤']);
@@ -997,6 +1007,10 @@ export function computeGate({manifest, defs, findings, coverage, read}) {
   gate('G-12', 'Standards 適用性', conflicts.length ? 'BLOCKED' : std === null ? 'HUMAN' : 'PASS',
     conflicts.length ? [`有衝突、尚待 Human 決定：${list(conflicts)}`] : std === null ? ['沒有 spec/standards.md，請 Human 確認本 Module 不適用任何專案規範'] : ['沒有衝突']);
 
+  // G-13 專案自訂 Hook
+  if (hookGate) gates.push(hookGate);
+  else gate('G-13', '專案自訂 Hook', 'PASS', ['找不到專案根目錄，未檢查專案 Hook']);
+
   const count = s => gates.filter(g => g.state === s).length;
   const verdict = count('BLOCKED') ? 'BLOCKED' : count('HUMAN') ? 'HUMAN_REQUIRED' : 'READY';
   return {verdict, blocked: count('BLOCKED'), human: count('HUMAN'), gates};
@@ -1071,7 +1085,7 @@ function gitChecks({dir, manifest, defs, add}) {
       fs.mkdirSync(path.dirname(target), {recursive: true});
       fs.writeFileSync(target, content);
     }
-    baseDefs = checkModule(tmp, {git: false, secrets: false, manifest: false, project: tmp}).defs;
+    baseDefs = checkModule(tmp, {git: false, secrets: false, manifest: false, project: tmp, hooks: false}).defs;
   } catch (e) {
     add('WARN', 'R-05', F, null, null, `無法解析 base_ref（${String(base).slice(0, 12)}）時的 Module，略過實際差異比對：${e.message}`);
     return;

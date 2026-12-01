@@ -56,3 +56,6 @@ description: 建立或修訂跨 Module 可重用的 Development Standard。
 3. 先執行 `project.mjs STANDARDS <project> --select <項目> --dry-run`，列出將寫入的檔案（含共用規範，例如 `DEV-SEC-TOKEN-001`）與狀態（預設 `DRAFT`），經 Human 確認後才執行 `project.mjs STANDARDS <project> <pack-id> --status DRAFT` 寫入。
 4. 寫入後提醒：審查 DRAFT 規範，核准後以 `adf-standard-impact-analysis` 檢查既有 Module 的影響。
 5. 要求的規範不在目前安裝版本的清單中時，說明需先以一鍵更新取得新版 ADF，不自行從其他來源複製。
+
+## 以 Hook 自動檢查規範
+規範中能機械判定的規則（例如禁止 MyBatis `${}`、禁用 API），可在專案 `standards/hooks.md` 登記指令型 Hook，於 `after:development.backend` 等階段自動檢查；Hook 的 `Standard` 欄填對應的 `DEV-*`／`MIG-*`，腳本輸出的 `findings.rule` 填子項 ID（`<id>-R<n>`）。格式與判定見 `core/module-format.md` 第 8 節；範例以 `hooks.mjs sample <project>` 列出，由 Human 指定才安裝。語意類規則（權限、資料範圍）仍以審查與測試驗證，不因 Hook 通過就視為符合。

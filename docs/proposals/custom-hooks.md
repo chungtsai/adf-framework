@@ -1,6 +1,6 @@
 # ADF 專案自訂 Hook 與 Gate 保護（草案）
 
-> 狀態：草案，尚未納入任何 Skill、`core/module-format.md` 或 `resources.json`。採用後預計併入 `core/module-format.md`（owner：`adf-project-install`），由新工具 `hooks.mjs` 與 `module-check.mjs` 實作。
+> 狀態：**已於 v5.8.0 採用**。正式規範是 `core/module-format.md` 第 8 節，實作為 `adf-project-install/scripts/hooks.mjs` 與 `module-check.mjs`；本文件保留為設計紀錄，與正式規範不同時以正式規範為準（差異見第 14 節）。
 
 ## 0. 目的與範圍
 
@@ -347,7 +347,7 @@ AI 與工具在同一個環境，可以修改任何檔案，所以**只在本機
 
 ### 10.1 範例內容
 
-範例放在本草案的 `docs/proposals/custom-hooks/samples/`，目錄結構與安裝到專案後相同。採用後移到 owner Skill `adf-project-install/assets/hooks/`，並登錄 `resources.json`（resource key `template/hooks/*`）。
+範例放在 owner Skill `adf-project-install/assets/hooks/`，目錄結構與安裝到專案後相同，並登錄 `resources.json`（resource key `template/hooks/*`）。
 
 | 檔案（安裝後位置） | Hook | 類型 | 用途 |
 |---|---|---|---|
@@ -485,3 +485,13 @@ java -jar tools/adf/asm-rules.jar --classes target/classes --changed "${ADF_CHAN
 - 網站新增「範例 Hook」說明（`hooks.mjs sample` 指令與安全規則），不放進「專案規範安裝」；README 同步。
 - 網站：`terms`（Hook、插入點、`HK-*`）、`checkpoints`（`G-13`）、`files`、「常見狀況」（Hook 失敗、WAIVED）；README。
 - 版本：預計 v5.8.0（新增功能，向下相容）。`docs/releases/<版本>.md`、`docs/upgrades/` SOP 說明「沒有登記 Hook 的專案不受影響」。
+
+## 14. 採用時的調整（v5.8.0）
+
+- `run` 的 exit `3` 只表示「流程型 Hook 待執行或記錄」；流程型 Hook 已記錄 `FAIL` 時為 exit `1`。
+- `H-05` 的「紀錄過期」改為 `WARN`：開發中每次 commit 都會讓紀錄過期，改由結案時一律重跑處理；手寫的指令型紀錄仍為 `ERROR`。
+- 沒有版控基準時不交 Human，只回報 `INFO`（`H-07`），避免沒有版控的專案每次結案都停下。
+- 結案重跑時保留已 `WAIVED` 的 Hook（豁免交 Human 在 `G-13` 確認），避免豁免被重跑覆蓋。
+- `verification/hooks.md` 不放進 Module 範本，由 `hooks.mjs` 第一次記錄時建立。
+- `G-01` 不再計入 `H-*`，由 `G-13` 判定，避免同一問題阻擋兩次。
+- 範例沒有放進 `standard-packs.json`，以 `hooks.mjs sample` 獨立安裝（第 10.2 節）。

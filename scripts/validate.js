@@ -56,6 +56,22 @@ for(const p of packs) {
 }
 if(fs.existsSync(path.join(root,'framework/templates'))||fs.existsSync(path.join(root,'framework/review'))) errors.push('Duplicate legacy resources');
 if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/module-check.mjs'))) errors.push('Missing adf-project-install/scripts/module-check.mjs');
+// 專案自訂 Hook（core/module-format.md 第 8 節）：插入點表與工具一致；範例預設不生效（DRAFT、全部停用），bat 只含 ASCII
+{
+ const {STAGES,parseHooks}=await import('../skills/adf-project-install/scripts/hooks.mjs');
+ const fmt=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-module-format.md'),'utf8');
+ const sec=fmt.slice(fmt.indexOf('### 8.2 插入點'),fmt.indexOf('### 8.3'));
+ const documented=[...sec.matchAll(/^\| `([a-z_.]+)` \|/gm)].map(m=>m[1]).filter(x=>x!=='completion');
+ if(JSON.stringify(documented)!==JSON.stringify(Object.keys(STAGES))) errors.push(`core-module-format.md 8.2 插入點表與 hooks.mjs STAGES 不一致：${documented.join(',')}`);
+ const sampleDir=path.join(root,'skills/adf-project-install/assets/hooks');
+ const sample=parseHooks(fs.readFileSync(path.join(sampleDir,'standards/hooks.md'),'utf8'),sampleDir);
+ if(sample.status!=='DRAFT') errors.push('範例 standards/hooks.md 必須是 status: DRAFT');
+ if(!sample.hooks.length||sample.hooks.some(h=>h.enabled)) errors.push('範例 standards/hooks.md 的每個 Hook「啟用」必須是 N');
+ for(const p of sample.problems) errors.push(`範例 standards/hooks.md：${p.code} ${p.id||''} ${p.message}`);
+ const walkFiles=d=>fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walkFiles(path.join(d,e.name)):[path.join(d,e.name)]);
+ for(const f of walkFiles(sampleDir).filter(f=>/\.(bat|cmd)$/i.test(f))) if(/[^\x00-\x7F]/.test(fs.readFileSync(f,'latin1'))) errors.push(`${path.relative(root,f)}: .bat/.cmd 只能使用 ASCII（cmd.exe 以系統字碼頁讀檔）`);
+ for(const k of Object.keys(registry.resources).filter(k=>k.startsWith('template/hooks/'))) if(registry.resources[k].path!=='assets/hooks/'+k.slice('template/hooks/'.length)) errors.push(`${k}: 範例資源路徑必須對應 assets/hooks/`);
+}
 // macOS bash 3.2 會把緊接在 $VAR 後的非 ASCII 字元當成變數名稱（set -u 時 unbound variable），一律寫成 ${VAR}
 for(const f of fs.readdirSync(path.join(root,'scripts')).filter(f=>f.endsWith('.sh'))) fs.readFileSync(path.join(root,'scripts',f),'utf8').split('\n').forEach((l,i)=>{if(/\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7F]/.test(l)) errors.push(`scripts/${f}:${i+1}: use \${VAR} before non-ASCII text (macOS bash 3.2)`);});
 if(errors.length){console.error(errors.join('\n'));process.exitCode=1;}else console.log(`Validated ${dirs.length} skills and ${seen.size} single-source resources.`);
