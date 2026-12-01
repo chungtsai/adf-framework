@@ -254,6 +254,7 @@ ADF 只依目前作業系統選擇指令，不轉換 bat，也不略過。所以
 node <skill-root>/scripts/hooks.mjs list   <project> [--module modules/<id>]            # 列出生效中的 Hook 與目前狀態
 node <skill-root>/scripts/hooks.mjs run    <project> --module modules/<id> --at <插入點>  # 執行該插入點的指令型 Hook，列出流程型 Hook
 node <skill-root>/scripts/hooks.mjs run    <project> --module modules/<id> --all          # 重新執行所有已到達插入點的指令型 Hook
+node <skill-root>/scripts/hooks.mjs sample <project> [HK-…|--all] [--dry-run] [--yes]  # 安裝範例 Hook（10.2），不指定時只列出
 ```
 
 | Exit | 意義 |
@@ -263,7 +264,7 @@ node <skill-root>/scripts/hooks.mjs run    <project> --module modules/<id> --all
 | `2` | 工具無法執行（登記檔格式錯誤、找不到 Module） |
 | `3` | 只剩流程型 Hook 等待 AI 執行或 Human 確認 |
 
-`hooks.mjs` 只寫入 `verification/hooks.md` 與 `.adf/hook-logs/`，不修改其他 Artifact 與 manifest。
+`run` 只寫入 `verification/hooks.md` 與 `.adf/hook-logs/`，不修改其他 Artifact 與 manifest；`sample` 只寫入 10.2 列出的範例位置。
 
 ### 7.2 `module-check.mjs` 的檢查代碼（`H-*`）
 
@@ -357,19 +358,36 @@ AI 與工具在同一個環境，可以修改任何檔案，所以**只在本機
 | `tools/adf/hooks/asm-check.bat`、`asm-check.sh` | `HK-ASM-01` | 指令（Windows／Unix） | 編譯後呼叫專案自行開發的 `tools/adf/asm-rules.jar`；ADF 不提供這個 jar，找不到時回傳 `2` |
 | `standards/hooks/dba-review.md` | `HK-DBA-01` | 流程檔（流程型） | DBA 確認的步驟與紀錄方式 |
 
-### 10.2 安裝方式
+### 10.2 安裝方式：獨立指令，預設不安裝
 
-沿用起始規範的安裝機制，在 `standard-packs.json` 新增選填 pack `hooks-sample`（`category: optional`，排在建議項目之後）：
+範例**不會**隨任何安裝流程寫入專案，只能用獨立指令、指定要哪些範例才會安裝：
+
+- `install.*`、`update.*` 不安裝、不更新範例。
+- 不放進 `standard-packs.json`，所以 `standards.sh` 的建議項目、`--add`，以及 `--select all` 都不會包含範例。
+- ADF 升版時不覆寫已安裝的範例：安裝後的檔案屬於專案，由專案自行維護。
 
 ```bash
-# 一鍵勾選安裝時加入
-bash standards.sh --add hooks-sample
-# 或直接執行
-node <Skill 目錄>/adf-project-install/scripts/project.mjs STANDARDS <project> hooks-sample
+# 1. 列出可安裝的範例與會寫入的檔案（不寫入）
+node <Skill 目錄>/adf-project-install/scripts/hooks.mjs sample <project>
+
+# 2. 預覽：指定範例，只顯示會新增／略過哪些檔案
+node <Skill 目錄>/adf-project-install/scripts/hooks.mjs sample <project> HK-MYBATIS-01,HK-ASM-01 --dry-run
+
+# 3. 安裝：寫入前詢問 [y/N]；--yes 或 ADF_YES=1 略過詢問
+node <Skill 目錄>/adf-project-install/scripts/hooks.mjs sample <project> HK-MYBATIS-01,HK-ASM-01
+
+# 全部範例都要時，必須明確加 --all
+node <Skill 目錄>/adf-project-install/scripts/hooks.mjs sample <project> --all
 ```
 
-- 寫入 `standards/hooks.md`、`standards/hooks/*.md`、`tools/adf/hooks/*`。這是 `STANDARDS` 第一次寫入 `standards/` 以外的位置，只允許 `tools/adf/hooks/`。
+- 用 Node 寫成，Windows 與 Linux 都用同一個指令，不另外提供 sh／ps1 包裝。
+- 沒有指定範例也沒有 `--all` 時只列出清單，不寫入。
+- 沒有 TTY（例如 CI、AI 在背景執行）又沒有 `--yes`／`ADF_YES=1` 時停止，不寫入。
+- 需要專案已安裝 ADF（有 `.adf/migration.json`）。範例從工具自己的 Skill 目錄讀取，與 `STANDARDS` 相同。
+- 寫入位置固定為 `standards/hooks.md`、`standards/hooks/*.md`、`tools/adf/hooks/*`，不允許指定其他路徑。
 - 只新增：同路徑已存在就略過，不覆寫專案已修改的檔案。
+- `standards/hooks.md` 已存在時不修改它，只在結果中印出所選範例的登記列，由 Human 自行貼上。
+- 新建的 `hooks.md` 只包含所選範例的登記列；frontmatter 記錄 `source: adf-framework/template/hooks/hooks.md@<ref>`。
 - `.bat` 以 CRLF、`.sh` 與 `.mjs` 以 LF 寫入；專案 `.gitattributes` 沒有對應設定時，在結果中提示要加的三行，不自動修改。
 - 安裝後在結果中列出「下一步」：閱讀腳本內容、啟用需要的 Hook、把 `status` 改成 `APPROVED`。
 
@@ -377,12 +395,13 @@ node <Skill 目錄>/adf-project-install/scripts/project.mjs STANDARDS <project> 
 
 範例安裝後**不會執行任何東西**，必須由 Human 讀過並主動開啟：
 
-1. **一律 `DRAFT`、一律停用**：不論是否加 `--status APPROVED`，`hooks.md` 都以 `status: DRAFT` 寫入，每個 Hook 的「啟用」都是 `N`。
-2. **範例腳本只讀**：不修改專案檔案（結果 JSON 除外）、不連網路、不下載或執行其他腳本、不刪除檔案；只呼叫流程檔寫明的工具（`mvn`、`java`）。
-3. **不跟隨 symlink、不離開專案**：`.mjs` 範例掃描前檢查路徑在專案內，參數指向專案外時回傳 `2`。
-4. **不安裝可執行的第三方程式**：ASM 範例只提供呼叫方式，jar 由專案自行開發與審查。
-5. **安裝也受 Gate 保護**：安裝範例本身就是對 `hooks.md` 與腳本的修改，Work Item 範圍內安裝會觸發 `H-07`，由 Human 確認。
-6. **validate 檢查**：`scripts/validate.js` 確認範例 `hooks.md` 是 `DRAFT`、所有「啟用」是 `N`，`.bat` 只含 ASCII。
+1. **預設不安裝**：只有執行 `hooks.mjs sample` 並指定範例（或 `--all`）才會寫入；其他安裝、更新、規範安裝指令都不會帶入範例。
+2. **一律 `DRAFT`、一律停用**：`hooks.mjs sample` 沒有 `--status` 參數，`hooks.md` 一律以 `status: DRAFT` 寫入，每個 Hook 的「啟用」都是 `N`。
+3. **範例腳本只讀**：不修改專案檔案（結果 JSON 除外）、不連網路、不下載或執行其他腳本、不刪除檔案；只呼叫流程檔寫明的工具（`mvn`、`java`）。
+4. **不跟隨 symlink、不離開專案**：`.mjs` 範例掃描前檢查路徑在專案內，參數指向專案外時回傳 `2`。
+5. **不安裝可執行的第三方程式**：ASM 範例只提供呼叫方式，jar 由專案自行開發與審查。
+6. **安裝也受 Gate 保護**：安裝範例本身就是對 `hooks.md` 與腳本的修改，Work Item 範圍內安裝會觸發 `H-07`，由 Human 確認。
+7. **validate 檢查**：`scripts/validate.js` 確認範例 `hooks.md` 是 `DRAFT`、所有「啟用」是 `N`，`.bat` 只含 ASCII。
 
 ### 10.4 Java ASM 範例
 
@@ -433,7 +452,7 @@ java -jar tools/adf/asm-rules.jar --classes target/classes --changed "${ADF_CHAN
 - 結果 JSON：`findings` 對應規範、exit `0` 但有 `findings`。
 - 環境變數：`ADF_CHANGED_FILES` 內容與 `base_ref` 範圍一致。
 - 跨平台：`.mjs` 在任何作業系統執行；Linux 上只有 `.bat` 時必要 Hook 為 `H-10`；專用欄優先於「指令」欄。
-- 範例：`mybatis-dollar.mjs` 的違規、`ADF-ALLOW` 例外、異動清單、已刪除檔案、專案外參數（exit `2`）；`hooks-sample` 安裝後為 `DRAFT`、全部停用、不覆寫既有檔案、`.bat` 為 CRLF。
+- 範例：`mybatis-dollar.mjs` 的違規、`ADF-ALLOW` 例外、異動清單、已刪除檔案、專案外參數（exit `2`）；`hooks.mjs sample` 不指定時不寫入、沒有 TTY 且沒有 `--yes` 時停止、只寫入所選範例、`hooks.md` 已存在時不修改、安裝後為 `DRAFT` 且全部停用、不覆寫既有檔案、`.bat` 為 CRLF；`install`、`update`、`standards --select all` 都不會寫入範例。
 
 ## 12. 待決問題
 
@@ -443,7 +462,7 @@ java -jar tools/adf/asm-rules.jar --classes target/classes --changed "${ADF_CHAN
 | Q2 | 登記檔放 `standards/hooks.md` 還是 `.adf/hooks.md`？ | `standards/`：與規範同樣由 Human 治理，`DEV-*` 也能一起引用；`.adf/` 保留給工具狀態 |
 | Q3 | 是否接受 SARIF 作為結果格式？ | 第一版只收 format 1 JSON；SARIF 轉換由腳本自行處理 |
 | Q4 | 流程型 Hook 的 `PASS` 是否需要 Human 確認？ | 結案時一律 `HUMAN`；`before:`／`after:` 時不阻擋，避免流程中斷太多次 |
-| Q5 | 是否提供起始 Hook pack（類似 `standard-packs.json`）？ | 提供選填 pack `hooks-sample`（第 10 節），安裝後一律 `DRAFT` 且全部停用 |
+| Q5 | 範例 Hook 如何安裝？ | 獨立指令 `hooks.mjs sample`，必須指定範例或 `--all`；不放進 `standard-packs.json`，任何安裝流程都不預設安裝（10.2） |
 | Q6 | 階段被退回重做（例如 CHANGE 重新設計）時，舊紀錄是否失效？ | 以最後一列為準，加上 `H-05` 的過期判定；不另外設計失效機制 |
 | Q7 | Hook 執行時間太長時是否允許只在結案執行？ | 由專案自己選插入點；建議耗時的 Hook 只登記 `before:completion` |
 
@@ -459,10 +478,10 @@ java -jar tools/adf/asm-rules.jar --classes target/classes --changed "${ADF_CHAN
 
 - `core/module-format.md`：`HK` 前綴、兩份表格規格、插入點表、Skill 與階段對照表、`H-*`、`G-13`；`core/invariants.md` 新增第 9 節的共通規則。
 - `adf-project-install/scripts/hooks.mjs`（新）、`module-check.mjs`、`tests/hooks.test.mjs`、`tests/module-check.test.mjs`。
-- `adf-project-install/assets/hooks/`：第 10 節的範例檔；`resources.json` 登錄 `template/hooks/*`；`standard-packs.json` 新增 `hooks-sample`；`project.mjs STANDARDS` 支援寫入 `tools/adf/hooks/` 與強制 `DRAFT`／停用；`tests/standards.test.mjs` 補案例。
+- `adf-project-install/assets/hooks/`：第 10 節的範例檔；`resources.json` 登錄 `template/hooks/*`；`hooks.mjs sample`（列出、預覽、安裝、詢問 `[y/N]`）與 `tests/hooks.test.mjs` 的範例安裝案例；`standard-packs.json`、`project.mjs STANDARDS`、`install.*`、`update.*` 不修改。
 - `adf-feature-init`：Module 範本新增 `verification/hooks.md`（只有標題列）。
 - `adf-standard-authoring`：撰寫規範時可一併登記對應的 Hook。
 - `scripts/validate.js`：檢查插入點表與 `module-check.mjs` 的對照一致；範例 `hooks.md` 為 `DRAFT`、全部停用、`.bat` 只含 ASCII。
-- 網站「專案規範安裝」的 `standardPacks` 加入 `hooks-sample`；README 表格同步。
+- 網站新增「範例 Hook」說明（`hooks.mjs sample` 指令與安全規則），不放進「專案規範安裝」；README 同步。
 - 網站：`terms`（Hook、插入點、`HK-*`）、`checkpoints`（`G-13`）、`files`、「常見狀況」（Hook 失敗、WAIVED）；README。
 - 版本：預計 v5.8.0（新增功能，向下相容）。`docs/releases/<版本>.md`、`docs/upgrades/` SOP 說明「沒有登記 Hook 的專案不受影響」。
