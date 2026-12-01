@@ -72,8 +72,9 @@ status: APPROVED
 | **適用** | `NEW`、`CHANGE`、`MIGRATION` 的組合，或 `全部` | 不適用的 Work Type 自動略過 |
 | **說明** | 文字 | 一句話說明檢查目的 |
 | 流程 | `hooks/<名稱>.md`（相對於 `standards/`） | 沒有指令的 Hook 必填 |
-| Windows 指令 | 腳本路徑與固定參數（相對於專案根目錄） | 兩個指令欄都空白＝流程型 |
-| Unix 指令 | 同上 | |
+| 指令 | 跨平台腳本路徑與固定參數（相對於專案根目錄），建議用 `.mjs` | 三個指令欄都空白＝流程型 |
+| Windows 指令 | 同上，只在 Windows 使用 | 有填時優先於「指令」 |
+| Unix 指令 | 同上，只在 Linux／macOS 使用 | 有填時優先於「指令」 |
 | 逾時 | 秒數，預設 `600` | |
 | Standard | `DEV-*`、`MIG-*` 或 `不適用` | 選填，用於追溯；引用的規範須存在，沿用 `R-06` |
 
@@ -82,10 +83,11 @@ status: APPROVED
 ```markdown
 ## Hook 清單
 
-| Hook | 位置 | 啟用 | 必要 | 適用 | 說明 | 流程 | Windows 指令 | Unix 指令 | 逾時 | Standard |
-|---|---|---|---|---|---|---|---|---|---|---|
-| HK-ASM-01 | after:development.backend | Y | Y | 全部 | ASM 檢查禁用 API 與 SQL 串接 | hooks/asm-check.md | tools/adf/asm-check.bat | tools/adf/asm-check.sh | 900 | DEV-SEC-SQL-001 |
-| HK-DBA-01 | before:design | Y | N | CHANGE | 異動資料表前由 DBA 確認索引 | hooks/dba-review.md | — | — | — | 不適用 |
+| Hook | 位置 | 啟用 | 必要 | 適用 | 說明 | 流程 | 指令 | Windows 指令 | Unix 指令 | 逾時 | Standard |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| HK-MYBATIS-01 | after:development.backend | Y | Y | 全部 | MyBatis Mapper 不得使用 `${}` | hooks/mybatis-dollar.md | tools/adf/hooks/mybatis-dollar.mjs src | — | — | 120 | DEV-SEC-SQL-001 |
+| HK-ASM-01 | after:development.backend | Y | Y | 全部 | ASM 檢查禁用 API 與 SQL 串接 | hooks/asm-check.md | — | tools/adf/hooks/asm-check.bat | tools/adf/hooks/asm-check.sh | 900 | 不適用 |
+| HK-DBA-01 | before:design | Y | N | CHANGE | 異動資料表前由 DBA 確認索引 | hooks/dba-review.md | — | — | — | — | 不適用 |
 ```
 
 ### 2.3 指令欄的限制
@@ -96,12 +98,14 @@ status: APPROVED
 
 | 副檔名 | 執行方式 |
 |---|---|
-| `.bat`、`.cmd` | `cmd.exe /d /c <腳本> <參數…>` |
-| `.ps1` | `powershell.exe -NoProfile -NonInteractive -File <腳本> <參數…>` |
-| `.sh` | `bash <腳本> <參數…>` |
+| `.mjs`、`.js` | 以執行 `hooks.mjs` 的同一個 Node 執行（`process.execPath <腳本> <參數…>`），任何作業系統都可用 |
+| `.bat`、`.cmd` | `cmd.exe /d /c <腳本> <參數…>`，只能在 Windows |
+| `.ps1` | Windows：`powershell.exe -NoProfile -NonInteractive -File`；Linux／macOS：`pwsh -NoProfile -NonInteractive -File`（需安裝 PowerShell 7） |
+| `.sh` | `bash <腳本> <參數…>`，Windows 不支援（避免依賴 Git Bash 或 WSL 是否存在） |
 | 其他 | `H-01`（不支援） |
 
-- 只有一個作業系統有指令時，在另一個作業系統執行：必要 Hook 為 `H-10`（不通過），非必要為 `WARN`。
+- 選擇順序：目前作業系統的專用欄（Windows 指令／Unix 指令）→「指令」欄。
+- 選出的指令在目前作業系統無法執行（例如 Linux 上只有 `.bat`）：必要 Hook 為 `H-10`（不通過），非必要為 `WARN`。不會自動略過。
 
 ## 3. 插入點
 
@@ -198,6 +202,30 @@ hook: HK-ASM-01
 - `rule` 選填；有填時須是存在的規範子項，否則 `WARN`。
 - 結束代碼為 `0` 但 `findings` 不是空的：以結束代碼為準，另外回報 `WARN`。
 - 標準輸出與錯誤輸出保留最後 200 行，寫入 `.adf/hook-logs/<work_item>/<hook>.log`，紀錄的 Evidence 指向這個檔案。
+
+### 5.4 跨平台：開發用 Windows（bat）、CI 用 Linux
+
+ADF 只依目前作業系統選擇指令，不轉換 bat，也不略過。所以「本機只有 bat、CI 是 Linux」時，必要 Hook 會在 CI 判定 `H-10`，這是刻意的：CI 是最終防線，不能因為換了作業系統就少檢查一項。專案依下表擇一處理：
+
+| 做法 | 適合情況 | 怎麼做 |
+|---|---|---|
+| **A. 檢查邏輯寫成 `.mjs`（建議）** | 新寫的檢查 | 只填「指令」欄。ADF 本來就需要 Node，Windows 與 Linux 執行同一份程式，結果一定一致。範例：`HK-MYBATIS-01` |
+| **B. 邏輯放在跨平台程式，bat／sh 只負責呼叫** | 檢查要用 Java、Maven 等工具 | 規則寫在 jar（或 Python、Node）裡；`.bat` 與 `.sh` 只有編譯與呼叫兩、三行，分別填在 Windows 指令與 Unix 指令。兩支腳本不放判斷邏輯，避免結果不一致。範例：`HK-ASM-01` |
+| **C. 改寫成 `.ps1`** | 既有 bat 邏輯很多、不方便改成 A 或 B | Linux CI 安裝 PowerShell 7（GitHub 的 `ubuntu-latest` 已內建 `pwsh`）。注意 Windows PowerShell 5.1 與 PowerShell 7 的差異，兩邊都要測過 |
+| **D. CI 使用 Windows runner** | bat 只能在 Windows 執行（例如呼叫 Windows 專用工具） | CI 範本提供 `runs-on: windows-latest` 的工作執行 `--gate`；或分成兩個工作：Linux 執行一般檢查、Windows 執行該 Hook，兩個都設為必要檢查 |
+
+不建議的做法：
+
+- 在 Linux 用 `wine`、或在 bat 裡判斷作業系統：結果不可預期，也無法保證兩邊做的是同一件事。
+- 在 CI 把 Hook 改成非必要或停用：會被 `H-08` 偵測，而且 CI 就不再是這個 Hook 的最終防線。
+
+腳本撰寫注意事項（範例已遵守）：
+
+- **換行**：`.bat`／`.cmd` 必須是 CRLF，`.sh` 必須是 LF。專案 `.gitattributes` 加上 `*.bat text eol=crlf`、`*.cmd text eol=crlf`、`*.sh text eol=lf`；安裝範例時也依此寫入。
+- **編碼**：`.bat` 內只用 ASCII（`cmd.exe` 以系統字碼頁讀檔，UTF-8 中文可能讓指令解析錯誤）；中文說明寫在流程檔。
+- **路徑**：`hooks.md` 一律寫 `/`，`hooks.mjs` 在 Windows 轉成 `\`；腳本內的路徑各自使用該作業系統的寫法。
+- **環境變數**：bat 寫 `%ADF_RESULT%`，sh 寫 `"${ADF_RESULT:-}"`，`.mjs` 用 `process.env.ADF_RESULT`。
+- **結束代碼**：bat 結尾要 `exit /b %ERRORLEVEL%`，否則可能回傳最後一個 `echo` 的結果。
 
 ## 6. 執行紀錄：`verification/hooks.md`
 
@@ -304,7 +332,7 @@ AI 與工具在同一個環境，可以修改任何檔案，所以**只在本機
 - 範圍改用 `merge-base(受保護分支, PR head)`，不相信 manifest 的 `base_ref`。
 - 對 PR 中有變更的 Module 執行 `--gate`（含重新執行必要的指令型 Hook），結果寫入 PR 的 check，branch protection 設為必要檢查。
 - `standards/hooks.md`、`standards/hooks/`、Hook 腳本目錄、`skills-lock.json` 列入 CODEOWNERS；`WAIVED` 與 `H-07`、`H-08` 的異動經由 CODEOWNERS 的 PR review 才算 Human 確認。
-- CI 執行環境需能執行 Hook 腳本（例如 Windows runner 執行 bat、需要 JDK 與 Maven），由專案自行設定。
+- CI 執行環境需能執行 Hook 腳本（例如需要 JDK 與 Maven），由專案自行設定；只有 bat 的 Hook 依 5.4 處理。範本預設 `ubuntu-latest`，另附 `windows-latest` 工作的註解區塊。
 
 ## 9. Skill 如何執行 Hook
 
@@ -314,34 +342,85 @@ AI 與工具在同一個環境，可以修改任何檔案，所以**只在本機
 
 - `adf-development-complete` 的強制預檢不需另外修改，`G-13` 已包含在 `--gate`。
 
-## 10. 範例：Java ASM 檢查
+## 10. 範例 Hook 與安裝
 
-`standards/hooks.md`：
+### 10.1 範例內容
 
-```markdown
-| HK-ASM-01 | after:development.backend | Y | Y | 全部 | ASM 檢查禁用 API 與 SQL 串接 | hooks/asm-check.md | tools/adf/asm-check.bat | tools/adf/asm-check.sh | 900 | DEV-SEC-SQL-001 |
+範例放在本草案的 `docs/proposals/custom-hooks/samples/`，目錄結構與安裝到專案後相同。採用後移到 owner Skill `adf-project-install/assets/hooks/`，並登錄 `resources.json`（resource key `template/hooks/*`）。
+
+| 檔案（安裝後位置） | Hook | 類型 | 用途 |
+|---|---|---|---|
+| `standards/hooks.md` | — | 登記檔 | 三個範例 Hook，`status: DRAFT`、全部「啟用」`N` |
+| `standards/hooks/mybatis-dollar.md` | `HK-MYBATIS-01` | 流程檔 | `${}` 檢查的例外寫法與失敗處理 |
+| `tools/adf/hooks/mybatis-dollar.mjs` | `HK-MYBATIS-01` | 指令（跨平台） | 掃描 Mapper 的 `${}`，同一行或上一行有 `ADF-ALLOW DEV-SEC-SQL-001-R3` 視為已註明白名單。不需要任何外部工具，可直接使用 |
+| `standards/hooks/asm-check.md` | `HK-ASM-01` | 流程檔 | ASM 檢查的前置條件、Gradle 改法、失敗處理 |
+| `tools/adf/hooks/asm-check.bat`、`asm-check.sh` | `HK-ASM-01` | 指令（Windows／Unix） | 編譯後呼叫專案自行開發的 `tools/adf/asm-rules.jar`；ADF 不提供這個 jar，找不到時回傳 `2` |
+| `standards/hooks/dba-review.md` | `HK-DBA-01` | 流程檔（流程型） | DBA 確認的步驟與紀錄方式 |
+
+### 10.2 安裝方式
+
+沿用起始規範的安裝機制，在 `standard-packs.json` 新增選填 pack `hooks-sample`（`category: optional`，排在建議項目之後）：
+
+```bash
+# 一鍵勾選安裝時加入
+bash standards.sh --add hooks-sample
+# 或直接執行
+node <Skill 目錄>/adf-project-install/scripts/project.mjs STANDARDS <project> hooks-sample
 ```
 
-`tools/adf/asm-check.bat`：
+- 寫入 `standards/hooks.md`、`standards/hooks/*.md`、`tools/adf/hooks/*`。這是 `STANDARDS` 第一次寫入 `standards/` 以外的位置，只允許 `tools/adf/hooks/`。
+- 只新增：同路徑已存在就略過，不覆寫專案已修改的檔案。
+- `.bat` 以 CRLF、`.sh` 與 `.mjs` 以 LF 寫入；專案 `.gitattributes` 沒有對應設定時，在結果中提示要加的三行，不自動修改。
+- 安裝後在結果中列出「下一步」：閱讀腳本內容、啟用需要的 Hook、把 `status` 改成 `APPROVED`。
+
+### 10.3 安全規則
+
+範例安裝後**不會執行任何東西**，必須由 Human 讀過並主動開啟：
+
+1. **一律 `DRAFT`、一律停用**：不論是否加 `--status APPROVED`，`hooks.md` 都以 `status: DRAFT` 寫入，每個 Hook 的「啟用」都是 `N`。
+2. **範例腳本只讀**：不修改專案檔案（結果 JSON 除外）、不連網路、不下載或執行其他腳本、不刪除檔案；只呼叫流程檔寫明的工具（`mvn`、`java`）。
+3. **不跟隨 symlink、不離開專案**：`.mjs` 範例掃描前檢查路徑在專案內，參數指向專案外時回傳 `2`。
+4. **不安裝可執行的第三方程式**：ASM 範例只提供呼叫方式，jar 由專案自行開發與審查。
+5. **安裝也受 Gate 保護**：安裝範例本身就是對 `hooks.md` 與腳本的修改，Work Item 範圍內安裝會觸發 `H-07`，由 Human 確認。
+6. **validate 檢查**：`scripts/validate.js` 確認範例 `hooks.md` 是 `DRAFT`、所有「啟用」是 `N`，`.bat` 只含 ASCII。
+
+### 10.4 Java ASM 範例
+
+`HK-ASM-01` 依 5.4 的做法 B：檢查規則全部在專案的 `asm-rules.jar`，`.bat`／`.sh` 只負責編譯與呼叫，所以 Windows 本機與 Linux CI 的結果一致。
+
+`tools/adf/hooks/asm-check.bat`：
 
 ```bat
 @echo off
-call mvn -q -DskipTests compile || exit /b 2
-java -jar tools\adf\asm-rules.jar --classes target\classes --changed "%ADF_CHANGED_FILES%" --out "%ADF_RESULT%"
+rem ADF hook sample HK-ASM-01 (Windows). See standards/hooks/asm-check.md.
+rem Exit code: 0 = pass, 1 = violations, 2 = tool error.
+setlocal
+if not exist "tools\adf\asm-rules.jar" (
+  echo [HK-ASM-01] tools\adf\asm-rules.jar not found 1>&2
+  exit /b 2
+)
+call mvn -q -DskipTests compile
+if errorlevel 1 exit /b 2
+java -jar "tools\adf\asm-rules.jar" --classes "target\classes" --changed "%ADF_CHANGED_FILES%" --out "%ADF_RESULT%"
 exit /b %ERRORLEVEL%
 ```
 
-`tools/adf/asm-check.sh`：
+`tools/adf/hooks/asm-check.sh`：
 
 ```bash
 #!/usr/bin/env bash
+# ADF hook sample HK-ASM-01 (Linux / macOS). See standards/hooks/asm-check.md.
+# Exit code: 0 = pass, 1 = violations, 2 = tool error.
+set -u
+if [ ! -f tools/adf/asm-rules.jar ]; then
+  echo "[HK-ASM-01] tools/adf/asm-rules.jar not found" >&2
+  exit 2
+fi
 mvn -q -DskipTests compile || exit 2
-java -jar tools/adf/asm-rules.jar --classes target/classes --changed "$ADF_CHANGED_FILES" --out "$ADF_RESULT"
+java -jar tools/adf/asm-rules.jar --classes target/classes --changed "${ADF_CHANGED_FILES:-}" --out "${ADF_RESULT:-}"
 ```
 
-`asm-rules.jar` 由專案自行開發，規則與白名單都在專案內。它只需遵守第 5 節的結束代碼，`findings` 可以選擇輸出。ADF 不需要認得 ASM 或 Java。
-
-不需要這項檢查的專案，不登記這一列，或把啟用設為 `N`。
+`asm-rules.jar` 只需遵守第 5 節：結束代碼 `0`／`1`／其他，`findings` 可選擇輸出。ADF 不需要認得 ASM 或 Java。不需要這項檢查的專案，刪除這一列，或維持「啟用」`N`。
 
 ## 11. 驗證方式
 
@@ -353,6 +432,8 @@ java -jar tools/adf/asm-rules.jar --classes target/classes --changed "$ADF_CHANG
 - 防繞過：第 8 節 #1～#8 各一個案例，確認 `--gate` 不會是 `READY`。
 - 結果 JSON：`findings` 對應規範、exit `0` 但有 `findings`。
 - 環境變數：`ADF_CHANGED_FILES` 內容與 `base_ref` 範圍一致。
+- 跨平台：`.mjs` 在任何作業系統執行；Linux 上只有 `.bat` 時必要 Hook 為 `H-10`；專用欄優先於「指令」欄。
+- 範例：`mybatis-dollar.mjs` 的違規、`ADF-ALLOW` 例外、異動清單、已刪除檔案、專案外參數（exit `2`）；`hooks-sample` 安裝後為 `DRAFT`、全部停用、不覆寫既有檔案、`.bat` 為 CRLF。
 
 ## 12. 待決問題
 
@@ -362,7 +443,7 @@ java -jar tools/adf/asm-rules.jar --classes target/classes --changed "$ADF_CHANG
 | Q2 | 登記檔放 `standards/hooks.md` 還是 `.adf/hooks.md`？ | `standards/`：與規範同樣由 Human 治理，`DEV-*` 也能一起引用；`.adf/` 保留給工具狀態 |
 | Q3 | 是否接受 SARIF 作為結果格式？ | 第一版只收 format 1 JSON；SARIF 轉換由腳本自行處理 |
 | Q4 | 流程型 Hook 的 `PASS` 是否需要 Human 確認？ | 結案時一律 `HUMAN`；`before:`／`after:` 時不阻擋，避免流程中斷太多次 |
-| Q5 | 是否提供起始 Hook pack（類似 `standard-packs.json`）？ | 第一版不提供，只在 `adf-project-install` 提供空白範本與 ASM 範例說明 |
+| Q5 | 是否提供起始 Hook pack（類似 `standard-packs.json`）？ | 提供選填 pack `hooks-sample`（第 10 節），安裝後一律 `DRAFT` 且全部停用 |
 | Q6 | 階段被退回重做（例如 CHANGE 重新設計）時，舊紀錄是否失效？ | 以最後一列為準，加上 `H-05` 的過期判定；不另外設計失效機制 |
 | Q7 | Hook 執行時間太長時是否允許只在結案執行？ | 由專案自己選插入點；建議耗時的 Hook 只登記 `before:completion` |
 
@@ -378,9 +459,10 @@ java -jar tools/adf/asm-rules.jar --classes target/classes --changed "$ADF_CHANG
 
 - `core/module-format.md`：`HK` 前綴、兩份表格規格、插入點表、Skill 與階段對照表、`H-*`、`G-13`；`core/invariants.md` 新增第 9 節的共通規則。
 - `adf-project-install/scripts/hooks.mjs`（新）、`module-check.mjs`、`tests/hooks.test.mjs`、`tests/module-check.test.mjs`。
-- `adf-project-install/assets/`：`standards/hooks.md` 空白範本、流程檔範本；`resources.json` 登錄 `template/standards/hooks.md`。
+- `adf-project-install/assets/hooks/`：第 10 節的範例檔；`resources.json` 登錄 `template/hooks/*`；`standard-packs.json` 新增 `hooks-sample`；`project.mjs STANDARDS` 支援寫入 `tools/adf/hooks/` 與強制 `DRAFT`／停用；`tests/standards.test.mjs` 補案例。
 - `adf-feature-init`：Module 範本新增 `verification/hooks.md`（只有標題列）。
 - `adf-standard-authoring`：撰寫規範時可一併登記對應的 Hook。
-- `scripts/validate.js`：檢查插入點表與 `module-check.mjs` 的對照一致。
+- `scripts/validate.js`：檢查插入點表與 `module-check.mjs` 的對照一致；範例 `hooks.md` 為 `DRAFT`、全部停用、`.bat` 只含 ASCII。
+- 網站「專案規範安裝」的 `standardPacks` 加入 `hooks-sample`；README 表格同步。
 - 網站：`terms`（Hook、插入點、`HK-*`）、`checkpoints`（`G-13`）、`files`、「常見狀況」（Hook 失敗、WAIVED）；README。
 - 版本：預計 v5.8.0（新增功能，向下相容）。`docs/releases/<版本>.md`、`docs/upgrades/` SOP 說明「沒有登記 Hook 的專案不受影響」。
