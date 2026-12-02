@@ -9,6 +9,15 @@ ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「
 - **範例 Hook 預設不安裝**：`HK-MYBATIS-01`（跨平台 `.mjs`）、`HK-ASM-01`（bat／sh 呼叫專案的 ASM jar）、`HK-DBA-01`（流程型）只能以 `hooks.mjs sample <project> <HK-...>` 指定安裝，一律 `DRAFT` 且全部停用。
 - 沒有登記 Hook 的專案行為與 v5.7.0 相同。由 v5.7 升級見 [v5.7 → v5.8 SOP](docs/upgrades/5.7-to-5.8.md)，版本說明見 [docs/releases/5.8.md](docs/releases/5.8.md)。
 
+## v5.7.2 重點
+- 修正版：`module-check.mjs` 讀取專案 `standards/` 規範的 frontmatter 時，依 YAML 規則去掉行尾註解（例如 `id: DEV-UI-DATE-RANGE-001   # REV-Q-005=A`、`status: APPROVED   # Human Gate …`）；加引號的值照原樣讀取。過去這類寫法會讓規範被判為不存在（R-01）或未核准（R-06）。
+- Skill 流程與範本不變；已在 v5.7.x 的專案直接更新。版本說明見 [docs/releases/5.7.md](docs/releases/5.7.md)。
+
+## v5.7.1 重點
+- 修正版：`module-check.mjs` 支援 **Module 層 Migration Rule**。`spec/rules.md` 的 `## Migration Rules` 章節（標題後可接括號說明）定義的 `MIG-*` 優先於專案 `standards/`，不再一律回報「在專案 standards/ 中不存在」；「依據 Standard／適用條件／Legacy 表示／Target 表示／Normalization／驗證方式」與「ID／規則／依據」兩種表格寫法都可讀。`adf-migration-rule-authoring` 補上輸出位置。
+- **缺必要欄位的表格不再靜默略過**：Test Case、Functional Scenario、Rule、Requirement、Traceability 等定義表因缺欄而整張無法辨識時，回報 `L-02` 並列出缺少的欄位（過去只會在結案預檢看到「沒有任何 Test Case」）。
+- Skill 流程與範本不變；已在 v5.7.0 的專案直接更新。版本說明見 [docs/releases/5.7.md](docs/releases/5.7.md)。
+
 ## v5.7.0 重點
 - **Module 檢查工具正式納入強制流程**：共用規範 `core/module-format.md` 正式登錄為單一來源；`adf-development-complete` 結案前強制執行 `module-check.mjs --gate`（`exit 1 BLOCKED` 阻擋、`exit 2` 停止、`exit 3` 交 Human、`exit 0 READY` 進最終 Human Gate），`adf-traceability-check`、`adf-acceptance-checklist`、`adf-ask` 與產出階段 Skill 同步整合自檢。
 - **未達標文件調整策略（A／B／C）與範本標準化**：明定 A 類純格式、B 類追溯未對齊（含 Documentation Retrofit CHANGE 與「碰到才轉換」）、C 類實質缺漏紅線；補齊 `requirements.md`、`rules.md`、`standards.md` 標題列並移除各範本殘留範例列；操作台與情境流程動畫（`flows.html`）同步更新。
@@ -190,8 +199,8 @@ node .claude/skills/adf-project-install/scripts/module-check.mjs modules/<module
 
 - Skill 裝在 `.agents/skills/` 時換成該路徑；`--json` 輸出 JSON（CI 用），`--no-git` 略過版控差異比對。
 - 檢查內容：
-  - 格式與 ID：表格欄位、ID 寫法與重複、狀態值。
-  - 連結：引用的 ID 不存在、TC 與 FS 互相不一致、沒有測試的 REQ／Rule、已刪除（`REMOVED`）的 ID 仍被引用。
+  - 格式與 ID：表格欄位、ID 寫法與重複、狀態值；定義表缺必要欄位而整張無法讀取時明確回報（v5.7.1）。
+  - 連結：引用的 ID 不存在、TC 與 FS 互相不一致、沒有測試的 REQ／Rule、已刪除（`REMOVED`）的 ID 仍被引用；`MIG-*` 先找 Module 的 `## Migration Rules`，再找專案 `standards/`（v5.7.1）。
   - manifest：結構與允許值；`work_item.changes` 與 `base_ref` 起的實際差異。
   - SQL 與 Secret：Verification SQL 只能用 `SELECT`；疑似金鑰或密碼。
   - 覆蓋率：只計已核准的測試，分子與分母都寫出來。

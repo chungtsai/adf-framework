@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {checkModule, parseYaml, findIds, tables, YamlError, formatCoverage, sqlWrite, secretFindings, formatGate} from '../skills/adf-project-install/scripts/module-check.mjs';
+import {checkModule, parseYaml, findIds, tables, YamlError, formatCoverage, sqlWrite, secretFindings, formatGate, fmValue} from '../skills/adf-project-install/scripts/module-check.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(repo, 'skills/adf-project-install/scripts/module-check.mjs');
@@ -271,6 +271,80 @@ test('R-06／R-01 專案規範：存在、子項規則與 APPROVED', t => {
   assert.deepEqual(only(r, 'R-01').map(f => f.message), ['「Standard」引用的 MIG-X-001 在專案 standards/ 中不存在', '「Standard」引用的 DEV-SQL-001-R9 在專案 standards/ 中不存在']);
   assert.deepEqual(only(r, 'R-06').map(f => f.id), ['DEV-DATE-001']);
   assert.equal(only(r, 'L-14')[0].message, '適用為「不適用」時「理由」不可空白');
+});
+
+test('專案 standards frontmatter：行尾註解與引號不影響 id／status（FW-6）', t => {
+  assert.equal(fmValue('DEV-UI-DATE-RANGE-001        # REV-Q-005=A（Human 2026-10-02）'), 'DEV-UI-DATE-RANGE-001');
+  assert.equal(fmValue('APPROVED                 # Human Gate 2026-09-24 確認'), 'APPROVED');
+  assert.equal(fmValue('"DEV-A-001 # 不是註解"'), 'DEV-A-001 # 不是註解');
+  assert.equal(fmValue("'APPROVED'   # 註解"), 'APPROVED');
+  assert.equal(fmValue('DEV-A#1'), 'DEV-A#1', '# 前沒有空白不是註解');
+  assert.equal(fmValue('# 只有註解'), '');
+  const {root, dir} = moduleDir(t, {
+    'spec/standards.md': '# Applicable Standards\n\n| Standard | 版本 | 適用 | 理由 |\n|---|---|---|---|\n| DEV-UI-DATE-RANGE-001 | 1.0 | 適用 | |\n| DEV-UI-TABLE-PAGE-SIZE-001 | 1.0 | 適用 | |\n',
+  });
+  write(root, 'standards/development/frontend/date-range.md', '---\nid: DEV-UI-DATE-RANGE-001        # REV-Q-005=A（Human 2026-10-02）\nversion: 1.0\nstatus: APPROVED                 # Human Gate 2026-10-02 確認\n---\n# 日期區間\n');
+  write(root, 'standards/development/frontend/table-page-size.md', '---\r\nid: "DEV-UI-TABLE-PAGE-SIZE-001"   # 改為全連字號\r\nstatus: \'APPROVED\'\r\n---\r\n# 每頁筆數\r\n');
+  const r = checkModule(dir);
+  assert.deepEqual(only(r, 'R-01'), [], '帶行尾註解的 id 可被找到');
+  assert.deepEqual(only(r, 'R-06'), [], '帶行尾註解的 status 視為 APPROVED');
+});
+
+test('模組層 Migration Rule（v5.7.1）：章節可帶括號說明，模組定義優先於專案 standards/，兩種表格寫法都可讀', t => {
+  const mig = `
+## Migration Rules（Normalization／Comparison 依據）
+
+| ID | 依據 Standard | 適用條件 | Legacy 表示 | Target 表示 | Normalization（正規形） | 驗證方式 | Status |
+|---|---|---|---|---|---|---|---|
+| MIG-ACC-001 | MIG-NULL-001 | 結果欄位 | NULL | "" | NULL ≡ "" | 比對前套用 | APPROVED |
+
+## 補充 Migration Rules
+
+| ID | 規則 | 依據 |
+|---|---|---|
+| MIG-ACC-002 | 日期 113/05/20 ⇒ 2024-05-20 | REV-Q-001 |
+`;
+  const {root, dir} = moduleDir(t, {
+    'spec/rules.md': FILES['spec/rules.md'] + mig,
+    'verification/test-cases.md': edit('verification/test-cases.md', '| TC-003 | REQ-002 |', '| TC-003 | REQ-002、MIG-ACC-001、MIG-ACC-002 |'),
+    'verification/traceability.md': FILES['verification/traceability.md'] + '| REQ-002 | MIG-ACC-001 | MIG-ACC-002 | | | TC-003 | PASS |\n',
+  });
+  write(root, 'standards/migration/null-empty.md', '---\nid: MIG-NULL-001\nstatus: APPROVED\n---\n# Null\n');
+  const r = checkModule(dir);
+  assert.deepEqual(only(r, 'R-01'), [], '模組定義的 MIG-ACC-* 不再去 standards/ 找');
+  assert.deepEqual(only(r, 'L-06'), [], '「Migration Rules（…）」章節可辨識');
+  assert.deepEqual(only(r, 'L-02'), [], '只有規則與依據的舊寫法照常讀取');
+  assert.deepEqual([r.coverage.rules.MIG.covered, r.coverage.rules.MIG.total], [2, 2], '模組 MIG 計入 Rule 覆蓋率');
+
+  // 依據欄引用的專案 MIG Standard 仍檢查存在；Migration Rules 章節放 BR 前綴回報 L-06
+  const badMod = moduleDir(t, {
+    'spec/rules.md': FILES['spec/rules.md'] + mig.replace('MIG-NULL-001', 'MIG-NONE-001').replace('比對前套用 | APPROVED |\n', '比對前套用 | APPROVED |\n| BR-002 | | | | | 停用帳號 | | APPROVED |\n'),
+  });
+  write(badMod.root, 'standards/migration/null-empty.md', '---\nid: MIG-NULL-001\nstatus: APPROVED\n---\n# Null\n');
+  const bad = checkModule(badMod.dir);
+  assert.ok(only(bad, 'R-01').some(f => f.message === '「依據 Standard」引用的 MIG-NONE-001 在專案 standards/ 中不存在'));
+  assert.ok(only(bad, 'L-06').some(f => f.id === 'BR-002'));
+
+  // 模組層與專案 Standard 撞 ID
+  const dup = moduleDir(t, {'spec/rules.md': FILES['spec/rules.md'] + mig.replace('| MIG-ACC-001 |', '| MIG-NULL-001 |')});
+  write(dup.root, 'standards/migration/null-empty.md', '---\nid: MIG-NULL-001\nstatus: APPROVED\n---\n# Null\n');
+  assert.ok(only(checkModule(dup.dir), 'L-04').some(f => f.id === 'MIG-NULL-001' && /使用相同 ID/.test(f.message)));
+});
+
+test('L-02 未讀取的表格：定義表缺必要欄位時明確回報，不再整張略過；引用既有 ID 的輔助表不報', t => {
+  const r = checkModule(moduleDir(t, {
+    'verification/test-cases.md': '# Test Cases\n\n| ID | API | Expected | 對應 Rule |\n|---|---|---|---|\n| TC-001 | doQuery | 顯示 1 筆 | BR-001 |\n',
+    'verification/traceability.md': '# Traceability\n\n| REQ | Rule | FS | TC | 結果 |\n|---|---|---|---|---|\n| REQ-001 | BR-001 | FS-001 | TC-001 | PASS |\n',
+  }).dir);
+  const l02 = only(r, 'L-02');
+  assert.deepEqual(l02.map(f => [f.file, f.line, f.level]), [['verification/test-cases.md', 3, 'ERROR'], ['verification/traceability.md', 3, 'ERROR']]);
+  assert.match(l02[0].message, /「Test Case」表格缺少必要欄位「Source」「Expected Result」「Status」，整張表未被讀取（第 1 欄有 1 個 TC-\* 識別碼，例如 TC-001）/);
+  assert.match(l02[1].message, /「Traceability」表格缺少必要欄位「Source」「Test」/);
+
+  const aux = checkModule(moduleDir(t, {
+    'verification/test-cases.md': FILES['verification/test-cases.md'] + '\n## 執行摘要\n\n| ID | 結果 |\n|---|---|\n| TC-001 | PASS |\n',
+  }).dir);
+  assert.deepEqual(only(aux, 'L-02'), []);
 });
 
 test('R-08 規格書提到不存在的 ID', t => {

@@ -101,6 +101,8 @@ function git(cwd, args) {
 
 // ---------- Markdown（草案 1.2） ----------
 const norm = s => String(s ?? '').replace(/\s+/g, '').toLowerCase();
+// Rule 章節：標題後可接括號說明，例如「## Migration Rules（Normalization／Comparison 依據）」
+const sectionPrefix = section => RULE_SECTIONS[norm(String(section ?? '').replace(/\s*[（(].*$/, ''))] ?? null;
 const blank = v => v === '' || v === '—' || v === '-';
 
 function cells(line) {
@@ -300,6 +302,8 @@ export function parseYaml(text) {
 const C = (names, o = {}) => ({names, ...o});
 const REF = (prefixes, o = {}) => ({ref: prefixes, ...o});
 const STATUS = C(['Status', '狀態'], {req: true, enum: ART_STATUS});
+// ID 欄過半是 MIG-* 的表格視為 Migration Rule 表
+const migTable = (p, t) => { const n = t.rows.filter(r => /^MIG-/.test(r.cells[p.id] || '')).length; return n > 0 && n * 2 >= t.rows.length; };
 
 const ARTIFACTS = [
   {file: 'spec/requirements.md', tables: [{
@@ -309,8 +313,19 @@ const ARTIFACTS = [
     cols: {id: C(['ID', '編號', 'REQ']), name: C(['名稱', 'Title', 'Name', '需求', '標題', '說明', 'Description', '描述'], {req: true}), status: STATUS},
   }]},
   {file: 'spec/rules.md', tables: [{
+    // 模組層 Migration Rule（v5.7.1）：「## Migration Rules」章節、ID 欄為 MIG-*；專案共用的 MIG Standard 另在 standards/
+    name: 'Migration Rule',
+    select: (p, t) => 'id' in p && migTable(p, t),
+    define: {col: 'id', prefixes: ['MIG'], bySection: true},
+    cols: {
+      id: C(['ID', '編號']), rule: C(['規則', 'Rule', 'Normalization', '正規形'], {req: true}),
+      basis: C(['依據 Standard', '依據', 'Standard'], REF(['DEV', 'MIG', 'REQ', 'LB', 'BR', 'VAL', 'Q', 'UI'], {freeText: true})),
+      condition: C(['適用條件', '適用']), legacy: C(['Legacy 表示']), target: C(['Target 表示']), verify: C(['驗證方式']),
+      source: C(['Source', '來源'], REF(['REQ', 'LB'], {baseline: true})), status: STATUS,
+    },
+  }, {
     name: 'Rule',
-    select: (p, t) => 'id' in p && ('expected' in p || ('rule' in p && t.rows.some(r => /^(?:BR|VAL|Q|UI|MIG)-/.test(r.cells[p.id] || '')))),
+    select: (p, t) => 'id' in p && !migTable(p, t) && ('expected' in p || ('rule' in p && t.rows.some(r => /^(?:BR|VAL|Q|UI|MIG)-/.test(r.cells[p.id] || '')))),
     define: {col: 'id', prefixes: RULE_PREFIXES, bySection: true},
     cols: {
       id: C(['ID', '編號']), rule: C(['規則', 'Rule', '名稱'], {req: true}),
@@ -486,6 +501,14 @@ function findProject(moduleDir) {
   }
 }
 
+// frontmatter 純量值：引號內取原值；未加引號時去掉行尾註解（YAML：# 前須有空白，例如 `id: DEV-X-001   # 說明`）
+export function fmValue(raw) {
+  if (raw === undefined) return undefined;
+  const q = /^(['"])(.*?)\1/.exec(raw);
+  if (q) return q[2];
+  return raw.replace(/(^|\s)#.*$/, '').trim();
+}
+
 function loadStandards(root) {
   const dir = root && path.join(root, 'standards');
   if (!dir || !fs.existsSync(dir)) return null;
@@ -494,7 +517,7 @@ function loadStandards(root) {
     const text = fs.readFileSync(f, 'utf8').replace(/^﻿/, '');
     const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
     if (!fm) continue;
-    const get = k => (new RegExp(`^${k}:\\s*(.*?)\\s*$`, 'm').exec(fm[1]) || [])[1]?.replace(/^['"]|['"]$/g, '');
+    const get = k => fmValue((new RegExp(`^${k}:[ \\t]*(.*?)\\s*$`, 'm').exec(fm[1]) || [])[1]);
     const id = get('id');
     if (!id) continue;
     const subs = new Set(findIds(text.slice(fm[0].length)).filter(x => x.startsWith(`${id}-R`)));
@@ -540,17 +563,22 @@ export function checkModule(moduleDir, opts = {}) {
   };
   const sigOf = (head, cells, skip) => head.map((h, i) => (i === skip ? null : `${norm(h)}=${cells[i].replace(/\s+/g, ' ')}`)).filter(Boolean).sort().join('\u0001');
 
+  const unread = [];               // 沒被任何規格辨識的表格（FW-2：L-02 未讀取表格）
   for (const {file, text, spec} of files) {
     const found = new Set();
     for (const t of tables(text)) {
+      let matched = false;
       for (const ts of spec.tables) {
         const pos = colMap(t.head, ts.cols);
         if (!ts.select(pos, t)) continue;
+        matched = true;
         found.add(ts.name);
-        const legacyRuleOrTc = (ts.name === 'Rule' && !('expected' in pos)) || (ts.name === 'Test Case' && !('status' in pos) && !('source' in pos));
+        // 舊寫法相容：Rule 表沒有「預期行為」、Migration Rule 表沒有 Legacy／Target 表示、Test Case 表沒有 Status 與 Source 時，不強制 Source／Status
+        const legacyRuleOrTc = (ts.name === 'Rule' && !('expected' in pos)) || (ts.name === 'Migration Rule' && !('legacy' in pos) && !('target' in pos))
+          || (ts.name === 'Test Case' && !('status' in pos) && !('source' in pos));
         for (const [k, c] of Object.entries(ts.cols))
           if ((c.req || k === ts.define?.col) && !(k in pos) && !(legacyRuleOrTc && ['source', 'status'].includes(k))) add('ERROR', 'L-02', file, t.line, null, `「${ts.name}」表格缺少必要欄位「${c.names[0]}」`);
-        const sectionPrefix = ts.define?.bySection ? RULE_SECTIONS[norm(t.section)] : null;
+        const secPrefix = ts.define?.bySection ? sectionPrefix(t.section) : null;
         for (const r of t.rows) {
           if (r.cells.length !== t.head.length) { add('ERROR', 'L-01', file, r.line, null, `欄數 ${r.cells.length} 與標題列 ${t.head.length} 不同（儲存格中的 | 要寫成 \\|）`); continue; }
           const v = k => (k in pos ? r.cells[pos[k]] : '');
@@ -561,7 +589,7 @@ export function checkModule(moduleDir, opts = {}) {
             rowId = v(ts.define.col);
             if (!ID_FULL.test(rowId)) { add('ERROR', 'L-03', file, r.line, rowId || null, `「${rowId || '（空白）'}」不是有效的識別碼`); continue; }
             const p = prefixOf(rowId);
-            if (sectionPrefix && p !== sectionPrefix) add('ERROR', 'L-06', file, r.line, rowId, `${rowId} 位於「${t.section}」章節，前綴應為 ${sectionPrefix}`);
+            if (secPrefix && p !== secPrefix) add('ERROR', 'L-06', file, r.line, rowId, `${rowId} 位於「${t.section}」章節，前綴應為 ${secPrefix}`);
             else if (!ts.define.prefixes.includes(p)) add('ERROR', 'L-03', file, r.line, rowId, `${file} 不能定義 ${p} 前綴的識別碼`);
             if (ts.define.fileScope) {
               const set = acDefs.get(file) || new Set(); acDefs.set(file, set);
@@ -616,6 +644,7 @@ export function checkModule(moduleDir, opts = {}) {
             add('ERROR', 'L-14', file, r.line, null, `適用為「${row.vals.applies}」時「理由」不可空白`);
         }
       }
+      if (!matched) unread.push({file, spec, t, found});
     }
     if (file === 'spec/rules.md') {
       const lines = text.split(/\r?\n/);
@@ -632,8 +661,8 @@ export function checkModule(moduleDir, opts = {}) {
         }
         headCount++;
         const id = m[1], line = i + 1, p = prefixOf(id);
-        const sectionPrefix = RULE_SECTIONS[norm(section)];
-        if (sectionPrefix && p !== sectionPrefix) add('ERROR', 'L-06', file, line, id, `${id} 位於「${section}」章節，前綴應為 ${sectionPrefix}`);
+        const secPrefix = sectionPrefix(section);
+        if (secPrefix && p !== secPrefix) add('ERROR', 'L-06', file, line, id, `${id} 位於「${section}」章節，前綴應為 ${secPrefix}`);
         let status = '', srcIds = [];
         const body = [m[2].trim()];
         for (let j = i + 1; j < lines.length && !/^#{1,6}\s/.test(lines[j]); j++) {
@@ -674,6 +703,32 @@ export function checkModule(moduleDir, opts = {}) {
         define(m[1], file, line, status, {file, line}, body.join('\u0001'));
       }
       if (heads.length && found.has('Requirement')) add('WARN', 'L-13', file, null, null, 'Requirement 同時使用表格與標題兩種寫法');
+    }
+  }
+
+  // L-02：表格看起來是定義表（ID 欄多數是本檔應定義的 ID），但缺必要欄位而整張未被讀取；
+  // 只在這些 ID 沒有在其他地方定義時回報（引用既有 ID 的輔助表不報）
+  for (const {file, spec, t, found} of unread) {
+    for (const ts of spec.tables) {
+      if (ts.trace && !found.has(ts.name)) {
+        const pos = colMap(t.head, ts.cols);
+        const src = t.rows.filter(r => findIds(r.cells[0]).some(id => ['REQ', 'LB', ...RULE_PREFIXES].includes(prefixOf(id)))).length;
+        const tc = t.rows.some(r => r.cells.some(c => findIds(c).some(id => prefixOf(id) === 'TC')));
+        const missing = Object.entries(ts.cols).filter(([k, c]) => c.req && !(k in pos)).map(([, c]) => c.names[0]);
+        if (src * 2 >= t.rows.length && src && tc && missing.length) {
+          add('ERROR', 'L-02', file, t.line, null, `「${ts.name}」表格缺少必要欄位「${missing.join('」「')}」，整張表未被讀取（第 1 欄是 Source 識別碼、列中有 TC）`);
+          break;
+        }
+      }
+      if (!ts.define || ts.define.fileScope) continue;
+      const pos = colMap(t.head, ts.cols);
+      const i = ts.define.col in pos ? pos[ts.define.col] : 0;
+      const ids = t.rows.map(r => r.cells[i] ?? '').filter(c => ID_FULL.test(c) && ts.define.prefixes.includes(prefixOf(c)));
+      if (!ids.length || ids.length * 2 < t.rows.length || ids.some(id => defs.has(id))) continue;
+      const missing = Object.entries(ts.cols).filter(([k, c]) => (c.req || k === ts.define.col) && !(k in pos)).map(([, c]) => c.names[0]);
+      if (!missing.length) continue;
+      add('ERROR', 'L-02', file, t.line, null, `「${ts.name}」表格缺少必要欄位「${missing.join('」「')}」，整張表未被讀取（第 ${i + 1} 欄有 ${ids.length} 個 ${prefixOf(ids[0])}-* 識別碼，例如 ${ids[0]}）`);
+      break;
     }
   }
 
@@ -722,10 +777,15 @@ export function checkModule(moduleDir, opts = {}) {
     return parent && parent.subs.has(id) ? parent : null;
   };
 
+  // L-04：模組層 MIG 與專案 MIG Standard 使用相同 ID
+  if (standards) for (const [id, d] of defs) if (prefixOf(id) === 'MIG' && standards.has(id))
+    add('ERROR', 'L-04', d.file, d.line, id, `${id} 與專案 standards/ 的規範（${standards.get(id).file}）使用相同 ID；模組層 Migration Rule 請改用 MIG-<module-id>-NNN`);
+
   // R-01／R-09：引用
   for (const r of refs) {
     const p = prefixOf(r.id);
-    if (p === 'DEV' || p === 'MIG') {
+    // MIG-*：spec/rules.md「Migration Rules」章節的模組層定義優先，找不到才查專案 standards/
+    if ((p === 'DEV' || p === 'MIG') && !defs.has(r.id)) {
       const s = stdLookup(r.id);
       if (s === undefined) { stdSkipped = true; continue; }
       if (!s) add('ERROR', 'R-01', r.file, r.line, r.from, `「${r.col}」引用的 ${r.id} 在專案 standards/ 中不存在`);
@@ -1152,7 +1212,7 @@ export function computeCoverage({defs, rowsBy, manifest}) {
   for (const t of get('Traceability')) for (const tc of t.vals.test || [])
     for (const s of [...(t.vals.source || []), ...(t.vals.rule || []), ...(t.vals.fs || [])]) link(s, tc);
   for (const f of get('Functional Scenario')) if (f.id && !f.removed) for (const tc of f.vals.tests || []) link(f.id, tc);
-  for (const r of get('Rule')) if (r.id && !r.removed) for (const s of r.vals.source || []) for (const tc of tests.get(r.id) || []) link(s, tc);
+  for (const r of [...get('Rule'), ...get('Migration Rule')]) if (r.id && !r.removed) for (const s of r.vals.source || []) for (const tc of tests.get(r.id) || []) link(s, tc);
 
   const covered = id => [...(tests.get(id) || [])].some(tc => GOOD_TC.includes(tcStatus.get(tc)));
   const draftOnly = id => (tests.get(id)?.size || 0) > 0 && !covered(id);
