@@ -6,7 +6,7 @@ description: 建立或修訂 Legacy 到 Target 的 Migration Rule。
 # ADF Migration Rule Authoring
 
 ## 目的
-建立 MIG-* 描述允許的語意/表示轉換、適用條件、Normalization 與驗證方式；重大變更需 Human Approval。
+建立 MIG-* 描述允許的語意/表示轉換、適用條件、Normalization 與驗證方式；重大變更需 Human Approval。MIG-* 會改變結果比對的分類：放寬（允許新的轉換）可能讓原本的差異改判 APPROVED_BEHAVIOR_CHANGE，收緊可能讓原本 PASS 的項目需要修正，兩者都要經影響分析。
 
 ## 共用規範
 執行前透過 `adf-project-install/scripts/project.mjs resolve <project> <resource-key>` 讀取並遵守：
@@ -27,6 +27,11 @@ description: 建立或修訂 Legacy 到 Target 的 Migration Rule。
 - `standard/migration/legacy-vulnerability.md` → `assets/standards/migration/legacy-vulnerability.md`。
 - `standard/migration/null-empty.md` → `assets/standards/migration/null-empty.md`。
 - `standard/migration/roc-calendar.md` → `assets/standards/migration/roc-calendar.md`。
+
+## 核准、升版與影響分析
+- frontmatter、升版規則與影響分析紀錄的步驟同 `adf-standard-authoring`「核准、升版與影響分析」。未寫 `applies` 時只適用 `MIGRATION`；同時約束新開發的規則改寫成 `DEV-*`，不要讓 `MIG-*` 適用 `NEW`。
+- 影響分析紀錄的「Migration 差異分類」列出各 MIGRATION Module 目前的分類數量；由 Human 在紀錄中註明這次是放寬、收緊或兩者，受影響的 Module 依 `core/module-format.md` 9.5 重跑 `adf-result-normalization`、`adf-result-comparison`。
+- 只適用單一 Module 的規則寫在該 Module `spec/rules.md` 的 `## Migration Rules`，不放進專案 `standards/`。
 
 ## 後續加入官方規範
 `MIG-*` 官方範例的後續加入，依 `adf-standard-authoring`「後續加入官方規範」的步驟進行（同一支 `project.mjs STANDARDS`）。

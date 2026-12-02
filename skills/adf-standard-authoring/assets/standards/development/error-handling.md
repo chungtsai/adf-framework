@@ -1,3 +1,25 @@
-# DEV-ERR-001
-Use project-standard API errors and consistent frontend presentation.
+---
+id: DEV-ERR-001
+version: 1.0
+status: DRAFT
+change_policy: RECOMMENDED
+---
+# API 錯誤回應與前端呈現
 
+## 目的
+所有 API 以一致的格式回報錯誤，前端以一致的方式呈現；使用者看得懂發生什麼事，系統細節不外洩，問題也能用追蹤編號找到紀錄。
+
+## 規則
+- **DEV-ERR-001-R1 標準錯誤格式**：API 錯誤一律回傳專案標準格式（例如 `code`、`message`、`params`、`fields`、`traceId`），不同模組不得各自定義。
+- **DEV-ERR-001-R2 HTTP 狀態一致**：輸入驗證錯誤、未登入、無權限、查無資料、資料衝突、系統錯誤分別使用專案約定的 HTTP 狀態碼，同一情境全專案一致。
+- **DEV-ERR-001-R3 欄位錯誤可對應**：輸入驗證錯誤在 `fields` 列出欄位與訊息代碼，前端顯示在對應欄位旁。
+- **DEV-ERR-001-R4 系統錯誤不外洩**：未預期的例外由共用處理器攔截，只回傳共用訊息與 `traceId`；Stack Trace、SQL、資料庫錯誤只寫入伺服器日誌。
+- **DEV-ERR-001-R5 前端統一呈現**：前端以共用元件處理錯誤（欄位錯誤、提示訊息、登入逾時導向），不在各畫面自行解析錯誤格式。
+
+## 驗證方式
+- 測試：每種錯誤情境的 HTTP 狀態與回應格式符合 R1、R2；系統錯誤的回應不含 Stack Trace 或 SQL。
+- Code Review：Controller 沒有各自組錯誤回應；前端沒有各自解析錯誤格式。
+
+## 相關規範
+- `DEV-MSG-001`：訊息以代碼引用。
+- `DEV-SEC-INPUT-001`：輸入驗證失敗的回應。

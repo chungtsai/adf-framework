@@ -21,6 +21,8 @@ description: ADF 統一開發 Orchestrator，依 NEW、CHANGE、MIGRATION 與 In
 - `REFACTOR`：`adf-refactor-analysis` → Characterization/Regression Baseline → Design/Implementation → Regression/Behavior Comparison → Traceability。
 - Combined Intents 必須組合所有必要 Gate。
 - `STANDARD_CHANGE` 是 Framework-level Trigger；進行中 Module 從最早受影響 Stage Revalidate，已完成 Module 依 policy 決定是否建立新的 `CHANGE`。
+- 路由前執行 `module-check.mjs`：已完成的階段出現阻擋等級的 `S-03`／`S-04`／`S-07`（其他人新增或升版的規範）時，依 `core/module-format.md` 9.5 在 manifest 設 `revalidation.required: true`、`reason`、`standards`，把最早受影響 Stage 改回 `pending` 後路由到 `adf-standards-applicability`；`HUMAN` 等級交 Human 決定。重新驗證完成並經 Human 確認後才把 `revalidation.required` 改回 `false`。
+- 因規範建立的 `CHANGE` 填 `work_item.trigger.type: STANDARD_CHANGE` 與 `trigger.standards`（`S-09`）。
 
 ## Functional Scenario Routing
 

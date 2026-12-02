@@ -7,7 +7,10 @@ ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「
 ## v5.8.0 重點
 - **專案自訂 Hook**：在專案 `standards/hooks.md` 登記要在哪個階段前後執行的檢查，可設定啟用、必要與適用的 Work Type。指令型 Hook 呼叫專案自己的 `.mjs`／bat／sh／ps1（例如以 ASM 檢查 `.class`），流程型 Hook 由 AI 依自訂流程檔執行（例如 DBA 確認）。新工具 `hooks.mjs` 負責執行與記錄；`module-check.mjs --gate` 新增 `G-13`，結案時重新執行必要的指令型 Hook，並偵測跳步、停用或修改 Hook（`H-01～H-12`）。
 - **範例 Hook 預設不安裝**：`HK-MYBATIS-01`（跨平台 `.mjs`）、`HK-ASM-01`（bat／sh 呼叫專案的 ASM jar）、`HK-DBA-01`（流程型）只能以 `hooks.mjs sample <project> <HK-...>` 指定安裝，一律 `DRAFT` 且全部停用。
-- 沒有登記 Hook 的專案行為與 v5.7.0 相同。由 v5.7 升級見 [v5.7 → v5.8 SOP](docs/upgrades/5.7-to-5.8.md)，版本說明見 [docs/releases/5.8.md](docs/releases/5.8.md)。
+- **規範漂移與版本落差（`S-01～S-09`）**：多人協作時，其他人新增或升版的 `DEV-*`／`MIG-*` 會在每個 Module 被檢查到。`module-check.mjs` 比對 `spec/standards.md` 的評估與規範現行版本（未評估 `S-03`、版本落差 `S-04`），依 `change_policy` 讓結案預檢 `G-12` 阻擋或交 Human；`NEW_WORK_ONLY` 以 `base_ref` 判斷規範是否在 Work Item 開始後才核准。規範 frontmatter 新增 `applies`（`MIG-*` 預設只適用 MIGRATION）。
+- **比對報告過期檢查**：`comparison.md` 新增「套用的 Migration Rule」（MIG、版本），`MIG-*` 升版或新增時 `G-08` 要求重跑正規化與比對（`S-07`）；`APPROVED_BEHAVIOR_CHANGE` 必須引用已核准且適用的 `MIG-*`（`S-08`）。
+- **影響分析工具 `standards-impact.mjs`**：列出規範對所有 Module 的影響與建議處理（進行中回到最早受影響 Stage、已完成依 policy 建議 `CHANGE`），`--write` 產生 `standards/impact/<ID>-<version>.md`；規範核准或升版沒有紀錄時，其他 Module 結案會看到 `S-06`。
+- 沒有登記 Hook 的專案，Hook 部分與 v5.7.0 相同；規範檢查升級後的處理見 SOP 第 6 節。由 v5.7 升級見 [v5.7 → v5.8 SOP](docs/upgrades/5.7-to-5.8.md)，版本說明見 [docs/releases/5.8.md](docs/releases/5.8.md)。
 
 ## v5.7.2 重點
 - 修正版：`module-check.mjs` 讀取專案 `standards/` 規範的 frontmatter 時，依 YAML 規則去掉行尾註解（例如 `id: DEV-UI-DATE-RANGE-001   # REV-Q-005=A`、`status: APPROVED   # Human Gate …`）；加引號的值照原樣讀取。過去這類寫法會讓規範被判為不存在（R-01）或未核准（R-06）。

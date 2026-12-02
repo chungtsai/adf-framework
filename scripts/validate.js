@@ -54,6 +54,35 @@ for(const p of packs) {
  for(const k of p.resources||[]) if(!k.startsWith('standard/')||!registry.resources[k]) errors.push(`standard-packs.json: ${p.id} references unknown standard ${k}`);
  for(const k of p.resources||[]) {const r=registry.resources[k];if(r&&!/^---\n[\s\S]*?^id:\s*\S+[\s\S]*?^status:\s*DRAFT$/m.test(fs.readFileSync(path.join(root,'skills',r.skill,r.path),'utf8'))) errors.push(`${k}: starter standard needs frontmatter id and status: DRAFT`);}
 }
+// 官方規範範例（standard/*）：frontmatter 必須能被 module-check／standards-impact 讀取；pack 的 applies 等於所含規範適用範圍的聯集
+{
+ const {parseStandard,parseApplies,defaultApplies,POLICIES,STD_ID,S_CODES}=await import('../skills/adf-project-install/scripts/standards-impact.mjs');
+ const eff=new Map();
+ for(const [k,r] of Object.entries(registry.resources).filter(([k])=>k.startsWith('standard/'))) {
+  const p=parseStandard(fs.readFileSync(path.join(root,'skills',r.skill,r.path),'utf8'));
+  const want=k.startsWith('standard/migration/')?'MIG-':'DEV-';
+  if(!p.id||!STD_ID.test(p.id)||!p.id.startsWith(want)) {errors.push(`${k}: frontmatter id 必須是 ${want}*`);continue;}
+  if(!p.version) errors.push(`${k}: frontmatter 缺少 version`);
+  if(p.status!=='DRAFT') errors.push(`${k}: 官方範例的 status 必須是 DRAFT`);
+  if(!POLICIES.includes(p.policyRaw)) errors.push(`${k}: change_policy 必須是 ${POLICIES.join('、')}`);
+  const a=parseApplies(p.appliesRaw);
+  if(a.invalid.length) errors.push(`${k}: applies 有不允許的值 ${a.invalid.join(',')}`);
+  eff.set(k,a.applies&&a.applies.size?[...a.applies]:defaultApplies(p.id));
+ }
+ for(const p of packs) {
+  const union=[...new Set((p.resources||[]).flatMap(k=>eff.get(k)||[]))];
+  const order=['NEW','CHANGE','MIGRATION'],norm=a=>order.filter(x=>a.includes(x)).join(',');
+  if(norm(p.applies||[])!==norm(union)) errors.push(`standard-packs.json: ${p.id} 的 applies（${norm(p.applies||[])}）應等於所含規範的適用範圍（${norm(union)}）`);
+ }
+ // core/module-format.md 9.3 的 S-* 代碼表與工具一致
+ const fmt=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-module-format.md'),'utf8');
+ const at=fmt.indexOf('### 9.3'),sec=at<0?'':fmt.slice(at,fmt.indexOf('\n### ',at+5)>0?fmt.indexOf('\n### ',at+5):undefined);
+ const documented=[...sec.matchAll(/^\| `(S-\d\d)` \|/gm)].map(m=>m[1]);
+ if(JSON.stringify(documented)!==JSON.stringify(Object.keys(S_CODES))) errors.push(`core-module-format.md 9.3 的 S-* 代碼表與 standards-impact.mjs S_CODES 不一致：${documented.join(',')}`);
+ const cmp=fs.readFileSync(path.join(root,'skills/adf-result-comparison/assets/comparison.md'),'utf8');
+ if(!/^## 套用的 Migration Rule\n\n\| MIG \| 版本 \|/m.test(cmp)) errors.push('comparison.md 範本缺少「套用的 Migration Rule」表格（MIG、版本）');
+ if(!/^\| TC \| LB \|.*\| 分類 \| 依據 \|/m.test(cmp)) errors.push('comparison.md 範本的差異清單缺少「依據」欄');
+}
 if(fs.existsSync(path.join(root,'framework/templates'))||fs.existsSync(path.join(root,'framework/review'))) errors.push('Duplicate legacy resources');
 if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/module-check.mjs'))) errors.push('Missing adf-project-install/scripts/module-check.mjs');
 // 專案自訂 Hook（core/module-format.md 第 8 節）：插入點表與工具一致；範例預設不生效（DRAFT、全部停用），bat 只含 ASCII
