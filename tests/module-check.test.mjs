@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {checkModule, parseYaml, findIds, tables, YamlError, formatCoverage, sqlWrite, secretFindings, formatGate} from '../skills/adf-project-install/scripts/module-check.mjs';
+import {checkModule, parseYaml, findIds, tables, YamlError, formatCoverage, sqlWrite, secretFindings, formatGate, fmValue} from '../skills/adf-project-install/scripts/module-check.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(repo, 'skills/adf-project-install/scripts/module-check.mjs');
@@ -271,6 +271,23 @@ test('R-06／R-01 專案規範：存在、子項規則與 APPROVED', t => {
   assert.deepEqual(only(r, 'R-01').map(f => f.message), ['「Standard」引用的 MIG-X-001 在專案 standards/ 中不存在', '「Standard」引用的 DEV-SQL-001-R9 在專案 standards/ 中不存在']);
   assert.deepEqual(only(r, 'R-06').map(f => f.id), ['DEV-DATE-001']);
   assert.equal(only(r, 'L-14')[0].message, '適用為「不適用」時「理由」不可空白');
+});
+
+test('專案 standards frontmatter：行尾註解與引號不影響 id／status（FW-6）', t => {
+  assert.equal(fmValue('DEV-UI-DATE-RANGE-001        # REV-Q-005=A（Human 2026-10-02）'), 'DEV-UI-DATE-RANGE-001');
+  assert.equal(fmValue('APPROVED                 # Human Gate 2026-09-24 確認'), 'APPROVED');
+  assert.equal(fmValue('"DEV-A-001 # 不是註解"'), 'DEV-A-001 # 不是註解');
+  assert.equal(fmValue("'APPROVED'   # 註解"), 'APPROVED');
+  assert.equal(fmValue('DEV-A#1'), 'DEV-A#1', '# 前沒有空白不是註解');
+  assert.equal(fmValue('# 只有註解'), '');
+  const {root, dir} = moduleDir(t, {
+    'spec/standards.md': '# Applicable Standards\n\n| Standard | 版本 | 適用 | 理由 |\n|---|---|---|---|\n| DEV-UI-DATE-RANGE-001 | 1.0 | 適用 | |\n| DEV-UI-TABLE-PAGE-SIZE-001 | 1.0 | 適用 | |\n',
+  });
+  write(root, 'standards/development/frontend/date-range.md', '---\nid: DEV-UI-DATE-RANGE-001        # REV-Q-005=A（Human 2026-10-02）\nversion: 1.0\nstatus: APPROVED                 # Human Gate 2026-10-02 確認\n---\n# 日期區間\n');
+  write(root, 'standards/development/frontend/table-page-size.md', '---\r\nid: "DEV-UI-TABLE-PAGE-SIZE-001"   # 改為全連字號\r\nstatus: \'APPROVED\'\r\n---\r\n# 每頁筆數\r\n');
+  const r = checkModule(dir);
+  assert.deepEqual(only(r, 'R-01'), [], '帶行尾註解的 id 可被找到');
+  assert.deepEqual(only(r, 'R-06'), [], '帶行尾註解的 status 視為 APPROVED');
 });
 
 test('模組層 Migration Rule（v5.7.1）：章節可帶括號說明，模組定義優先於專案 standards/，兩種表格寫法都可讀', t => {
