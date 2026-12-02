@@ -16,6 +16,11 @@ description: 建立或修訂 Legacy 到 Target 的 Migration Rule。
 
 來源缺少或版本不相容時停止，不回退全域，不保留本地副本。
 
+## 輸出位置
+- **只適用單一 Module 的 Migration Rule**：寫在該 Module `spec/rules.md` 的 `## Migration Rules` 章節表格，ID 用 `MIG-<module-id>-NNN`；欄位依 `core/module-format.md` §4（ID、依據 Standard、適用條件、Legacy 表示、Target 表示、規則或 Normalization、驗證方式、Source、Status）。
+- **跨 Module 共用的轉換**：寫成專案 `standards/migration/` 的 MIG Standard（frontmatter `id`、`status`），由 `adf-standard-authoring` 管理。
+- 兩者不可使用相同 ID；Module 內引用 `MIG-*` 時先找 Module 定義，找不到才找專案 `standards/`。
+
 ## 本 Skill 官方資源
 - `standard/migration/frontend/page-to-dialog.md` → `assets/standards/migration/frontend/page-to-dialog.md`。
 - `standard/migration/display-parity.md` → `assets/standards/migration/display-parity.md`。
