@@ -24,6 +24,7 @@
 ### 1.3 欄位與表格辨識
 - 以**標題名稱**比對（忽略大小寫與空白），不看欄位順序；必要欄位缺少回報 `ERROR`，多出欄位忽略，資料列欄數與標題列不同回報 `ERROR`。
 - 工具依「所在章節標題 + 必要欄位」辨識目標表格。表格內每一列皆視為真實資料，官方範本只保留標題列、不放範例列。
+- 表格的 ID 欄（沒有 ID 欄時看第 1 欄）過半是本檔應定義的 ID、這些 ID 在其他地方都沒有定義，卻因缺必要欄位無法辨識時，回報 `L-02`（列出缺少的欄位並註明「整張表未被讀取」），不再靜默略過；`traceability.md` 第 1 欄是 Source、列中有 TC 的表格同樣適用。只引用既有 ID 的輔助表不回報。
 
 ## 2. 識別碼與刪除
 
@@ -45,12 +46,14 @@
 | `REQ` | Requirement | `spec/requirements.md` | 需求表格 `ID` 欄（相容：`## REQ-001 標題`） |
 | `LB` | Legacy 行為 | `analysis/legacy-behavior.md` | 「行為清單」表格 `ID` 欄 |
 | `BR` `VAL` `Q` `UI` | Rule | `spec/rules.md` | 各章節表格 `ID` 欄，前綴須與章節相符 |
+| `MIG`（模組層） | Migration Rule | `spec/rules.md` | `## Migration Rules` 章節表格 `ID` 欄，建議 `MIG-<module-id>-NNN` |
 | `FS` | Functional Scenario | `verification/functional-scenarios.md` | `Scenario Format` 表格 `ID` 欄 |
 | `TC` | Test Case | `verification/test-cases.md` | 主表格 `ID` 欄 |
 | `AC` | 驗收項目 | `verification/acceptance-<work_item.id>.md` | 「驗收項目」表格 `AC ID` 欄（該檔內唯一） |
 | `DEV` `MIG` | 規範 | 專案 `standards/**/*.md` | frontmatter 的 `id`；子項為 `<id>-R<n>` |
 | `REV-Q` | Review 問題 | 依 `review/question-schema.md` | — |
 
+- `MIG-*` 有兩種：只適用單一 Module 的寫在該 Module 的 `## Migration Rules`；跨 Module 共用的寫成專案 `standards/` 的 MIG Standard。引用 `MIG-*` 時先找 Module 內的定義，找不到才找專案 `standards/`；兩邊不可使用相同 ID。
 - 每個 ID 在定義位置只能出現一次；`legacy-behavior.md` 的 Finding、`comparison.md`、`traceability.md`、`specification.md` 只能引用，不可定義新 ID。
 
 ## 3. 引用與狀態值
@@ -74,6 +77,7 @@
 
 - **`spec/requirements.md`**：**ID**（`REQ`）、**名稱**、描述、Source、**Status**（相容標題寫法，混用回報 `WARN`）。
 - **`spec/rules.md`**：`## Business Rules`（`BR`）、`## Validation Rules`（`VAL`）、`## Query Rules`（`Q`）、`## UI Rules`（`UI`），欄位：**ID**、**規則**、條件、**預期行為**、Boundary、Evidence、**Source**（`REQ`/`LB`/`Approved Baseline`）、**Status**（相容標題寫法，混用回報 `WARN`）。
+- **`spec/rules.md` 的 `## Migration Rules`**（MIGRATION、RETROFIT_VERIFY）：**ID**（`MIG`）、依據 Standard（`DEV`/`MIG`，可寫原決議文字）、適用條件、Legacy 表示、Target 表示、**規則**（或 `Normalization`，寫正規形）、驗證方式、Source（`REQ`/`LB`/`Approved Baseline`）、**Status**。章節標題後可接括號說明（例如「Migration Rules（Normalization 依據）」）；只有「ID／規則／依據」的舊寫法照常讀取，不強制 Source、Status。
 - **`spec/standards.md`**：**Standard**（`DEV`/`MIG`，可含 `-R<n>`）、版本、**適用**（`適用`/`不適用`/`CONFLICT`）、**理由**（`不適用`/`CONFLICT` 必填）。
 - **`analysis/legacy-behavior.md`**：行為清單含 **ID**（`LB`）、**入口**、**類別**、**行為**、**證據位置**（`CONFIRMED` 必填）、**確定度**（`CONFIRMED`/`UNKNOWN`）、**風險**（`HIGH`/`NORMAL`）、規則、Status（選填，僅填 `REMOVED`）；盤點 8 類限填 `已檢查`/`不適用`/`無法取得`。
 - **`verification/functional-scenarios.md`**：**ID**（`FS`）、**Source**、Preconditions、Test Input、**User Flow**、**UI Expected**、Data Verification、Expected Data、**Related Test**（`TC`）、**Status**。
