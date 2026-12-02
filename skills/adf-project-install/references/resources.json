@@ -1,5 +1,5 @@
 {
-  "version": "5.7.1",
+  "version": "5.7.2",
   "compatible_tool_versions": [
     "5.1.0",
     "5.2.0",
@@ -10,7 +10,8 @@
     "5.5.1",
     "5.6.0",
     "5.7.0",
-    "5.7.1"
+    "5.7.1",
+    "5.7.2"
   ],
   "resources": {
     "review/approval-gate.md": {

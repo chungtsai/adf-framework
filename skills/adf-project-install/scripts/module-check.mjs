@@ -499,6 +499,14 @@ function findProject(moduleDir) {
   }
 }
 
+// frontmatter 純量值：引號內取原值；未加引號時去掉行尾註解（YAML：# 前須有空白，例如 `id: DEV-X-001   # 說明`）
+export function fmValue(raw) {
+  if (raw === undefined) return undefined;
+  const q = /^(['"])(.*?)\1/.exec(raw);
+  if (q) return q[2];
+  return raw.replace(/(^|\s)#.*$/, '').trim();
+}
+
 function loadStandards(root) {
   const dir = root && path.join(root, 'standards');
   if (!dir || !fs.existsSync(dir)) return null;
@@ -507,7 +515,7 @@ function loadStandards(root) {
     const text = fs.readFileSync(f, 'utf8').replace(/^﻿/, '');
     const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
     if (!fm) continue;
-    const get = k => (new RegExp(`^${k}:\\s*(.*?)\\s*$`, 'm').exec(fm[1]) || [])[1]?.replace(/^['"]|['"]$/g, '');
+    const get = k => fmValue((new RegExp(`^${k}:[ \\t]*(.*?)\\s*$`, 'm').exec(fm[1]) || [])[1]);
     const id = get('id');
     if (!id) continue;
     const subs = new Set(findIds(text.slice(fm[0].length)).filter(x => x.startsWith(`${id}-R`)));

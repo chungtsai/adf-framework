@@ -17,7 +17,7 @@ set -euo pipefail
 main() {
 
 REPO="https://github.com/chungtsai/adf-framework"
-VERSION="${ADF_VERSION:-v5.7.1}"
+VERSION="${ADF_VERSION:-v5.7.2}"
 AGENT="${ADF_AGENT:-claude-code}"
 PROJECT="."
 COPY=""
