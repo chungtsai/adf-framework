@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-// ADF Module 檢查工具：格式與 SQL／Secret（L-*）、manifest 結構（M-*）、連結與版控差異（R-*）檢查，以及覆蓋率與結案預檢。
-// 規則依共用規範 core/module-format.md；只讀檔案、不修改任何 Artifact，也不判定核准。
+// ADF Module 檢查工具：格式與 SQL／Secret（L-*）、manifest 結構（M-*）、連結與版控差異（R-*）、專案自訂 Hook（H-*）檢查，以及覆蓋率與結案預檢。
+// 規則依共用規範 core/module-format.md；不修改任何 Artifact，也不判定核准。
+// 例外：--gate 時依專案 standards/hooks.md 重新執行必要的指令型 Hook（hooks.mjs），結果寫入 verification/hooks.md。
+// 專案規範的漂移與版本落差（S-*）由 standards-impact.mjs 的 standardsChecks 檢查，結果併入 G-12／G-08。
 // 用法：node module-check.mjs <module-dir> [--project <專案根目錄>] [--json] [--no-git] [--gate]
 // exit code：0 沒有 ERROR；1 有 ERROR；2 工具無法執行（找不到 Module、manifest 超出 YAML 子集等）
 // --gate（結案預檢）：0 READY；1 BLOCKED；3 HUMAN_REQUIRED；2 工具無法執行
@@ -9,6 +11,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {hookChecks} from './hooks.mjs';
+import {readStandards, standardsChecks} from './standards-impact.mjs';
 
 export const FORMAT = 1;
 
@@ -397,7 +401,15 @@ const ARTIFACTS = [
   {file: 'verification/comparison.md', tables: [{
     name: '差異清單',
     select: p => 'tc' in p && 'cls' in p,
-    cols: {tc: C(['TC'], {req: true, ...REF(['TC'], {single: true})}), lb: C(['LB'], REF(['LB'])), cls: C(['分類'], {req: true, enum: COMPARE_CLASS})},
+    cols: {
+      tc: C(['TC'], {req: true, ...REF(['TC'], {single: true})}), lb: C(['LB'], REF(['LB'])), cls: C(['分類'], {req: true, enum: COMPARE_CLASS}),
+      basis: C(['依據'], REF(['MIG', 'DEV', 'REQ', 'LB', 'BR', 'VAL', 'Q', 'UI'], {freeText: true})),
+    },
+  }, {
+    // v5.8.0：比對實際套用的 Migration Rule 與版本（S-07 判斷比對報告是否過期）
+    name: '套用的 Migration Rule',
+    select: p => 'mig' in p && 'version' in p && !('tc' in p),
+    cols: {mig: C(['MIG', 'Migration Rule'], {req: true, ...REF(['MIG'], {single: true})}), version: C(['版本', 'Version'])},
   }, {
     name: '未涵蓋的 Legacy 行為',
     select: p => 'lb' in p && 'risk' in p && !('tc' in p),
@@ -505,23 +517,6 @@ export function fmValue(raw) {
   const q = /^(['"])(.*?)\1/.exec(raw);
   if (q) return q[2];
   return raw.replace(/(^|\s)#.*$/, '').trim();
-}
-
-function loadStandards(root) {
-  const dir = root && path.join(root, 'standards');
-  if (!dir || !fs.existsSync(dir)) return null;
-  const map = new Map();
-  for (const f of walk(dir)) {
-    const text = fs.readFileSync(f, 'utf8').replace(/^﻿/, '');
-    const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
-    if (!fm) continue;
-    const get = k => fmValue((new RegExp(`^${k}:[ \\t]*(.*?)\\s*$`, 'm').exec(fm[1]) || [])[1]);
-    const id = get('id');
-    if (!id) continue;
-    const subs = new Set(findIds(text.slice(fm[0].length)).filter(x => x.startsWith(`${id}-R`)));
-    map.set(id, {status: get('status') || '', file: path.relative(root, f).split(path.sep).join('/'), subs});
-  }
-  return map;
 }
 
 // ---------- 主程式 ----------
@@ -765,7 +760,8 @@ export function checkModule(moduleDir, opts = {}) {
 
   // 專案 standards
   const project =opts.project ? path.resolve(opts.project) : findProject(dir);
-  const standards = loadStandards(project);
+  const std = readStandards(project);
+  const standards = std?.map ?? null;
   let stdSkipped = false;
   const stdLookup = id => {
     if (!standards) return undefined;
@@ -808,6 +804,10 @@ export function checkModule(moduleDir, opts = {}) {
       if (s && s.status !== 'APPROVED') add('ERROR', 'R-06', r.file, r.line, id, `${id} 的狀態是 ${s.status || '（空白）'}，適用的規範必須是 APPROVED（${s.file}）`);
     }
   }
+
+  // S-01～S-09：專案規範的漂移、版本落差與比對報告（standards-impact.mjs）
+  const sc = standardsChecks({root: project, manifest, defs, rowsBy, read, std: manifest && opts.standards !== false ? std : null, gitEnabled: opts.git !== false});
+  findings.push(...sc.findings);
 
   // R-02：TC.Scenario ↔ FS.Related Test
   const live = list => list.filter(r => r.id && !r.removed);
@@ -879,6 +879,14 @@ export function checkModule(moduleDir, opts = {}) {
   // M-09／R-05：版控
   if (manifest && opts.git !== false) gitChecks({dir, manifest, defs, add});
 
+  // H-*：專案自訂 Hook（core/module-format.md 第 8 節）；--gate 時先重新執行必要的指令型 Hook
+  let hookGate = null;
+  if (manifest && opts.hooks !== false && project) {
+    const hc = hookChecks({root: fs.realpathSync(project), moduleDir: dir, manifest, gate: !!opts.gate, gitEnabled: opts.git !== false, platform: opts.platform});
+    findings.push(...hc.findings);
+    hookGate = hc.gate;
+  }
+
   // R-08：規格書（Read Model）
   const spec = read('specification.md');
   if (spec !== null) {
@@ -905,9 +913,11 @@ export function checkModule(moduleDir, opts = {}) {
     work_item: manifest?.work_item?.id ?? null,
     summary, findings,
     coverage: computeCoverage({defs, rowsBy, manifest}),
+    standards: sc.items,
   };
-  if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read});
+  if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read, hookGate, stdGate: sc});
   Object.defineProperty(result, 'defs', {value: defs, enumerable: false}); // 供 R-05 讀 base_ref 版本用，不輸出
+  Object.defineProperty(result, 'standardsContext', {value: sc.context, enumerable: false}); // 供影響分析用，不輸出
   return result;
 }
 
@@ -916,7 +926,7 @@ export function checkModule(moduleDir, opts = {}) {
 // 工具只報告事實：結論為 READY 也只代表沒有找到阻擋項目，結案仍須 Human 在 Development Complete Gate 確認。
 export const GATE_STATES = {PASS: '通過', BLOCKED: '阻擋', HUMAN: '待確認', NOT_APPLICABLE: '不適用'};
 
-export function computeGate({manifest, defs, findings, coverage, read}) {
+export function computeGate({manifest, defs, findings, coverage, read, hookGate = null, stdGate = null}) {
   const gates = [];
   const gate = (id, name, state, reasons = []) => gates.push({id, name, state, reasons: reasons.filter(Boolean)});
   const m = manifest || {};
@@ -927,7 +937,7 @@ export function computeGate({manifest, defs, findings, coverage, read}) {
   const done = v => DONE.includes(v);
 
   // G-01 檢查工具
-  const errors = findings.filter(f => f.level === 'ERROR');
+  const errors = findings.filter(f => f.level === 'ERROR' && !f.code.startsWith('H-')); // H-* 由 G-13 判定
   const byCode = [...new Set(errors.map(f => f.code))];
   gate('G-01', '格式、manifest 與連結檢查', errors.length ? 'BLOCKED' : 'PASS',
     errors.length ? [`有 ${errors.length} 個錯誤（${byCode.join('、')}），請先修正`] : ['沒有錯誤']);
@@ -1007,6 +1017,10 @@ export function computeGate({manifest, defs, findings, coverage, read}) {
     }
     if (l && state === 'PASS') g8.push(`整體涵蓋 ${l.overall.covered}／${l.overall.total}（${pct(l.overall)}）、高風險 ${l.high_risk.covered}／${l.high_risk.total}（${pct(l.high_risk)}）、通過 ${l.pass.covered}／${l.pass.total}`);
     if (l && l.overall.uncovered.length && state !== 'BLOCKED') g8.push(`未涵蓋（非高風險）：${list(l.overall.uncovered.filter(x => !l.high_risk.uncovered.includes(x)))}`);
+    // 規範：比對套用的 MIG 版本落差、APPROVED_BEHAVIOR_CHANGE 依據（S-07、S-08）
+    const sb = stdGate?.g08.blocked || [], sh = stdGate?.g08.human || [];
+    if (sb.length) { g8.push(`比對依據的 Migration Rule：${list(sb)}`); state = 'BLOCKED'; }
+    if (sh.length) { g8.push(`比對依據的 Migration Rule 待確認：${list(sh)}`); if (state === 'PASS') state = 'HUMAN'; }
     gate('G-08', 'Legacy 行為與結果比對', state, g8);
   } else gate('G-08', 'Legacy 行為與結果比對', 'NOT_APPLICABLE', ['不是 MIGRATION／RETROFIT_VERIFY']);
 
@@ -1047,15 +1061,25 @@ export function computeGate({manifest, defs, findings, coverage, read}) {
     gate('G-11', '驗收（Acceptance）', g11.length ? 'BLOCKED' : 'PASS', g11.length ? g11 : ['已由 Human 簽核通過']);
   }
 
-  // G-12 Standards 適用性衝突
+  // G-12 Standards 適用性與版本（CONFLICT，以及 S-01～S-06、S-09）
   const std = read('spec/standards.md');
   const conflicts = [];
   if (std !== null) for (const t of tables(std)) {
     const pos = colMap(t.head, {standard: C(['Standard', 'ID', '規範']), applies: C(['適用', 'Applicability'])});
     if ('standard' in pos && 'applies' in pos) for (const r of t.rows) if (r.cells[pos.applies] === 'CONFLICT') conflicts.push(r.cells[pos.standard]);
   }
-  gate('G-12', 'Standards 適用性', conflicts.length ? 'BLOCKED' : std === null ? 'HUMAN' : 'PASS',
-    conflicts.length ? [`有衝突、尚待 Human 決定：${list(conflicts)}`] : std === null ? ['沒有 spec/standards.md，請 Human 確認本 Module 不適用任何專案規範'] : ['沒有衝突']);
+  const loaded = !!stdGate?.context?.loaded;
+  const g12b = [...(conflicts.length ? [`有衝突、尚待 Human 決定：${list(conflicts)}`] : []), ...(stdGate?.g12.blocked || [])];
+  const g12h = stdGate?.g12.human || [];
+  if (g12b.length) gate('G-12', 'Standards 適用性與版本', 'BLOCKED', [...g12b, ...(g12h.length ? [`另有待 Human 確認：${list(g12h)}`] : [])]);
+  else if (g12h.length) gate('G-12', 'Standards 適用性與版本', 'HUMAN', g12h);
+  else if (std === null && !(loaded && !stdGate.context.applicable.length))
+    gate('G-12', 'Standards 適用性與版本', 'HUMAN', [loaded ? '沒有 spec/standards.md，請 Human 確認' : '沒有 spec/standards.md，請 Human 確認本 Module 不適用任何專案規範']);
+  else gate('G-12', 'Standards 適用性與版本', 'PASS', [std === null ? '專案沒有適用本 Work Type 的 APPROVED 規範' : loaded ? '沒有衝突；適用的規範都已依現行版本評估' : '沒有衝突（找不到專案 standards/，未檢查規範版本）']);
+
+  // G-13 專案自訂 Hook
+  if (hookGate) gates.push(hookGate);
+  else gate('G-13', '專案自訂 Hook', 'PASS', ['找不到專案根目錄，未檢查專案 Hook']);
 
   const count = s => gates.filter(g => g.state === s).length;
   const verdict = count('BLOCKED') ? 'BLOCKED' : count('HUMAN') ? 'HUMAN_REQUIRED' : 'READY';
@@ -1131,7 +1155,7 @@ function gitChecks({dir, manifest, defs, add}) {
       fs.mkdirSync(path.dirname(target), {recursive: true});
       fs.writeFileSync(target, content);
     }
-    baseDefs = checkModule(tmp, {git: false, secrets: false, manifest: false, project: tmp}).defs;
+    baseDefs = checkModule(tmp, {git: false, secrets: false, manifest: false, project: tmp, hooks: false}).defs;
   } catch (e) {
     add('WARN', 'R-05', F, null, null, `無法解析 base_ref（${String(base).slice(0, 12)}）時的 Module，略過實際差異比對：${e.message}`);
     return;
