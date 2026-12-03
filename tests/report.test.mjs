@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {checkModule} from '../skills/adf-project-install/scripts/module-check.mjs';
 import {buildReport, renderViewer, exportHtml, stageProgress, nextHint, openCommand, openInBrowser, createSnapshot, listSnapshots, readSnapshot,
   pruneSnapshots, compareReports, snapshotId, startServer, checkPort, tree, parseTableUsage, SNAPSHOT_KEEP,
-  traceGraph, traceIndex, reportSheets, xlsxBytes} from '../skills/adf-project-install/scripts/report.mjs';
+  traceGraph, traceIndex, reportSheets, xlsxBytes, findServer, stopServer, stateFile, CODE_ID} from '../skills/adf-project-install/scripts/report.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(repo, 'skills/adf-project-install/scripts/report.mjs');
@@ -299,6 +299,49 @@ test('本機伺服器：閒置超過設定時間自動結束', async t => {
   s.state.lastSeen = Date.now() - 120000;
   await new Promise(r => setTimeout(r, 120));
   assert.equal(closed, true);
+});
+
+test('更新 ADF 後沿用的伺服器是舊程式時，結束並重新啟動（含沒有 code 與 /api/shutdown 的舊版）', async t => {
+  const root = project(t);
+  const env = {...process.env}; delete env.CI;
+  // 模擬更新前安裝的舊版：複製 skills 後改動 report.mjs（程式識別不同），並拿掉 code 與 /api/shutdown
+  const old = fs.mkdtempSync(path.join(os.tmpdir(), 'adf-report-old-'));
+  t.after(() => fs.rmSync(old, {recursive: true, force: true}));
+  fs.cpSync(path.join(repo, 'skills'), path.join(old, 'skills'), {recursive: true});
+  const oldCli = path.join(old, 'skills/adf-project-install/scripts/report.mjs');
+  const src = fs.readFileSync(oldCli, 'utf8');
+  const legacy = src.replace(", code: CODE_ID});", "});").replace(/^.*p === '\/api\/shutdown'.*$/m, '');
+  assert.notEqual(legacy, src);
+  fs.writeFileSync(oldCli, legacy);
+  const run = c => spawnSync(process.execPath, [c, root, '--no-open', '--no-git'], {encoding: 'utf8', env, timeout: 30000});
+  t.after(async () => { const s = await findServer(root); if (s) await stopServer(root, s); });
+
+  assert.equal(run(oldCli).status, 0);
+  const before = await findServer(root);
+  assert.ok(before, '舊伺服器已啟動');
+  assert.equal(before.code, null);
+  assert.equal(before.stale, true);
+
+  const r = run(cli);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /ADF 已更新/);
+  assert.doesNotMatch(r.stdout, /沿用已在執行/);
+  assert.throws(() => process.kill(before.pid, 0), '舊伺服器已結束');
+  const after = await findServer(root);
+  assert.notEqual(after.pid, before.pid);
+  assert.equal(after.code, CODE_ID);
+  assert.equal(after.stale, false);
+  assert.equal(JSON.parse(fs.readFileSync(stateFile(root), 'utf8')).code, CODE_ID);
+
+  // 同一版本：照常沿用
+  const again = run(cli);
+  assert.match(again.stdout, /沿用已在執行的報表伺服器/);
+  assert.equal((await findServer(root)).pid, after.pid);
+
+  // 新版伺服器以 /api/shutdown 自行結束
+  assert.equal(await stopServer(root, after), true);
+  assert.equal(fs.existsSync(stateFile(root)), false);
+  assert.equal(await findServer(root), null);
 });
 
 const COMMON = p => [80, 443, 8080, 3000].includes(p);

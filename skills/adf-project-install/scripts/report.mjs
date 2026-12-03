@@ -638,6 +638,15 @@ export const IDLE_MINUTES = 30;
 const FILE_ROOTS = ['modules', 'standards', '.adf'];
 const SEC = {'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Cache-Control': 'no-store'};
 const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'";
+// 程式識別：本目錄的 .mjs 與畫面檔的雜湊。各測試版的 resources.json version 相同，所以比對內容而不是版號；
+// 更新 ADF 後沿用舊伺服器會用舊程式計算資料（例如沒有 trace），findServer 發現不同就換掉舊伺服器。
+export const CODE_ID = (() => {
+  const h = crypto.createHash('sha1'), dir = path.dirname(fileURLToPath(import.meta.url));
+  for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.mjs')).sort()) h.update(f).update(fs.readFileSync(path.join(dir, f)));
+  try { h.update(fs.readFileSync(VIEWER)); } catch { /* 畫面檔缺少時由 renderViewer 回報 */ }
+  return h.digest('hex').slice(0, 16);
+})();
+
 export const stateFile = project => path.join(os.tmpdir(), `adf-report-${crypto.createHash('sha1').update(path.resolve(project)).digest('hex').slice(0, 12)}.json`);
 
 export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, git = true, next = {}, module = null, writeState = false, onClose, checkMs = 30000} = {}) {
@@ -678,7 +687,7 @@ export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, g
     state.lastSeen = Date.now();
     try {
       if (!post && p === '/') return send(res, 200, renderViewer({mode: 'serve', project: path.basename(project)}), 'text/html; charset=utf-8', {'Content-Security-Policy': CSP});
-      if (!post && p === '/api/info') return send(res, 200, {project: path.basename(project), next: state.next, module: state.module, idle_minutes: idleMs / 60000, keep: SNAPSHOT_KEEP});
+      if (!post && p === '/api/info') return send(res, 200, {project: path.basename(project), next: state.next, module: state.module, idle_minutes: idleMs / 60000, keep: SNAPSHOT_KEEP, code: CODE_ID});
       if (!post && p === '/api/snapshots') return send(res, 200, {snapshots: listSnapshots(project)});
       if (!post && p.startsWith('/api/snapshots/')) {
         const r = readSnapshot(project, decodeURIComponent(p.slice(15)));
@@ -687,6 +696,7 @@ export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, g
       if (!post && p === '/api/sitemap') return send(res, 200, {sitemap: tree(project)});
       if (!post && p.startsWith('/files/')) return sendFile(res, decodeURIComponent(p.slice(7)));
       if (post && p === '/api/ping') return send(res, 200, {ok: true});
+      if (post && p === '/api/shutdown') { send(res, 200, {ok: true}); setImmediate(close); return; }
       if (post && p === '/api/refresh') {
         const body = await readBody(req);
         const r = createSnapshot(project, {trigger: 'web', git, label: typeof body.label === 'string' && body.label.trim() ? body.label : null});
@@ -736,21 +746,41 @@ export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, g
     for (let i = 0; !port && COMMON_PORTS.includes(actualPort) && i < 5; i++) { await new Promise(r => server.close(r)); actualPort = await listen(0); }
     timer = setInterval(() => { if (Date.now() - state.lastSeen > idleMs) close(); }, Math.min(checkMs, idleMs / 2));
     const url = `http://127.0.0.1:${actualPort}/?t=${token}`;
-    if (writeState) fs.writeFileSync(stateFile(project), JSON.stringify({pid: process.pid, port: actualPort, token, project, started_at: new Date().toISOString()}), {mode: 0o600});
+    if (writeState) fs.writeFileSync(stateFile(project), JSON.stringify({pid: process.pid, port: actualPort, token, project, code: CODE_ID, started_at: new Date().toISOString()}), {mode: 0o600});
     return {server, port: actualPort, token, url, close, state};
   })();
 }
 
-// 同一專案已有伺服器在跑時沿用（PID 存活且 token 有效）
-export async function findServer(projectDir) {
+// 同一專案已有伺服器在跑時沿用（PID 存活且 token 有效）；程式與目前安裝的不同（含沒有回報 code 的舊版）時 stale 為 true
+export async function findServer(projectDir, {code = CODE_ID} = {}) {
   const file = stateFile(projectDir), st = readJson(file);
   if (!st?.pid || !st.port || !st.token) return null;
   try { process.kill(st.pid, 0); } catch { fs.rmSync(file, {force: true}); return null; }
   try {
     const r = await fetch(`http://127.0.0.1:${st.port}/api/info?t=${st.token}`, {signal: AbortSignal.timeout(2000)});
-    if (r.ok) return {...st, url: `http://127.0.0.1:${st.port}/?t=${st.token}`};
+    if (r.ok) {
+      const info = await r.json().catch(() => ({}));
+      return {...st, url: `http://127.0.0.1:${st.port}/?t=${st.token}`, code: info.code ?? null, stale: info.code !== code};
+    }
   } catch { /* 無回應 */ }
   return null;
+}
+
+// 結束 findServer 找到的伺服器：先請它自行結束（/api/shutdown），舊版沒有這個 API 時結束其程序。
+// 只用在 findServer 以 token 確認過是本專案的報表伺服器之後。
+export async function stopServer(projectDir, s, {timeoutMs = 5000} = {}) {
+  let asked = false;
+  try {
+    const r = await fetch(`http://127.0.0.1:${s.port}/api/shutdown`, {method: 'POST', headers: {'X-ADF-Token': s.token}, signal: AbortSignal.timeout(2000)});
+    asked = r.ok;
+  } catch { /* 無回應 */ }
+  if (!asked) { try { process.kill(s.pid); } catch { /* 已結束 */ } }
+  const alive = () => { try { process.kill(s.pid, 0); return true; } catch { return false; } };
+  for (let t = 0; t < timeoutMs && alive(); t += 100) await sleep(100);
+  if (alive()) { try { process.kill(s.pid, 'SIGKILL'); } catch { /* 已結束 */ } }
+  const st = readJson(stateFile(projectDir));
+  if (st?.pid === s.pid) fs.rmSync(stateFile(projectDir), {force: true});
+  return !alive();
 }
 
 // 以系統預設瀏覽器開啟報表；不經 shell 字串，失敗時只提示手動開啟
@@ -843,6 +873,11 @@ if (process.argv[1] && isMain()) {
       } else {
         if (process.env.CI) throw new Error('CI 環境不啟動本機伺服器；請改用 snapshot、--out 或 --json');
         let s = await findServer(project);
+        if (s?.stale) {
+          if (!await stopServer(project, s)) throw new Error(`無法結束舊的報表伺服器（PID ${s.pid}），請手動結束後重試`);
+          console.log('ADF 已更新：執行中的報表伺服器是更新前的程式，已結束並重新啟動（避免「更新資料」用舊程式計算）。');
+          s = null;
+        }
         if (s) {
           await fetch(`http://127.0.0.1:${s.port}/api/next`, {method: 'POST', headers: {'X-ADF-Token': s.token, 'Content-Type': 'application/json'}, body: JSON.stringify({next, module})});
           console.log('沿用已在執行的報表伺服器。');
