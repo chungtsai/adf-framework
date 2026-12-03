@@ -882,7 +882,7 @@ export function checkModule(moduleDir, opts = {}) {
   // H-*：專案自訂 Hook（core/module-format.md 第 8 節）；--gate 時先重新執行必要的指令型 Hook
   let hookGate = null;
   if (manifest && opts.hooks !== false && project) {
-    const hc = hookChecks({root: fs.realpathSync(project), moduleDir: dir, manifest, gate: !!opts.gate, gitEnabled: opts.git !== false, platform: opts.platform});
+    const hc = hookChecks({root: fs.realpathSync(project), moduleDir: dir, manifest, gate: !!opts.gate, rerun: !!opts.gate && opts.rerunHooks !== false, gitEnabled: opts.git !== false, platform: opts.platform});
     findings.push(...hc.findings);
     hookGate = hc.gate;
   }

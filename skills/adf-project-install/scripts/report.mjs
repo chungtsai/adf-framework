@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // ADF 進度報表：彙整專案所有 Module 的 Stage 進度、Review、Blocker、覆蓋率、結案預檢與檔案連結，輸出單檔互動 HTML 或 JSON。
-// 資料一律來自 module-check.mjs（core/module-format.md）與 manifest.yaml；本工具只讀 Artifact，只寫入 --out 指定的報表檔。
-// 用法：node report.mjs <project> [--module <id>]... [--out <file.html>] [--json] [--no-git] [--next <module>=<skill>]...
+// 資料一律來自 module-check.mjs（core/module-format.md）與 manifest.yaml；本工具只讀 Artifact，只寫入報表檔
+// （預設在系統暫存資料夾），結案預檢不重新執行專案 Hook（G-13 依既有紀錄判斷）。產生後以系統預設瀏覽器開啟。
+// 用法：node report.mjs <project> [--module <id>]... [--out <file.html>] [--json] [--no-git] [--no-open] [--next <module>=<skill>]...
 // exit code：0 已產生；2 工具無法執行（找不到專案或 modules/）
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {checkModule, parseYaml, YamlError, GATE_STATES} from './module-check.mjs';
 
@@ -103,7 +105,7 @@ function moduleReport(project, dir, opts) {
     files.push({file: `${rel}/verification/${f}`, label: `驗收清單 ${f.slice(11, -3)}`, exists: true});
   const base = {id: path.basename(dir), path: rel, files};
   let r;
-  try { r = checkModule(dir, {project, git: opts.git, gate: true}); }
+  try { r = checkModule(dir, {project, git: opts.git, gate: true, rerunHooks: false}); }
   catch (e) { return {...base, fatal: e instanceof YamlError ? `manifest.yaml 超出支援的 YAML 範圍：${e.message}` : e.message}; }
   let manifest = null;
   try { manifest = parseYaml(fs.readFileSync(path.join(dir, 'manifest.yaml'), 'utf8').replace(/^﻿/, '')); } catch { /* 已由 findings 回報 */ }
@@ -240,7 +242,7 @@ function badge(k,t){return '<span class="badge b-'+e(k)+'">'+e(t||k)+'</span>';}
 function bar(p,c){return '<div class="bar" role="progressbar" aria-valuenow="'+p+'" aria-valuemin="0" aria-valuemax="100"><i style="width:'+p+'%'+(c?';background:'+c:'')+'"></i></div>';}
 function pct(m){return !m||m.ratio==null?null:Math.floor(m.ratio*100);}
 document.getElementById('pname').textContent=R.project.name;
-document.getElementById('meta').textContent='產生時間 '+new Date(R.generated_at).toLocaleString()+'　tool_version '+(R.project.tool_version||'（未知）')+'　Skill ref '+(R.project.skills_ref.join('、')||'（未知）')+'　工具結論不等於核准';
+document.getElementById('meta').textContent='產生時間 '+new Date(R.generated_at).toLocaleString()+'　tool_version '+(R.project.tool_version||'（未知）')+'　Skill ref '+(R.project.skills_ref.join('、')||'（未知）')+'　工具結論不等於核准；G-13 依既有 Hook 紀錄，正式結案以 module-check --gate 為準';
 var views=[['overview','總覽'],['modules','Module 進度'],['sitemap','網站地圖']];
 function nav(cur){document.getElementById('nav').innerHTML=views.map(function(v){return '<a href="#'+v[0]+'" class="'+(cur===v[0]?'on':'')+'">'+v[1]+'</a>';}).join('')+R.modules.map(function(m){return cur==='m/'+m.id?'<a class="on" href="#m/'+encodeURIComponent(m.id)+'">'+e(m.id)+'</a>':'';}).join('');}
 function kpi(label,val,sub){return '<div class="kpi"><span class="muted small">'+e(label)+'</span><b>'+e(val)+'</b>'+(sub?'<span class="small muted">'+sub+'</span>':'')+'</div>';}
@@ -307,6 +309,23 @@ window.addEventListener('hashchange',render);render();
 `;
 }
 
+// 以系統預設瀏覽器開啟報表；不經 shell 字串，失敗時只提示手動開啟
+export function openCommand(file, platform = process.platform) {
+  if (platform === 'win32') return ['explorer.exe', [file]];
+  if (platform === 'darwin') return ['open', [file]];
+  return ['xdg-open', [file]];
+}
+export function openInBrowser(file, {platform = process.platform, spawnImpl = spawn} = {}) {
+  const [cmd, args] = openCommand(file, platform);
+  return new Promise(resolve => {
+    let child;
+    try { child = spawnImpl(cmd, args, {detached: true, stdio: 'ignore', windowsHide: true}); }
+    catch { resolve(false); return; }
+    child.once('error', () => resolve(false));
+    child.once('spawn', () => { child.unref(); resolve(true); });
+  });
+}
+
 const isMain = () => { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
 if (process.argv[1] && isMain()) {
   const argv = process.argv.slice(2);
@@ -325,6 +344,11 @@ if (process.argv[1] && isMain()) {
     const t = report.totals;
     console.log(`已產生 ADF 進度報表：${out}`);
     console.log(`Module ${t.modules} 個；Stage 完成 ${t.percent}%（${t.stages_done}／${t.stages_total}）；可進結案 Gate ${t.verdicts.READY}、待 Human 確認 ${t.verdicts.HUMAN_REQUIRED}、阻擋 ${t.verdicts.BLOCKED}、無法檢查 ${t.verdicts.FATAL}`);
+    // CI 或 --no-open 不開啟；ADF_NO_OPEN=1 同 --no-open
+    if (!argv.includes('--no-open') && !process.env.CI && process.env.ADF_NO_OPEN !== '1') {
+      if (await openInBrowser(out)) console.log('已用預設瀏覽器開啟報表。');
+      else console.log('無法自動開啟瀏覽器，請手動開啟上面的檔案。');
+    }
   } catch (e) {
     console.error(`無法執行：${e.message}`);
     process.exit(2);

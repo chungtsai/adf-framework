@@ -85,6 +85,7 @@ for(const p of packs) {
 }
 if(fs.existsSync(path.join(root,'framework/templates'))||fs.existsSync(path.join(root,'framework/review'))) errors.push('Duplicate legacy resources');
 if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/module-check.mjs'))) errors.push('Missing adf-project-install/scripts/module-check.mjs');
+if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/report.mjs'))) errors.push('Missing adf-project-install/scripts/report.mjs');
 // 專案自訂 Hook（core/module-format.md 第 8 節）：插入點表與工具一致；範例預設不生效（DRAFT、全部停用），bat 只含 ASCII
 {
  const {STAGES,parseHooks}=await import('../skills/adf-project-install/scripts/hooks.mjs');

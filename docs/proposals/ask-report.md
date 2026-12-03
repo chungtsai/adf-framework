@@ -1,6 +1,8 @@
 # 提案：ADF 統一進度報表（`report.mjs`）
 
-> 狀態：草案（原型已實作於 `skills/adf-project-install/scripts/report.mjs`，尚未納入任何 Skill 流程與正式版）
+> 狀態：P1 已納入 v5.8.0（自 `v5.8.0-beta.2` 起）：`report.mjs`、`core/module-format.md` 第 10 節、`adf-ask`、`adf-development-complete`、README 與操作台網站。P2／P3 待後續版本。
+>
+> 決定：報表預設寫到系統暫存資料夾（維持唯讀）；本版不保留歷次快照；產生 HTML 後以預設瀏覽器開啟。
 
 ## 1. 問題
 
@@ -10,7 +12,8 @@
 
 - **一致**：同一份專案在同一時間點產生的報表內容相同；數字一律由程式計算，不由 AI 摘要。
 - **單一來源**：格式、覆蓋率、Gate 判斷全部沿用 `module-check.mjs`（`core/module-format.md`），報表工具不重算、不另訂規則。
-- **唯讀**：不修改任何 Artifact，只寫入 `--out` 指定的報表檔；未指定時寫到系統暫存資料夾，所以 `adf-ask` 的 READ ONLY 不受影響。
+- **唯讀**：不修改任何 Artifact，只寫入 `--out` 指定的報表檔；未指定時寫到系統暫存資料夾，所以 `adf-ask` 的 READ ONLY 不受影響。結案預檢不重新執行專案 Hook（`G-13` 依既有紀錄）。
+- **直接開啟**：產生 HTML 後以系統預設瀏覽器開啟；`--no-open`、`ADF_NO_OPEN=1` 或 CI 環境不開啟。
 - **離線單檔**：一個 HTML 檔，CSS／JS／資料全部內嵌，不引用 CDN（內網、無網路環境可開）。
 - **工具結論不等於核准**：報表的「下一步」是工具提示，最終由 `adf-ask` 判斷；`READY` 只代表沒找到阻擋項目。
 
@@ -25,7 +28,7 @@ skills-lock.json ────────┘
 
 ```bash
 node <skill-root>/adf-project-install/scripts/report.mjs <project> [--module <id>]... \
-  [--out <file.html>] [--json] [--no-git] [--next <module>=<skill>]...
+  [--out <file.html>] [--json] [--no-git] [--no-open] [--next <module>=<skill>]...
 ```
 
 - `--next`：`adf-ask` 把自己判斷的下一支 Skill 寫進報表（標示「adf-ask」），沒有時顯示工具提示（標示「工具建議」）。
@@ -63,15 +66,16 @@ node <skill-root>/adf-project-install/scripts/report.mjs <project> [--module <id
 
 ## 6. 導入步驟
 
-1. **原型（本提案）**：`report.mjs` 與 `tests/report.test.mjs`，不改任何 SKILL.md。
-2. **P1 整合（下一個 minor 版）**：
-   - `core/module-format.md` 新增「進度報表」小節（JSON format 1 欄位、百分比定義），作為單一來源。
+1. **原型**：`report.mjs` 與 `tests/report.test.mjs`。（完成）
+2. **P1 整合（v5.8.0，自 `v5.8.0-beta.2`）**：（完成）
+   - `core/module-format.md` 第 10 節「進度報表」作為單一來源。
    - `adf-ask`、`adf-development-complete` 的 SKILL.md 引用。
-   - README「Quality Gate」與操作台網站（`prompts`、`files`、「vX 改了什麼」）同步；依 CLAUDE.md 升版清單更新版本號。
+   - README「Quality Gate」、發布說明、升級 SOP 與操作台網站（`prompts`、`files`、「v5.8.0 改了什麼」）同步。
+   - 產生 HTML 後以預設瀏覽器開啟（`--no-open` 關閉）；結案預檢不重新執行 Hook，維持唯讀。
 3. **P2／P3**：依實際使用回饋逐支加入。
 
-## 7. 待決定
+## 7. 決定紀錄
 
-1. 報表預設輸出位置：系統暫存（目前，維持唯讀）或專案內 `.adf/reports/`（方便分享，但需決定是否進版控與 `.gitignore`）。
-2. 是否保留歷次 JSON 快照以畫出「進度趨勢」（需要寫入專案，與唯讀原則衝突，可能改由 CI 產生）。
-3. `--next` 之外，是否讓 `adf-ask` 在報表加入文字摘要（會讓報表不再完全由程式決定）。
+1. 報表預設輸出位置：**系統暫存資料夾**（維持唯讀）；需要保存時以 `--out` 指定。
+2. 歷次快照與進度趨勢：**本版不做**。
+3. `adf-ask` 文字摘要：維持只用 `--next` 帶入下一步，其餘內容完全由程式決定；之後視回饋再議。

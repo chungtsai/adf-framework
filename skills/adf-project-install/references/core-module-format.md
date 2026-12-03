@@ -302,3 +302,21 @@ node <skill-root>/scripts/standards-impact.mjs <project> --standard DEV-PAGE-001
 4. 不得只把「版本」欄改成新版本而不重新評估；不得刪除 `spec/standards.md` 的列來消除 `S-04`。
 
 只在本機執行只能偵測、無法保證；需要強制時，在 CI 對所有進行中的 Module 執行 `--gate`，並把 `standards/**` 列入 CODEOWNERS，讓新增或修改規範一定經過審查。
+
+## 10. 進度報表（v5.8.0 起）
+
+`adf-project-install/scripts/report.mjs` 彙整專案所有 Module 的進度，產出給 Human 閱讀的單檔 HTML 或給 AI／其他工具的 JSON。數字全部來自 `module-check.mjs`（第 6 節）與 `manifest.yaml`，不另訂規則。
+
+```bash
+node <skill-root>/scripts/report.mjs <project>                       # 產生 HTML 到系統暫存資料夾並以預設瀏覽器開啟
+node <skill-root>/scripts/report.mjs <project> --module <id> --out <file.html>
+node <skill-root>/scripts/report.mjs <project> --json                 # 機器可讀 JSON（tool: adf-report，format 1）
+```
+
+- **唯讀**：不修改任何 Artifact；只寫入報表檔（未指定 `--out` 時寫到系統暫存資料夾 `adf-report-<專案名>.html`）。結案預檢**不重新執行**專案 Hook，`G-13` 依既有紀錄判斷；正式結案仍以 `module-check.mjs --gate` 為準。
+- **開啟瀏覽器**：產生 HTML 後以系統預設程式開啟（Windows `explorer.exe`、macOS `open`、Linux `xdg-open`，不經 shell 字串）；`--no-open`、`ADF_NO_OPEN=1` 或環境變數 `CI` 存在時不開啟，開不了時只提示路徑。
+- **離線單檔**：CSS、JS 與資料全部內嵌，不引用外部資源；檔案連結以報表檔位置算出相對路徑。
+- **Stage 進度**：完成（`done`／`passed`）÷ 適用 Stage（排除 `not_applicable`），無條件捨去；`in_review` 顯示待簽核、`failed` 顯示不通過，都不算完成。覆蓋率與執行結果沿用第 6 節。
+- **下一步**：`--next <module>=<skill>` 寫入 `adf-ask` 判斷的下一步（標示 adf-ask）；未提供時顯示工具提示（未解決問題 → Human Review；第一個未完成 Stage 的對應 Skill；各 Stage 完成 → `adf-development-complete`）。工具提示不取代 `adf-ask` 的判斷。
+- **內容**：總覽（Module 數、整體 Stage 完成百分比、結案預檢分布、各 Stage 完成度、錯誤／警告、Blockers）、Module 詳細（Stage 流程、Review、Blockers、覆蓋率、測試執行、`G-01～G-13`、ID 狀態分布、檢查發現、檔案清單）、網站地圖（報表頁面與專案 `modules/`、`standards/`、`.adf/` 檔案樹）。
+- **Exit Code**：`0` 已產生；`2` 找不到專案、`modules/` 或指定的 Module。單一 Module 的 `manifest.yaml` 無法解析時不中斷，該 Module 標示「無法檢查」。
