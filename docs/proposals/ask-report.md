@@ -3,6 +3,8 @@
 > 狀態：P1 已納入 v5.8.0（自 `v5.8.0-beta.2` 起）：`report.mjs`、`core/module-format.md` 第 10 節、`adf-ask`、`adf-development-complete`、README 與操作台網站。P2／P3 待後續版本。
 >
 > 決定：報表預設寫到系統暫存資料夾（維持唯讀）；本版不保留歷次快照；產生 HTML 後以預設瀏覽器開啟。
+>
+> 更新（`v5.8.0-beta.3`）：改為資料與畫面分開、快照存 `.adf/reports/`、本機伺服器與版本比較，見 [report-history.md](report-history.md)；本文第 7 節決定 1、2 由該提案取代。
 
 ## 1. 問題
 

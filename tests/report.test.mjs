@@ -1,4 +1,4 @@
-// ADF 進度報表（skills/adf-project-install/scripts/report.mjs）：彙整 module-check 結果，輸出 JSON 與單檔 HTML。
+// ADF 進度報表（skills/adf-project-install/scripts/report.mjs）：彙整 module-check 結果、快照、版本比較、本機伺服器與匯出單檔。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,7 +7,8 @@ import os from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {checkModule} from '../skills/adf-project-install/scripts/module-check.mjs';
-import {buildReport, renderHtml, stageProgress, nextHint, openCommand, openInBrowser} from '../skills/adf-project-install/scripts/report.mjs';
+import {buildReport, renderViewer, exportHtml, stageProgress, nextHint, openCommand, openInBrowser, createSnapshot, listSnapshots, readSnapshot,
+  pruneSnapshots, compareReports, snapshotId, startServer, checkPort, tree, SNAPSHOT_KEEP} from '../skills/adf-project-install/scripts/report.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(repo, 'skills/adf-project-install/scripts/report.mjs');
@@ -57,31 +58,193 @@ test('彙整多個 Module：壞掉的 manifest 不中斷整份報表', t => {
   assert.equal(alpha.ids.REQ.DRAFT, 1);
   assert.ok(alpha.files.find(f => f.file === 'modules/alpha/spec/requirements.md').exists);
   assert.deepEqual(beta.next, {skill: 'adf-requirement-analysis', reason: 'adf-ask 依實際 Artifact 判斷', source: 'adf-ask'});
-  assert.ok(r.sitemap.some(n => n.path === 'modules'));
+  assert.equal(r.format, 2);
+  assert.equal(r.snapshot, null);
+  assert.equal(r.sitemap, undefined, '檔案樹改由伺服器即時提供，不放進資料');
   assert.throws(() => buildReport(project(t), {modules: ['nope']}), /找不到 Module：nope/);
 });
 
-test('HTML：單檔、無外部資源，Artifact 內容不會變成可執行的標籤', t => {
-  const html = renderHtml(buildReport(project(t), {git: false}), {linkBase: '../'});
-  assert.ok(!/<script[^>]+src=|<link[^>]+href=/i.test(html));
-  assert.ok(!html.includes('<script>alert(1)'));
-  assert.equal((html.match(/<script/g) || []).length, 2);
-});
+const at = (d, h) => new Date(Date.parse(d) + h * 3600000);
+const T0 = '2026-12-01T00:00:00Z';
 
-test('CLI：只寫入 --out，不改動專案內任何 Artifact', t => {
+test('快照：依時間命名、內容沒變不新增、同秒加序號，不改動 Artifact', t => {
   const root = project(t);
   const before = fs.readFileSync(path.join(root, 'modules/alpha/manifest.yaml'), 'utf8');
+  assert.equal(snapshotId(new Date('2026-12-03T06:20:15.123Z')), '20261203T062015Z');
+  const a = createSnapshot(root, {git: false, now: at(T0, 0)});
+  assert.equal(a.created, true);
+  assert.equal(a.id, '20261201T000000Z');
+  assert.ok(fs.existsSync(path.join(root, '.adf/reports/snapshots/20261201T000000Z.json')));
+  assert.deepEqual(readSnapshot(root, a.id).snapshot, {id: a.id, trigger: 'cli', label: null, git: null});
+  const same = createSnapshot(root, {git: false, now: at(T0, 1)});
+  assert.equal(same.created, false);
+  assert.equal(same.id, a.id);
+  const labeled = createSnapshot(root, {git: false, now: at(T0, 0), label: '結案 alpha'});
+  assert.equal(labeled.id, '20261201T000000Z-2', '標籤版本即使內容相同也建立；同秒加序號');
+  write(root, 'modules/beta/manifest.yaml', manifest('beta', [['analysis: pending', 'analysis: done']]));
+  const changed = createSnapshot(root, {git: false, now: at(T0, 2), trigger: 'web'});
+  assert.equal(changed.created, true);
+  const list = listSnapshots(root);
+  assert.deepEqual(list.map(s => s.id), ['20261201T000000Z', '20261201T000000Z-2', '20261201T020000Z']);
+  assert.equal(list[1].label, '結案 alpha');
+  assert.deepEqual(list[2].modules.find(m => m.id === 'broken'), {id: 'broken', verdict: 'FATAL', percent: null, error: 0, warn: 0, blockers: 0});
+  assert.equal(readSnapshot(root, '../../x'), null);
+  assert.equal(fs.readFileSync(path.join(root, 'modules/alpha/manifest.yaml'), 'utf8'), before);
+});
+
+test('自動保留最新 10 份沒有標籤的資料，有標籤與無法讀取的一律保留', t => {
+  const root = project(t);
+  assert.equal(SNAPSHOT_KEEP, 10);
+  createSnapshot(root, {git: false, now: at(T0, 0), label: '結案'});
+  let pruned = [];
+  for (let i = 1; i <= 12; i++) {
+    write(root, `modules/m${String(i).padStart(2, '0')}/manifest.yaml`, manifest(`m${i}`));
+    pruned = pruned.concat(createSnapshot(root, {git: false, now: at(T0, i)}).pruned);
+  }
+  write(root, '.adf/reports/snapshots/20261101T000000Z.json', '{壞掉');
+  const list = listSnapshots(root);
+  assert.equal(list.filter(s => !s.label && !s.broken).length, 10);
+  assert.ok(list.some(s => s.label === '結案'));
+  assert.ok(list.some(s => s.broken));
+  assert.deepEqual(pruned, ['20261201T010000Z', '20261201T020000Z']);
+  assert.deepEqual(pruneSnapshots(root, 3).length, 7);
+  assert.throws(() => pruneSnapshots(root, 0), /正整數/);
+});
+
+test('比較：總覽增減與方向、Module 新增／移除、Stage／Gate／檢查發現變化', t => {
+  const root = project(t);
+  const a = buildReport(root, {git: false});
+  write(root, 'modules/alpha/manifest.yaml', manifest('alpha', [['analysis: pending', 'analysis: done'], ['specification: pending', 'specification: done']]));
+  fs.rmSync(path.join(root, 'modules/broken'), {recursive: true});
+  write(root, 'modules/gamma/manifest.yaml', manifest('gamma'));
+  fs.rmSync(path.join(root, 'modules/alpha/spec/requirements.md'));
+  const b = buildReport(root, {git: false});
+  const c = compareReports(a, b);
+  assert.equal(c.totals.fatal.delta, -1);
+  assert.equal(c.totals.fatal.trend, 'better');
+  assert.equal(c.totals.stages_done.trend, 'better');
+  assert.equal(c.totals.modules.trend, 'same');
+  const by = id => c.modules.find(m => m.id === id);
+  assert.equal(by('gamma').status, 'added');
+  assert.equal(by('broken').status, 'removed');
+  assert.equal(by('beta').status, 'same');
+  const alpha = by('alpha');
+  assert.equal(alpha.status, 'changed');
+  assert.deepEqual(alpha.stages.map(s => [s.key, s.a, s.b]), [['specification', 'pending', 'done']]);
+  assert.ok(alpha.findings.added.length + alpha.findings.resolved.length > 0);
+  assert.equal(c.flow['BLOCKED>BLOCKED'] >= 1, true);
+  assert.ok(c.stages.find(s => s.key === 'specification').b.done > c.stages.find(s => s.key === 'specification').a.done);
+  const same = compareReports(a, a);
+  assert.ok(same.modules.every(m => m.status === 'same'));
+  assert.equal(same.findings.added.length, 0);
+});
+
+test('畫面：viewer 為固定檔，注入資料與比較函式；匯出單檔無外部資源、Artifact 內容不會變成標籤', t => {
+  const root = project(t);
+  const viewer = fs.readFileSync(path.join(repo, 'skills/adf-project-install/assets/report/viewer.html'), 'utf8');
+  assert.ok(viewer.includes('<script type="application/json" id="adf-boot">null</script>'));
+  assert.ok(viewer.includes('/*ADF:COMPARE*/'));
+  const html = renderViewer({mode: 'static', list: [], snapshots: {x: buildReport(root, {git: false})}});
+  assert.ok(!/<script[^>]+src=|<link[^>]+href=/i.test(html));
+  assert.ok(!html.includes('<script>alert(1)'));
+  assert.ok(html.includes('var compareReports=function compareReports('));
+  assert.ok(!html.includes('/*ADF:COMPARE*/'));
   const out = path.join(root, '..', `${path.basename(root)}-out`, 'status.html');
   t.after(() => fs.rmSync(path.dirname(out), {recursive: true, force: true}));
-  const r = spawnSync(process.execPath, [cli, root, '--out', out, '--no-git', '--no-open'], {encoding: 'utf8'});
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /Module 3 個/);
-  assert.ok(fs.readFileSync(out, 'utf8').includes(`"link_base":"../${path.basename(root)}/"`));
-  assert.equal(fs.readFileSync(path.join(root, 'modules/alpha/manifest.yaml'), 'utf8'), before);
-  const j = spawnSync(process.execPath, [cli, root, '--json', '--no-git', '--module', 'alpha'], {encoding: 'utf8'});
-  assert.deepEqual(JSON.parse(j.stdout).modules.map(m => m.id), ['alpha']);
-  assert.equal(spawnSync(process.execPath, [cli, path.join(root, 'nope'), '--no-open'], {encoding: 'utf8'}).status, 2);
+  assert.equal(exportHtml(root, out, {git: false}).count, 1, '沒有快照時內嵌一份未保存的資料');
+  assert.match(fs.readFileSync(out, 'utf8'), /"id":"live"/);
+  assert.ok(!fs.existsSync(path.join(root, '.adf/reports')), '匯出不建立快照');
+  createSnapshot(root, {git: false, now: at(T0, 0)});
+  createSnapshot(root, {git: false, now: at(T0, 1), label: 'L'});
+  exportHtml(root, out, {git: false});
+  const boot = JSON.parse(fs.readFileSync(out, 'utf8').match(/id="adf-boot">([^<]*)<\/script>/)[1]);
+  assert.deepEqual(Object.keys(boot.snapshots), ['20261201T000000Z', '20261201T010000Z']);
+  assert.equal(boot.link_base, `../${path.basename(root)}/`);
+  assert.ok(boot.sitemap.some(n => n.path === 'modules'));
 });
+
+test('CLI：snapshot／list／prune／--json／--out；找不到專案 exit 2', t => {
+  const root = project(t);
+  const run = (...a) => spawnSync(process.execPath, [cli, root, ...a], {encoding: 'utf8', env: {...process.env, ADF_NO_OPEN: '1'}});
+  let r = run('snapshot', '--no-git', '--label', '週會');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /已建立報表資料 \d{8}T\d{6}Z/);
+  assert.match(r.stdout, /Module 3 個/);
+  r = run('list');
+  assert.match(r.stdout, /標籤：週會/);
+  assert.equal(run('prune', '--keep', '1').status, 0);
+  const j = run('--json', '--no-git', '--module', 'alpha');
+  assert.deepEqual(JSON.parse(j.stdout).modules.map(m => m.id), ['alpha']);
+  const out = path.join(root, '..', `${path.basename(root)}-cli`, 'r.html');
+  t.after(() => fs.rmSync(path.dirname(out), {recursive: true, force: true}));
+  r = run('--out', out, '--no-git');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /內嵌 1 份資料/);
+  assert.equal(spawnSync(process.execPath, [cli, path.join(root, 'nope'), 'list'], {encoding: 'utf8'}).status, 2);
+  assert.equal(run('--module', 'nope', '--json').status, 2);
+  assert.equal(run('bogus').status, 2);
+  r = spawnSync(process.execPath, [cli, root], {encoding: 'utf8', env: {...process.env, CI: '1'}});
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /CI 環境不啟動本機伺服器/);
+});
+
+test('埠：不使用常用服務埠與 1024 以下', () => {
+  assert.equal(checkPort('47123'), 47123);
+  for (const p of ['80', '443', '8080', '3000', '5173', '8000']) assert.throws(() => checkPort(p), /常用服務埠|1024/);
+  assert.throws(() => checkPort('abc'), /整數/);
+});
+
+test('本機伺服器：token、Host、Origin 檢查，更新資料寫快照，檔案限專案內', async t => {
+  const root = project(t);
+  const s = await startServer(root, {git: false, next: {alpha: 'adf-business-rule'}, module: 'alpha'});
+  t.after(() => s.close());
+  assert.ok(!COMMON(s.port));
+  const base = `http://127.0.0.1:${s.port}`, q = `?t=${s.token}`, H = {'X-ADF-Token': s.token};
+  assert.equal((await fetch(`${base}/api/snapshots`)).status, 403, '沒有 token');
+  assert.equal((await fetch(`${base}/api/snapshots?t=x`)).status, 403);
+  const page = await fetch(`${base}/${q}`);
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
+  assert.match(await page.text(), /var compareReports=/);
+  assert.deepEqual((await (await fetch(`${base}/api/info${q}`)).json()).next, {alpha: 'adf-business-rule'});
+  assert.deepEqual((await (await fetch(`${base}/api/snapshots${q}`)).json()).snapshots, []);
+  assert.equal((await fetch(`${base}/api/refresh${q}`, {method: 'POST'})).status, 403, 'POST 只接受 header token');
+  assert.equal((await fetch(`${base}/api/refresh`, {method: 'POST', headers: {...H, Origin: 'http://evil.example'}})).status, 403);
+  const r1 = await (await fetch(`${base}/api/refresh`, {method: 'POST', headers: H})).json();
+  assert.equal(r1.created, true);
+  assert.equal(readSnapshot(root, r1.id).snapshot.trigger, 'web');
+  assert.equal((await (await fetch(`${base}/api/refresh`, {method: 'POST', headers: H})).json()).created, false);
+  assert.equal((await (await fetch(`${base}/api/snapshots/${r1.id}${q}`)).json()).snapshot.id, r1.id);
+  assert.equal((await fetch(`${base}/api/snapshots/..%2F..%2Fx${q}`)).status, 404);
+  assert.ok((await (await fetch(`${base}/api/sitemap${q}`)).json()).sitemap.some(n => n.path === 'modules'));
+  const f = await fetch(`${base}/files/modules/alpha/spec/requirements.md${q}`);
+  assert.equal(f.status, 200);
+  assert.match(f.headers.get('content-type'), /^text\/plain/);
+  write(root, '../outside-secret.txt', 'x');
+  t.after(() => fs.rmSync(path.join(root, '../outside-secret.txt'), {force: true}));
+  for (const bad of ['modules/../../outside-secret.txt', 'src/app.js', 'modules/%2e%2e/x']) assert.notEqual((await fetch(`${base}/files/${bad}${q}`)).status, 200, bad);
+  if (process.platform !== 'win32') {
+    fs.symlinkSync(path.join(root, '../outside-secret.txt'), path.join(root, 'modules/alpha/link.txt'));
+    assert.equal((await fetch(`${base}/files/modules/alpha/link.txt${q}`)).status, 403);
+  }
+  const http = await import('node:http');
+  const status = await new Promise(res => http.get({host: '127.0.0.1', port: s.port, path: `/api/info${q}`, headers: {Host: `evil.example:${s.port}`}}, r => { r.resume(); res(r.statusCode); }));
+  assert.equal(status, 403, 'Host 不符（DNS rebinding）');
+  await fetch(`${base}/api/next`, {method: 'POST', headers: {...H, 'Content-Type': 'application/json'}, body: JSON.stringify({next: {beta: 'adf-develop'}, module: null})});
+  assert.deepEqual((await (await fetch(`${base}/api/info${q}`)).json()).next, {beta: 'adf-develop'});
+});
+
+test('本機伺服器：閒置超過設定時間自動結束', async t => {
+  const root = project(t);
+  let closed = false;
+  const s = await startServer(root, {git: false, idleMinutes: 1, checkMs: 20, onClose: () => { closed = true; }});
+  t.after(() => s.close());
+  s.state.lastSeen = Date.now() - 120000;
+  await new Promise(r => setTimeout(r, 120));
+  assert.equal(closed, true);
+});
+
+const COMMON = p => [80, 443, 8080, 3000].includes(p);
 
 test('開啟瀏覽器：依作業系統選擇指令，不經 shell；啟動失敗只回傳 false', async () => {
   assert.deepEqual(openCommand('C:\\r a.html', 'win32'), ['explorer.exe', ['C:\\r a.html']]);

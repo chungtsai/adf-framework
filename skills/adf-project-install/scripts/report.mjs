@@ -1,17 +1,23 @@
 #!/usr/bin/env node
-// ADF 進度報表：彙整專案所有 Module 的 Stage 進度、Review、Blocker、覆蓋率、結案預檢與檔案連結，輸出單檔互動 HTML 或 JSON。
-// 資料一律來自 module-check.mjs（core/module-format.md）與 manifest.yaml；本工具只讀 Artifact，只寫入報表檔
-// （預設在系統暫存資料夾），結案預檢不重新執行專案 Hook（G-13 依既有紀錄判斷）。產生後以系統預設瀏覽器開啟。
-// 用法：node report.mjs <project> [--module <id>]... [--out <file.html>] [--json] [--no-git] [--no-open] [--next <module>=<skill>]...
-// exit code：0 已產生；2 工具無法執行（找不到專案或 modules/）
+// ADF 進度報表：彙整專案所有 Module 的 Stage 進度、Review、Blocker、覆蓋率、結案預檢與檔案連結。
+// 資料與畫面分開：資料（format 2）由 buildReport 計算，快照依時間存在專案 .adf/reports/snapshots/<id>.json；
+// 畫面是固定的 assets/report/viewer.html，由本機伺服器（只綁 127.0.0.1）提供，可在網頁上「更新資料」建立快照、
+// 切換歷次版本、比較兩個版本與查看趨勢；--out 匯出內嵌快照的離線單檔。
+// 數字一律來自 module-check.mjs（core/module-format.md 第 10 節）與 manifest.yaml；不修改任何 Artifact，
+// 只寫入 .adf/reports/（快照）與匯出檔；結案預檢不重新執行專案 Hook（G-13 依既有紀錄判斷）。
+// 用法：node report.mjs <project> [open|serve|snapshot|list|prune] [--module <id>] [--next <module>=<skill>]...
+//       [--label <文字>] [--keep <n>] [--out <file.html>] [--json] [--no-git] [--no-open] [--port <n>] [--idle <分鐘>]
+// exit code：0 完成；2 工具無法執行（找不到專案、modules/ 或 Module，參數錯誤）
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {spawn} from 'node:child_process';
+import http from 'node:http';
+import crypto from 'node:crypto';
+import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {checkModule, parseYaml, YamlError, GATE_STATES} from './module-check.mjs';
 
-export const REPORT_FORMAT = 1;
+export const REPORT_FORMAT = 2;
 
 // Stage 顯示名稱與對應 Skill（順序即 manifest 範本順序）；工具建議只是提示，下一步以 adf-ask 判斷為準
 export const STAGES = [
@@ -124,7 +130,7 @@ function moduleReport(project, dir, opts) {
   };
 }
 
-function tree(project) {
+export function tree(project) {
   const skip = new Set(['.git', 'node_modules', '.claude', '.agents']);
   const walk = (abs, rel, depth) => {
     const out = [];
@@ -172,141 +178,307 @@ export function buildReport(projectDir, opts = {}) {
       blockers: ok.reduce((s, m) => s + m.blockers.length, 0),
     },
     gate_states: GATE_STATES,
-    modules, sitemap: tree(project),
+    snapshot: null, modules,
   };
 }
 
-// ---------- HTML（單檔、無外部資源，內網與離線可開） ----------
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+// ---------- 快照（.adf/reports/snapshots/<id>.json；以時間命名，檔案即目錄，不另存 index 以免多人提交時衝突） ----------
+export const SNAPSHOT_KEEP = 10;
+export const SNAPSHOT_ID = /^\d{8}T\d{6}Z(-\d{1,3})?$/;
+export const reportsDir = project => path.join(path.resolve(project), '.adf', 'reports');
+const snapshotsDir = project => path.join(reportsDir(project), 'snapshots');
+export const snapshotId = date => date.toISOString().replace(/\.\d+Z$/, 'Z').replace(/[-:]/g, '');
+const sameContent = (a, b) => JSON.stringify({...a, generated_at: null, snapshot: null}) === JSON.stringify({...b, generated_at: null, snapshot: null});
 
-export function renderHtml(report, {linkBase = ''} = {}) {
-  const data = JSON.stringify({...report, link_base: linkBase}).replace(/</g, '\\u003c');
-  return `<!doctype html>
-<html lang="zh-Hant">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ADF 進度報表</title>
-<meta name="description" content="${esc(report.project.name)} 的 ADF Module 進度、Review、覆蓋率與結案預檢（${esc(report.generated_at)}）">
-<style>
-:root{--bg:#f6f7f9;--card:#fff;--fg:#1d2330;--muted:#5d6675;--line:#dfe3ea;--accent:#2f6fde;
---done:#2e9b5f;--pending:#b8c0cc;--review:#d08a12;--failed:#d1453b;--na:#e9ecf1;--human:#d08a12;--blocked:#d1453b;--ready:#2e9b5f}
-@media (max-width:600px){.kpi b{font-size:20px}}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14171d;--card:#1d2129;--fg:#e6e9ef;--muted:#9aa3b2;--line:#2e3440;--accent:#6b9cff;--pending:#4a5260;--na:#262b34}}
-:root[data-theme="dark"]{--bg:#14171d;--card:#1d2129;--fg:#e6e9ef;--muted:#9aa3b2;--line:#2e3440;--accent:#6b9cff;--pending:#4a5260;--na:#262b34}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,"Noto Sans TC","Microsoft JhengHei",sans-serif}
-header{background:var(--card);border-bottom:1px solid var(--line);padding:12px 16px;position:sticky;top:0;z-index:2}
-header h1{font-size:18px;margin:0}header .meta{color:var(--muted);font-size:13px}
-nav{display:flex;gap:4px;flex-wrap:wrap;margin-top:8px}nav a{padding:4px 12px;border-radius:999px;text-decoration:none;color:var(--fg);border:1px solid var(--line)}
-nav a.on{background:var(--accent);color:#fff;border-color:var(--accent)}
-main{max-width:1180px;margin:0 auto;padding:16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px;min-width:0}
-.card h2{font-size:16px;margin:0 0 12px}.muted{color:var(--muted)}.small{font-size:13px}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
-.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}.kpi b{display:block;font-size:26px;line-height:1.2;overflow-wrap:anywhere}
-.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
-.bar{height:10px;background:var(--na);border-radius:999px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}
-.badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;color:#fff;white-space:nowrap}
-.b-READY,.b-PASS,.b-done{background:var(--ready)}.b-HUMAN_REQUIRED,.b-HUMAN,.b-review{background:var(--human)}
-.b-BLOCKED,.b-FATAL,.b-failed,.b-ERROR{background:var(--blocked)}.b-NOT_APPLICABLE,.b-na{background:var(--pending)}.b-pending{background:var(--pending)}
-.b-WARN{background:var(--review)}.b-INFO{background:var(--accent)}
-.table{width:100%;border-collapse:collapse;font-size:14px}.table th,.table td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
-.scroll{overflow-x:auto}.mrow{cursor:pointer}.mrow:hover{background:var(--na)}
-.pipe{display:flex;flex-wrap:wrap;gap:6px}.step{flex:1 1 110px;border-radius:8px;padding:6px 8px;font-size:13px;border-left:4px solid var(--pending);background:var(--na)}
-.step.done{border-color:var(--done)}.step.review{border-color:var(--review)}.step.failed{border-color:var(--failed)}.step.na{opacity:.55}.step.cur{outline:2px solid var(--accent)}
-.cov{display:grid;grid-template-columns:minmax(100px,170px) 1fr 100px;gap:8px;align-items:center;font-size:14px;margin:6px 0}
-details{border-bottom:1px solid var(--line);padding:6px 0}summary{cursor:pointer}
-.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}.filters button,.filters select{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:4px 10px;font:inherit;font-size:13px}
-.filters button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
-a{color:var(--accent)}ul.tree{list-style:none;padding-left:16px;margin:0}ul.tree li{margin:2px 0;overflow-wrap:anywhere}code{font-size:13px;overflow-wrap:anywhere}
-.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:13px}.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;background:var(--c)}
-.stack{display:flex;height:14px;border-radius:4px;overflow:hidden;background:var(--na)}.stack i{display:block;height:100%}
-.empty{color:var(--muted);font-style:italic}
-</style>
-</head>
-<body>
-<header><h1>ADF 進度報表：<span id="pname"></span></h1><div class="meta" id="meta"></div><nav id="nav"></nav></header>
-<main id="app"></main>
-<script type="application/json" id="data">${data}</script>
-<script>
-(function(){
-var R=JSON.parse(document.getElementById('data').textContent);
-var GS=R.gate_states, STATE={done:'完成',pending:'未完成',review:'待簽核',failed:'不通過',na:'不適用'};
-var VERDICT={READY:'可進結案 Gate',HUMAN_REQUIRED:'待 Human 確認',BLOCKED:'阻擋',FATAL:'無法檢查'};
-var LEVEL={ERROR:'錯誤',WARN:'警告',INFO:'資訊'};
-var SCOL={APPROVED:'var(--done)',VERIFIED:'#1f7a48',DRAFT:'var(--pending)',REVIEW_REQUIRED:'var(--review)',UNKNOWN:'#8a63d2',CONFLICT:'var(--failed)',REMOVED:'var(--na)',CONFIRMED:'#3a8fb7'};
-function e(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
-function href(p,line){return encodeURI(R.link_base+p)+(line?'#L'+line:'');}
-function link(p,label,line){return '<a href="'+href(p)+'" target="_blank" rel="noopener">'+e(label||p)+(line?':'+line:'')+'</a>';}
-function badge(k,t){return '<span class="badge b-'+e(k)+'">'+e(t||k)+'</span>';}
-function bar(p,c){return '<div class="bar" role="progressbar" aria-valuenow="'+p+'" aria-valuemin="0" aria-valuemax="100"><i style="width:'+p+'%'+(c?';background:'+c:'')+'"></i></div>';}
-function pct(m){return !m||m.ratio==null?null:Math.floor(m.ratio*100);}
-document.getElementById('pname').textContent=R.project.name;
-document.getElementById('meta').textContent='產生時間 '+new Date(R.generated_at).toLocaleString()+'　tool_version '+(R.project.tool_version||'（未知）')+'　Skill ref '+(R.project.skills_ref.join('、')||'（未知）')+'　工具結論不等於核准；G-13 依既有 Hook 紀錄，正式結案以 module-check --gate 為準';
-var views=[['overview','總覽'],['modules','Module 進度'],['sitemap','網站地圖']];
-function nav(cur){document.getElementById('nav').innerHTML=views.map(function(v){return '<a href="#'+v[0]+'" class="'+(cur===v[0]?'on':'')+'">'+v[1]+'</a>';}).join('')+R.modules.map(function(m){return cur==='m/'+m.id?'<a class="on" href="#m/'+encodeURIComponent(m.id)+'">'+e(m.id)+'</a>':'';}).join('');}
-function kpi(label,val,sub){return '<div class="kpi"><span class="muted small">'+e(label)+'</span><b>'+e(val)+'</b>'+(sub?'<span class="small muted">'+sub+'</span>':'')+'</div>';}
-function donut(parts,label){var tot=parts.reduce(function(s,p){return s+p[1];},0),a=0,r=40,C=2*Math.PI*r,out='';
-  if(!tot)return '<p class="empty">沒有資料</p>';
-  parts.forEach(function(p){if(!p[1])return;var l=p[1]/tot*C;out+='<circle r="'+r+'" cx="50" cy="50" fill="none" stroke="'+p[2]+'" stroke-width="16" stroke-dasharray="'+l+' '+(C-l)+'" stroke-dashoffset="'+(-a)+'" transform="rotate(-90 50 50)"><title>'+e(p[0])+'：'+p[1]+'</title></circle>';a+=l;});
-  return '<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><svg viewBox="0 0 100 100" width="120" height="120" role="img" aria-label="'+e(label)+'">'+out+'<text x="50" y="55" text-anchor="middle" font-size="16" fill="currentColor">'+tot+'</text></svg><div class="legend" style="flex-direction:column;gap:2px">'+parts.map(function(p){return '<span style="--c:'+p[2]+'">'+e(p[0])+' '+p[1]+'</span>';}).join('')+'</div></div>';}
-function moduleRow(m){
-  if(m.fatal)return '<tr class="mrow" data-id="'+e(m.id)+'"><td><b>'+e(m.id)+'</b></td><td colspan="4">'+badge('FATAL',VERDICT.FATAL)+' '+e(m.fatal)+'</td></tr>';
-  var p=m.progress,cur=p.stages.filter(function(s){return s.key===p.current;})[0];
-  return '<tr class="mrow" data-id="'+e(m.id)+'"><td><b>'+e(m.id)+'</b><div class="small muted">'+e(m.name||'')+'</div></td>'+
-  '<td>'+e(m.work_item.id||'')+' '+e(m.work_item.type||'')+'<div class="small muted">'+e(m.work_item.intents.join('、'))+'</div></td>'+
-  '<td style="min-width:140px">'+bar(p.percent)+'<span class="small">'+p.percent+'%（'+p.done+'／'+p.total+'）'+(cur?' · '+e(cur.label):'')+'</span></td>'+
-  '<td>'+badge(m.gate.verdict,VERDICT[m.gate.verdict])+'<div class="small muted">錯誤 '+m.summary.error+'、警告 '+m.summary.warn+'</div></td>'+
-  '<td>'+e(m.next.skill)+'<div class="small muted">'+e(m.next.reason)+'</div></td></tr>';}
-function moduleTable(list){return list.length?'<div class="scroll"><table class="table"><thead><tr><th>Module</th><th>Work Item</th><th>進度</th><th>結案預檢</th><th>下一步</th></tr></thead><tbody>'+list.map(moduleRow).join('')+'</tbody></table></div>':'<p class="empty">沒有 Module</p>';}
-function overview(){var t=R.totals,v=t.verdicts;
-  var stageAgg={};R.modules.forEach(function(m){if(m.fatal)return;m.progress.stages.forEach(function(s){var a=stageAgg[s.key]||(stageAgg[s.key]={label:s.label,done:0,total:0});if(s.state!=='na'){a.total++;if(s.state==='done')a.done++;}});});
-  return '<div class="kpis">'+kpi('Module',t.modules)+kpi('整體 Stage 完成',t.percent+'%',t.stages_done+'／'+t.stages_total)+kpi('可進結案 Gate',v.READY)+kpi('待 Human 確認',v.HUMAN_REQUIRED)+kpi('阻擋',v.BLOCKED+v.FATAL)+kpi('錯誤／警告',t.error+'／'+t.warn)+kpi('Blockers',t.blockers)+'</div>'+
-  '<div class="grid2"><div class="card"><h2>結案預檢分布</h2>'+donut([['可進結案 Gate',v.READY,'var(--ready)'],['待 Human 確認',v.HUMAN_REQUIRED,'var(--human)'],['阻擋',v.BLOCKED,'var(--blocked)'],['無法檢查',v.FATAL,'#7a1f1a']],'結案預檢分布')+'</div>'+
-  '<div class="card"><h2>各 Stage 完成度（不含不適用）</h2>'+Object.keys(stageAgg).filter(function(k){return stageAgg[k].total;}).map(function(k){var a=stageAgg[k],p=Math.floor(a.done/a.total*100);return '<div class="cov"><span>'+e(a.label)+'</span>'+bar(p,'var(--done)')+'<span class="small">'+a.done+'／'+a.total+'</span></div>';}).join('')+'</div></div>'+
-  '<div class="card"><h2>Module 一覽</h2>'+moduleTable(R.modules)+'</div>';}
-function modules(){var f=sessionGet('vf')||'ALL',q=sessionGet('vq')||'';
-  var list=R.modules.filter(function(m){var vv=m.fatal?'FATAL':m.gate.verdict;return (f==='ALL'||vv===f)&&(!q||(m.id+' '+(m.name||'')+' '+(m.work_item&&m.work_item.id||'')).toLowerCase().indexOf(q.toLowerCase())>=0);});
-  return '<div class="card"><h2>Module 進度</h2><div class="filters">'+['ALL','BLOCKED','HUMAN_REQUIRED','READY','FATAL'].map(function(k){return '<button data-vf="'+k+'" class="'+(f===k?'on':'')+'">'+(k==='ALL'?'全部':VERDICT[k])+'</button>';}).join('')+
-  '<input id="vq" placeholder="搜尋 Module／Work Item" value="'+e(q)+'" style="flex:1;min-width:140px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)"></div>'+moduleTable(list)+'</div>';}
-function covRow(label,m){var p=pct(m);if(!m||!m.total)return '<div class="cov"><span>'+e(label)+'</span><span class="small muted">不適用</span><span></span></div>';
-  return '<div class="cov" title="'+e(m.uncovered&&m.uncovered.length?'未涵蓋：'+m.uncovered.join('、'):'全部涵蓋')+'"><span>'+e(label)+'</span>'+bar(p,p===100?'var(--done)':p>=60?'var(--accent)':'var(--review)')+'<span class="small">'+p+'%（'+m.covered+'／'+m.total+'）</span></div>'+(m.uncovered&&m.uncovered.length?'<div class="small muted" style="margin:-4px 0 6px">未涵蓋：'+e(m.uncovered.join('、'))+'</div>':'');}
-function detail(id){var m=R.modules.filter(function(x){return x.id===id;})[0];if(!m)return '<p class="empty">找不到 Module '+e(id)+'</p>';
-  var files='<ul class="tree">'+m.files.map(function(f){return '<li>'+(f.exists?link(f.file,f.label):'<span class="muted">'+e(f.label)+'（尚未建立）</span>')+' <code class="small muted">'+e(f.file)+'</code></li>';}).join('')+'</ul>';
-  if(m.fatal)return '<div class="card"><h2>'+e(m.id)+' '+badge('FATAL',VERDICT.FATAL)+'</h2><p>'+e(m.fatal)+'</p><p class="small muted">修正 manifest.yaml 後重新產生報表（module-check exit 2）。</p></div><div class="card"><h2>檔案</h2>'+files+'</div>';
-  var p=m.progress,c=m.coverage,x=c.execution,rv=m.review,q=rv.questions||{};
-  var pipe='<div class="pipe">'+p.stages.map(function(s){return '<div class="step '+s.state+(s.key===p.current?' cur':'')+'" title="'+e(s.key+'：'+(s.raw||'未填'))+'"><b>'+e(s.label)+'</b><br><span class="small muted">'+STATE[s.state]+'</span></div>';}).join('')+'</div>';
-  var cov=covRow('Requirement',c.requirement)+Object.keys(c.rules).map(function(k){return c.rules[k].total?covRow('Rule '+k,c.rules[k]):'';}).join('')+covRow('Functional Scenario',c.scenario)+covRow('本次變更',c.changes)+(c.legacy?covRow('Legacy 整體',c.legacy.overall)+covRow('Legacy 高風險',c.legacy.high_risk)+covRow('Legacy 通過',c.legacy.pass):'')+covRow('驗收',c.acceptance);
-  var ids=Object.keys(m.ids).sort().map(function(k){var s=m.ids[k],t=0;for(var z in s)t+=s[z];return '<div class="cov"><span>'+e(k)+'</span><div class="stack">'+Object.keys(s).map(function(z){return '<i style="width:'+(s[z]/t*100)+'%;background:'+(SCOL[z]||'var(--accent)')+'" title="'+e(z)+' '+s[z]+'"></i>';}).join('')+'</div><span class="small">'+t+'</span></div>';}).join('');
-  var legend='<div class="legend">'+Object.keys(SCOL).map(function(k){return '<span style="--c:'+SCOL[k]+'">'+k+'</span>';}).join('')+'</div>';
-  var gates=m.gate.gates.map(function(g){return '<details'+(g.state==='BLOCKED'?' open':'')+'><summary>'+badge(g.state,GS[g.state])+' <b>'+e(g.id)+'</b> '+e(g.name)+'</summary><ul class="small">'+g.reasons.map(function(r){return '<li>'+e(r)+'</li>';}).join('')+'</ul></details>';}).join('');
-  var lv=sessionGet('lv')||'ALL',fl=m.findings.filter(function(f){return lv==='ALL'||f.level===lv;});
-  var findings='<div class="filters">'+['ALL','ERROR','WARN','INFO'].map(function(k){return '<button data-lv="'+k+'" class="'+(lv===k?'on':'')+'">'+(k==='ALL'?'全部':LEVEL[k])+' '+(k==='ALL'?m.findings.length:m.findings.filter(function(f){return f.level===k;}).length)+'</button>';}).join('')+'</div>'+
-    (fl.length?'<div class="scroll"><table class="table"><thead><tr><th>等級</th><th>代碼</th><th>位置</th><th>說明</th></tr></thead><tbody>'+fl.map(function(f){return '<tr><td>'+badge(f.level,LEVEL[f.level])+'</td><td><code>'+e(f.code)+'</code></td><td class="small">'+(f.file?link(m.path+'/'+f.file,f.file,f.line):'（Module）')+'</td><td>'+e(f.message)+'</td></tr>';}).join('')+'</tbody></table></div>':'<p class="empty">沒有符合的發現</p>');
-  return '<div class="card"><h2>'+e(m.id)+' '+e(m.name||'')+' '+badge(m.gate.verdict,VERDICT[m.gate.verdict])+'</h2><p class="small">Work Item <b>'+e(m.work_item.id)+'</b> '+e(m.work_item.title||'')+'　'+e(m.work_item.type)+'／'+e(m.work_item.intents.join('、'))+'　本次變更：新增 '+m.work_item.changes.added+'、修改 '+m.work_item.changes.modified+'、刪除 '+m.work_item.changes.removed+'</p>'+
-  '<div class="kpis">'+kpi('Stage 進度',p.percent+'%',p.done+'／'+p.total)+kpi('Review',rv.status||'（未填）','問題 '+(q.answered||0)+'／'+(q.total||0)+'，未解 '+(q.unresolved||0))+kpi('Blockers',m.blockers.length)+kpi('下一步（'+(m.next.source==='tool'?'工具建議':'adf-ask')+'）',m.next.skill,e(m.next.reason))+'</div>'+pipe+
-  (m.blockers.length?'<h2 style="margin-top:16px">Blockers</h2><ul>'+m.blockers.map(function(b){return '<li>'+e(b)+'</li>';}).join('')+'</ul>':'')+'</div>'+
-  '<div class="grid2"><div class="card"><h2>覆蓋率（只計已核准的 TC）</h2>'+cov+'</div><div class="card"><h2>測試執行（已核准的 TC '+x.total+' 個）</h2>'+donut([['PASS',x.PASS,'var(--done)'],['FAIL',x.FAIL,'var(--failed)'],['NOT_RUN',x.NOT_RUN,'var(--pending)'],['BLOCKED',x.BLOCKED,'#7a1f1a'],['結果不明',x.UNCERTAIN,'var(--review)'],['未記錄',x.NOT_RECORDED,'#8a63d2']],'測試執行結果')+'</div></div>'+
-  '<div class="grid2"><div class="card"><h2>結案預檢 G-01～G-12</h2>'+gates+'</div><div class="card"><h2>ID 狀態分布</h2>'+(ids||'<p class="empty">沒有 ID</p>')+legend+'</div></div>'+
-  '<div class="card"><h2>檢查發現</h2>'+findings+'</div><div class="card"><h2>檔案</h2>'+files+'</div>';}
-function treeHtml(nodes){return '<ul class="tree">'+nodes.map(function(n){return n.children?'<li><details'+(n.path.split('/').length<3?' open':'')+'><summary>📁 '+e(n.name)+(n.path.indexOf('modules/')===0&&n.path.split('/').length===2&&R.modules.some(function(m){return m.path===n.path;})?' · <a href="#m/'+encodeURIComponent(n.name)+'">報表</a>':'')+'</summary>'+treeHtml(n.children)+'</details></li>':'<li>📄 '+link(n.path,n.name)+'</li>';}).join('')+'</ul>';}
-function sitemap(){return '<div class="grid2"><div class="card"><h2>報表頁面</h2><ul class="tree">'+views.map(function(v){return '<li><a href="#'+v[0]+'">'+v[1]+'</a></li>';}).join('')+'<li>Module 詳細<ul class="tree">'+R.modules.map(function(m){return '<li><a href="#m/'+encodeURIComponent(m.id)+'">'+e(m.id)+'</a> '+(m.fatal?badge('FATAL',VERDICT.FATAL):badge(m.gate.verdict,VERDICT[m.gate.verdict]))+'</li>';}).join('')+'</ul></li></ul></div>'+
-  '<div class="card"><h2>專案檔案</h2>'+(R.sitemap.length?treeHtml(R.sitemap):'<p class="empty">沒有檔案</p>')+'</div></div>';}
-var mem={};function sessionGet(k){try{return sessionStorage.getItem('adf-'+k);}catch(_){return mem[k];}}
-function sessionSet(k,v){try{sessionStorage.setItem('adf-'+k,v);}catch(_){mem[k]=v;}}
-function render(){var h=decodeURIComponent(location.hash.slice(1))||'overview',app=document.getElementById('app');
-  if(h.indexOf('m/')===0){nav(h);app.innerHTML=detail(h.slice(2));}else if(h==='modules'){nav(h);app.innerHTML=modules();}else if(h==='sitemap'){nav(h);app.innerHTML=sitemap();}else{nav('overview');app.innerHTML=overview();}
-  window.scrollTo(0,0);}
-document.addEventListener('click',function(ev){var t=ev.target.closest('[data-id],[data-vf],[data-lv]');if(!t)return;
-  if(t.dataset.id&&!ev.target.closest('a')){location.hash='m/'+encodeURIComponent(t.dataset.id);return;}
-  if(t.dataset.vf){sessionSet('vf',t.dataset.vf);render();}if(t.dataset.lv){sessionSet('lv',t.dataset.lv);render();}});
-document.addEventListener('input',function(ev){if(ev.target.id==='vq'){sessionSet('vq',ev.target.value);var pos=ev.target.selectionStart;render();var i=document.getElementById('vq');i.focus();i.setSelectionRange(pos,pos);}});
-window.addEventListener('hashchange',render);render();
-})();
-</script>
-</body>
-</html>
-`;
+// 快照清單用的摘要（趨勢圖只讀摘要，不必載入完整快照）
+export function summarize(report) {
+  return {
+    id: report.snapshot?.id ?? null, generated_at: report.generated_at, label: report.snapshot?.label ?? null,
+    trigger: report.snapshot?.trigger ?? null, git: report.snapshot?.git ?? null, totals: report.totals,
+    modules: (report.modules || []).map(m => m.fatal ? {id: m.id, verdict: 'FATAL', percent: null, error: 0, warn: 0, blockers: 0}
+      : {id: m.id, verdict: m.gate.verdict, percent: m.progress.percent, error: m.summary.error, warn: m.summary.warn, blockers: m.blockers.length}),
+  };
+}
+
+export function readSnapshot(project, id) {
+  if (!SNAPSHOT_ID.test(String(id))) return null;
+  const r = readJson(path.join(snapshotsDir(project), `${id}.json`));
+  return r && r.tool === 'adf-report' ? r : null;
+}
+
+// 由舊到新；無法讀取的檔案標示 broken，不中斷
+export function listSnapshots(project) {
+  const dir = snapshotsDir(project);
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter(f => f.endsWith('.json') && SNAPSHOT_ID.test(f.slice(0, -5))).map(f => f.slice(0, -5))
+    .sort((x, y) => x.localeCompare(y, 'en', {numeric: true}))
+    .map(id => { const r = readSnapshot(project, id); return r ? {...summarize(r), id} : {id, broken: true}; });
+}
+
+export function gitInfo(project) {
+  const git = args => { const r = spawnSync('git', ['-C', project, ...args], {encoding: 'utf8', windowsHide: true}); return r.status === 0 ? r.stdout.trim() : null; };
+  const commit = git(['rev-parse', 'HEAD']);
+  if (!commit) return null;
+  const status = git(['status', '--porcelain', '--', '.', ':(exclude).adf/reports']);
+  return {commit, branch: git(['rev-parse', '--abbrev-ref', 'HEAD']), dirty: Boolean(status)};
+}
+
+// 自動保留最新 keep 份沒有標籤的快照；有標籤（結案等里程碑）與無法讀取的檔案一律保留
+export function pruneSnapshots(project, keep = SNAPSHOT_KEEP) {
+  const n = Number(keep);
+  if (!Number.isInteger(n) || n < 1) throw new Error(`--keep 必須是正整數：${keep}`);
+  const plain = listSnapshots(project).filter(s => !s.broken && !s.label);
+  const removed = plain.slice(0, Math.max(0, plain.length - n)).map(s => s.id);
+  for (const id of removed) fs.rmSync(path.join(snapshotsDir(project), `${id}.json`), {force: true});
+  return removed;
+}
+
+// 建立快照：一律涵蓋全部 Module、不含 --next；內容與最新一份相同且沒有標籤時不寫檔
+export function createSnapshot(projectDir, {label = null, trigger = 'cli', git = true, now = new Date(), keep = SNAPSHOT_KEEP} = {}) {
+  const project = path.resolve(projectDir);
+  const report = buildReport(project, {git, now});
+  const ok = listSnapshots(project).filter(s => !s.broken);
+  const latest = ok.length ? readSnapshot(project, ok.at(-1).id) : null;
+  if (latest && !label && sameContent(latest, report)) return {created: false, id: latest.snapshot?.id ?? ok.at(-1).id, report: latest, pruned: []};
+  const dir = snapshotsDir(project);
+  fs.mkdirSync(dir, {recursive: true});
+  const base = snapshotId(now);
+  let id = base;
+  for (let i = 2; fs.existsSync(path.join(dir, `${id}.json`)); i++) id = `${base}-${i}`;
+  report.snapshot = {id, trigger, label: label ? String(label).trim().slice(0, 80) : null, git: git ? gitInfo(project) : null};
+  const file = path.join(dir, `${id}.json`), tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(report, null, 1)}\n`);
+  fs.renameSync(tmp, file);
+  return {created: true, id, report, pruned: pruneSnapshots(project, keep)};
+}
+
+// ---------- 比較（自足函式：同時在 Node 測試與注入 viewer 使用，不可引用外部變數） ----------
+export function compareReports(a, b) {
+  const d = (x, y, dir) => {
+    const v = {a: x ?? null, b: y ?? null, delta: x == null || y == null ? null : y - x};
+    v.trend = v.delta === null ? 'na' : v.delta === 0 ? 'same' : !dir ? 'changed' : v.delta * dir > 0 ? 'better' : 'worse';
+    return v;
+  };
+  const pct = m => m && m.total ? Math.floor(m.ratio * 100) : null;
+  const covMap = c => {
+    const out = {};
+    if (!c) return out;
+    [['requirement', 'Requirement'], ['scenario', 'Functional Scenario'], ['changes', '本次變更'], ['acceptance', '驗收']].forEach(([k, l]) => { out[l] = pct(c[k]); });
+    Object.keys(c.rules || {}).forEach(k => { out[`Rule ${k}`] = pct(c.rules[k]); });
+    if (c.legacy) [['overall', 'Legacy 整體'], ['high_risk', 'Legacy 高風險'], ['pass', 'Legacy 通過']].forEach(([k, l]) => { out[l] = pct(c.legacy[k]); });
+    return out;
+  };
+  const key = f => [f.level, f.code, f.file || '', f.message].join('|');
+  const meta = r => ({id: r.snapshot ? r.snapshot.id : null, generated_at: r.generated_at, label: r.snapshot ? r.snapshot.label : null, git: r.snapshot ? r.snapshot.git : null});
+  const ta = a.totals, tb = b.totals, V = x => x.verdicts || {};
+  const totals = {
+    modules: d(ta.modules, tb.modules, 0), percent: d(ta.percent, tb.percent, 1), stages_done: d(ta.stages_done, tb.stages_done, 1),
+    ready: d(V(ta).READY, V(tb).READY, 1), human: d(V(ta).HUMAN_REQUIRED, V(tb).HUMAN_REQUIRED, 0),
+    blocked: d(V(ta).BLOCKED, V(tb).BLOCKED, -1), fatal: d(V(ta).FATAL, V(tb).FATAL, -1),
+    error: d(ta.error, tb.error, -1), warn: d(ta.warn, tb.warn, -1), blockers: d(ta.blockers, tb.blockers, -1),
+  };
+  const verdict = m => m ? (m.fatal ? 'FATAL' : m.gate.verdict) : null;
+  const ma = {}, mb = {};
+  (a.modules || []).forEach(m => { ma[m.id] = m; });
+  (b.modules || []).forEach(m => { mb[m.id] = m; });
+  const ids = (b.modules || []).map(m => m.id).concat((a.modules || []).map(m => m.id).filter(id => !mb[id]));
+  const flow = {}, stageAgg = {}, added = [], resolved = [];
+  const agg = (m, side) => { if (!m || m.fatal) return; m.progress.stages.forEach(s => {
+    const x = stageAgg[s.key] || (stageAgg[s.key] = {key: s.key, label: s.label, a: {done: 0, total: 0}, b: {done: 0, total: 0}});
+    if (s.state !== 'na') { x[side].total++; if (s.state === 'done') x[side].done++; } }); };
+  const modules = ids.map(id => {
+    const x = ma[id], y = mb[id];
+    agg(x, 'a'); agg(y, 'b');
+    const ok = m => m && !m.fatal;
+    const row = {id, name: (y || x).name || null, status: !x ? 'added' : !y ? 'removed' : 'same', verdict: {a: verdict(x), b: verdict(y)},
+      percent: d(ok(x) ? x.progress.percent : null, ok(y) ? y.progress.percent : null, 1),
+      error: d(ok(x) ? x.summary.error : null, ok(y) ? y.summary.error : null, -1),
+      warn: d(ok(x) ? x.summary.warn : null, ok(y) ? y.summary.warn : null, -1),
+      blockers: d(ok(x) ? x.blockers.length : null, ok(y) ? y.blockers.length : null, -1),
+      stages: [], gates: [], coverage: [], findings: {added: [], resolved: []}};
+    if (x && y) flow[`${row.verdict.a}>${row.verdict.b}`] = (flow[`${row.verdict.a}>${row.verdict.b}`] || 0) + 1;
+    if (ok(x) && ok(y)) {
+      const sa = {};
+      x.progress.stages.forEach(s => { sa[s.key] = s; });
+      y.progress.stages.forEach(s => { const p = sa[s.key]; if (p && p.state !== s.state) row.stages.push({key: s.key, label: s.label, a: p.state, b: s.state}); });
+      const ga = {};
+      x.gate.gates.forEach(g => { ga[g.id] = g; });
+      y.gate.gates.forEach(g => { const p = ga[g.id]; if (p && p.state !== g.state) row.gates.push({id: g.id, name: g.name, a: p.state, b: g.state}); });
+      const ca = covMap(x.coverage), cb = covMap(y.coverage);
+      Object.keys(cb).concat(Object.keys(ca).filter(k => !(k in cb))).forEach(k => {
+        if (ca[k] == null && cb[k] == null) return;
+        row.coverage.push(Object.assign({label: k}, d(ca[k] ?? null, cb[k] ?? null, 1)));
+      });
+    }
+    const fa = {}, fb = {};
+    ((x && x.findings) || []).forEach(f => { fa[key(f)] = f; });
+    ((y && y.findings) || []).forEach(f => { fb[key(f)] = f; });
+    Object.keys(fb).forEach(k => { if (!fa[k]) row.findings.added.push(fb[k]); });
+    Object.keys(fa).forEach(k => { if (!fb[k]) row.findings.resolved.push(fa[k]); });
+    row.findings.added.forEach(f => added.push(Object.assign({module: id}, f)));
+    row.findings.resolved.forEach(f => resolved.push(Object.assign({module: id}, f)));
+    if (row.status === 'same' && (row.verdict.a !== row.verdict.b || row.percent.delta || row.error.delta || row.warn.delta || row.blockers.delta ||
+      row.stages.length || row.gates.length || row.findings.added.length || row.findings.resolved.length || row.coverage.some(c => c.trend !== 'same'))) row.status = 'changed';
+    return row;
+  });
+  return {a: meta(a), b: meta(b), totals, flow, stages: Object.keys(stageAgg).map(k => stageAgg[k]).filter(s => s.a.total || s.b.total),
+    modules, findings: {added, resolved}};
+}
+
+// ---------- 畫面：assets/report/viewer.html（固定檔）＋ 啟動資料 ----------
+const VIEWER = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'report', 'viewer.html');
+export function renderViewer(boot) {
+  const html = fs.readFileSync(VIEWER, 'utf8');
+  const json = JSON.stringify(boot).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  return html.split('<script type="application/json" id="adf-boot">null</script>').join(`<script type="application/json" id="adf-boot">${json}</script>`)
+    .split('/*ADF:COMPARE*/').join(`var compareReports=${compareReports.toString()};`);
+}
+
+// 匯出離線單檔：內嵌所有快照；沒有快照時內嵌一份當下計算、未保存的資料
+export function exportHtml(projectDir, out, {git = true, next = {}, module = null, now = new Date()} = {}) {
+  const project = path.resolve(projectDir);
+  const snapshots = {};
+  let list = listSnapshots(project).filter(s => !s.broken);
+  for (const s of list) snapshots[s.id] = readSnapshot(project, s.id);
+  if (!list.length) {
+    const live = buildReport(project, {git, now});
+    live.snapshot = {id: 'live', trigger: 'export', label: '未保存（匯出時計算）', git: git ? gitInfo(project) : null};
+    snapshots.live = live;
+    list = [summarize(live)];
+  }
+  const rel = toPosix(path.relative(path.dirname(path.resolve(out)), project));
+  fs.mkdirSync(path.dirname(path.resolve(out)), {recursive: true});
+  fs.writeFileSync(out, renderViewer({mode: 'static', project: path.basename(project), list, snapshots, sitemap: tree(project),
+    link_base: rel ? `${rel}/` : '', next, module, exported_at: now.toISOString()}));
+  return {out: path.resolve(out), count: list.length};
+}
+
+// ---------- 本機伺服器（只綁 127.0.0.1、一次性 token、閒置自動結束） ----------
+// 常用服務埠不使用：預設由作業系統配置隨機高位埠；--port 指定時拒絕 1024 以下與這些埠
+export const COMMON_PORTS = [1433, 1521, 3000, 3001, 3306, 4200, 5000, 5173, 5432, 5500, 6379, 8000, 8008, 8080, 8081, 8443, 8888, 9000, 9090, 9200, 27017];
+export function checkPort(v) {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1024 || n > 65535) throw new Error(`--port 必須是 1024～65535 的整數：${v}`);
+  if (COMMON_PORTS.includes(n)) throw new Error(`--port ${n} 是常用服務埠，請改用其他埠或不指定（自動選擇）`);
+  return n;
+}
+export const IDLE_MINUTES = 30;
+const FILE_ROOTS = ['modules', 'standards', '.adf'];
+const SEC = {'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Cache-Control': 'no-store'};
+const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'";
+export const stateFile = project => path.join(os.tmpdir(), `adf-report-${crypto.createHash('sha1').update(path.resolve(project)).digest('hex').slice(0, 12)}.json`);
+
+export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, git = true, next = {}, module = null, writeState = false, onClose, checkMs = 30000} = {}) {
+  const project = path.resolve(projectDir);
+  if (!fs.existsSync(path.join(project, 'modules'))) return Promise.reject(new Error(`專案沒有 modules/：${projectDir}`));
+  const realProject = fs.realpathSync(project);
+  const token = crypto.randomBytes(18).toString('hex');
+  const tokenBuf = Buffer.from(token);
+  const state = {next: {...next}, module, lastSeen: Date.now()};
+  const idleMs = Math.max(1, Number(idleMinutes)) * 60000;
+  let actualPort = 0, closed = false, timer;
+  const send = (res, code, body, type = 'application/json; charset=utf-8', extra = {}) => {
+    res.writeHead(code, {'Content-Type': type, ...SEC, ...extra});
+    res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+  };
+  const tokenOk = t => typeof t === 'string' && t.length === token.length && crypto.timingSafeEqual(Buffer.from(t), tokenBuf);
+  const readBody = req => new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', c => { size += c.length; if (size > 65536) { reject(new Error('內容過大')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch { reject(new Error('JSON 格式錯誤')); } });
+    req.on('error', reject);
+  });
+  const handler = async (req, res) => {
+    const hosts = [`127.0.0.1:${actualPort}`, `localhost:${actualPort}`];
+    if (!hosts.includes(req.headers.host)) return send(res, 403, {error: 'Host 不符'});
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    const p = url.pathname;
+    const post = req.method === 'POST';
+    if (!['GET', 'HEAD', 'POST'].includes(req.method)) return send(res, 405, {error: '不支援的方法'});
+    // POST 只接受 header 帶 token（跨站無法自訂 header），並檢查 Origin
+    if (post) {
+      if (req.headers.origin && !hosts.map(h => `http://${h}`).includes(req.headers.origin)) return send(res, 403, {error: 'Origin 不符'});
+      if (!tokenOk(req.headers['x-adf-token'])) return send(res, 403, {error: 'token 不符'});
+    } else if (!tokenOk(url.searchParams.get('t') ?? req.headers['x-adf-token'])) {
+      return send(res, 403, p === '/' ? '<!doctype html><meta charset="utf-8"><title>ADF 進度報表</title><p>連結已失效，請重新執行 adf-ask 或 report.mjs 開啟報表。</p>' : {error: 'token 不符'},
+        p === '/' ? 'text/html; charset=utf-8' : undefined);
+    }
+    state.lastSeen = Date.now();
+    try {
+      if (!post && p === '/') return send(res, 200, renderViewer({mode: 'serve', project: path.basename(project)}), 'text/html; charset=utf-8', {'Content-Security-Policy': CSP});
+      if (!post && p === '/api/info') return send(res, 200, {project: path.basename(project), next: state.next, module: state.module, idle_minutes: idleMs / 60000, keep: SNAPSHOT_KEEP});
+      if (!post && p === '/api/snapshots') return send(res, 200, {snapshots: listSnapshots(project)});
+      if (!post && p.startsWith('/api/snapshots/')) {
+        const r = readSnapshot(project, decodeURIComponent(p.slice(15)));
+        return r ? send(res, 200, r) : send(res, 404, {error: '找不到快照'});
+      }
+      if (!post && p === '/api/sitemap') return send(res, 200, {sitemap: tree(project)});
+      if (!post && p.startsWith('/files/')) return sendFile(res, decodeURIComponent(p.slice(7)));
+      if (post && p === '/api/ping') return send(res, 200, {ok: true});
+      if (post && p === '/api/refresh') {
+        const body = await readBody(req);
+        const r = createSnapshot(project, {trigger: 'web', git, label: typeof body.label === 'string' && body.label.trim() ? body.label : null});
+        return send(res, 200, {created: r.created, id: r.id, pruned: r.pruned, snapshot: {...summarize(r.report), id: r.id}});
+      }
+      if (post && p === '/api/next') {
+        const body = await readBody(req);
+        state.next = Object.fromEntries(Object.entries(body.next || {}).filter(([k, v]) => typeof k === 'string' && typeof v === 'string').slice(0, 500));
+        if (typeof body.module === 'string' || body.module === null) state.module = body.module;
+        return send(res, 200, {ok: true});
+      }
+      return send(res, 404, {error: '找不到'});
+    } catch (e) {
+      return send(res, 500, {error: e.message});
+    }
+  };
+  // 專案檔案以純文字顯示（http 頁面不能開 file://）；限 modules/、standards/、.adf/，拒絕 .. 與 symlink 逃逸
+  const sendFile = (res, rel) => {
+    if (!rel || rel.includes('\0') || rel.split('/').some(x => x === '..' || x === '') || !FILE_ROOTS.includes(rel.split('/')[0])) return send(res, 404, {error: '找不到檔案'});
+    let real;
+    try { real = fs.realpathSync(path.join(project, ...rel.split('/'))); } catch { return send(res, 404, {error: '找不到檔案'}); }
+    if (!real.startsWith(realProject + path.sep)) return send(res, 403, {error: '不允許的路徑'});
+    const st = fs.statSync(real);
+    if (!st.isFile()) return send(res, 404, {error: '找不到檔案'});
+    if (st.size > 5 * 1024 * 1024) return send(res, 413, {error: '檔案超過 5MB，請直接開啟專案檔案'});
+    const ext = path.extname(real).toLowerCase();
+    const img = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp'}[ext];
+    return send(res, 200, fs.readFileSync(real), img || 'text/plain; charset=utf-8', {'Content-Security-Policy': "default-src 'none'"});
+  };
+  const server = http.createServer((req, res) => { handler(req, res).catch(e => { try { send(res, 500, {error: e.message}); } catch { /* 已送出 */ } }); });
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    clearInterval(timer);
+    server.close();
+    server.closeAllConnections?.();
+    if (writeState) { try { const st = readJson(stateFile(project)); if (st?.pid === process.pid) fs.rmSync(stateFile(project), {force: true}); } catch { /* 略過 */ } }
+    onClose?.();
+  };
+  const listen = p => new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(p, '127.0.0.1', () => { server.off('error', reject); resolve(server.address().port); });
+  });
+  return (async () => {
+    actualPort = await listen(port);
+    // 作業系統配置的隨機埠剛好是常用服務埠時重新配置
+    for (let i = 0; !port && COMMON_PORTS.includes(actualPort) && i < 5; i++) { await new Promise(r => server.close(r)); actualPort = await listen(0); }
+    timer = setInterval(() => { if (Date.now() - state.lastSeen > idleMs) close(); }, Math.min(checkMs, idleMs / 2));
+    const url = `http://127.0.0.1:${actualPort}/?t=${token}`;
+    if (writeState) fs.writeFileSync(stateFile(project), JSON.stringify({pid: process.pid, port: actualPort, token, project, started_at: new Date().toISOString()}), {mode: 0o600});
+    return {server, port: actualPort, token, url, close, state};
+  })();
+}
+
+// 同一專案已有伺服器在跑時沿用（PID 存活且 token 有效）
+export async function findServer(projectDir) {
+  const file = stateFile(projectDir), st = readJson(file);
+  if (!st?.pid || !st.port || !st.token) return null;
+  try { process.kill(st.pid, 0); } catch { fs.rmSync(file, {force: true}); return null; }
+  try {
+    const r = await fetch(`http://127.0.0.1:${st.port}/api/info?t=${st.token}`, {signal: AbortSignal.timeout(2000)});
+    if (r.ok) return {...st, url: `http://127.0.0.1:${st.port}/?t=${st.token}`};
+  } catch { /* 無回應 */ }
+  return null;
 }
 
 // 以系統預設瀏覽器開啟報表；不經 shell 字串，失敗時只提示手動開啟
@@ -327,27 +499,92 @@ export function openInBrowser(file, {platform = process.platform, spawnImpl = sp
 }
 
 const isMain = () => { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
+const COMMANDS = ['open', 'serve', 'snapshot', 'list', 'prune'];
+const USAGE = '用法：node report.mjs <project> [open|serve|snapshot|list|prune] [--module <id>] [--next <module>=<skill>]... [--label <文字>] [--keep <n>] [--out <file.html>] [--json] [--no-git] [--no-open] [--port <n>] [--idle <分鐘>]';
+const fmtTime = iso => { const t = new Date(iso); return Number.isNaN(t.getTime()) ? String(iso) : t.toLocaleString(); };
+const ageHours = iso => (Date.now() - new Date(iso).getTime()) / 3600000;
+
+function latestLine(project) {
+  const list = listSnapshots(project).filter(s => !s.broken);
+  if (!list.length) return '目前沒有報表資料：請在網頁上按「建立第一份資料」，或執行 report.mjs <project> snapshot。';
+  const s = list.at(-1), t = s.totals;
+  return `報表資料 ${list.length} 份；最新 ${fmtTime(s.generated_at)}${s.label ? `（${s.label}）` : ''}：Stage 完成 ${t.percent}%、可進結案 Gate ${t.verdicts.READY}、待 Human 確認 ${t.verdicts.HUMAN_REQUIRED}、阻擋 ${t.verdicts.BLOCKED}、無法檢查 ${t.verdicts.FATAL}` +
+    (ageHours(s.generated_at) > 24 ? '\n最新資料已超過 24 小時，請在網頁上按「更新資料」。' : '');
+}
+const maybeOpen = async (target, argv) => {
+  if (argv.includes('--no-open') || process.env.CI || process.env.ADF_NO_OPEN === '1') return;
+  console.log(await openInBrowser(target) ? '已用預設瀏覽器開啟報表。' : '無法自動開啟瀏覽器，請手動開啟上面的網址或檔案。');
+};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
 if (process.argv[1] && isMain()) {
   const argv = process.argv.slice(2);
-  const takes = new Set(['--module', '--out', '--next']);
-  const opt = k => argv.flatMap((a, i) => a === k ? [argv[i + 1]] : []).filter(Boolean);
-  const target = argv.filter((a, i) => !a.startsWith('--') && !takes.has(argv[i - 1]))[0];
-  if (!target) { console.error('用法：node report.mjs <project> [--module <id>]... [--out <file.html>] [--json] [--no-git] [--next <module>=<skill>]...'); process.exit(2); }
+  const takes = new Set(['--module', '--out', '--next', '--label', '--keep', '--port', '--idle']);
+  const opt = k => argv.flatMap((a, i) => a === k ? [argv[i + 1]] : []).filter(v => v !== undefined);
+  const pos = argv.filter((a, i) => !a.startsWith('--') && !takes.has(argv[i - 1]));
+  const [target, command = 'open'] = pos;
+  if (!target || !COMMANDS.includes(command)) { console.error(USAGE); process.exit(2); }
   try {
+    const git = !argv.includes('--no-git');
     const next = Object.fromEntries(opt('--next').map(s => [s.slice(0, s.indexOf('=')), s.slice(s.indexOf('=') + 1)]).filter(([k, v]) => k && v));
-    const report = buildReport(target, {modules: opt('--module'), git: !argv.includes('--no-git'), next});
-    if (argv.includes('--json')) { console.log(JSON.stringify(report, null, 2)); process.exit(0); }
-    const out = path.resolve(opt('--out')[0] || path.join(os.tmpdir(), `adf-report-${report.project.name}.html`));
-    const rel = toPosix(path.relative(path.dirname(out), path.resolve(target)));
-    fs.mkdirSync(path.dirname(out), {recursive: true});
-    fs.writeFileSync(out, renderHtml(report, {linkBase: rel ? `${rel}/` : ''}));
-    const t = report.totals;
-    console.log(`已產生 ADF 進度報表：${out}`);
-    console.log(`Module ${t.modules} 個；Stage 完成 ${t.percent}%（${t.stages_done}／${t.stages_total}）；可進結案 Gate ${t.verdicts.READY}、待 Human 確認 ${t.verdicts.HUMAN_REQUIRED}、阻擋 ${t.verdicts.BLOCKED}、無法檢查 ${t.verdicts.FATAL}`);
-    // CI 或 --no-open 不開啟；ADF_NO_OPEN=1 同 --no-open
-    if (!argv.includes('--no-open') && !process.env.CI && process.env.ADF_NO_OPEN !== '1') {
-      if (await openInBrowser(out)) console.log('已用預設瀏覽器開啟報表。');
-      else console.log('無法自動開啟瀏覽器，請手動開啟上面的檔案。');
+    const modules = opt('--module'), module = modules[0] ?? null;
+    const project = path.resolve(target);
+    // 驗證專案與 Module（找不到時 exit 2）
+    if (!fs.existsSync(project) || !fs.statSync(project).isDirectory()) throw new Error(`找不到專案資料夾：${target}`);
+    if (!fs.existsSync(path.join(project, 'modules'))) throw new Error(`專案沒有 modules/：${target}`);
+    const missing = modules.filter(m => !fs.existsSync(path.join(project, 'modules', m, 'manifest.yaml')));
+    if (missing.length) throw new Error(`找不到 Module：${missing.join('、')}`);
+    if (argv.includes('--json')) {
+      console.log(JSON.stringify(buildReport(project, {modules, git, next}), null, 2));
+    } else if (opt('--out').length) {
+      const r = exportHtml(project, opt('--out')[0], {git, next, module});
+      console.log(`已匯出 ADF 進度報表（內嵌 ${r.count} 份資料，離線可開、無法更新）：${r.out}`);
+      await maybeOpen(r.out, argv);
+    } else if (command === 'snapshot') {
+      const r = createSnapshot(project, {label: opt('--label')[0] ?? null, git, trigger: 'cli'});
+      const t = r.report.totals;
+      console.log(r.created ? `已建立報表資料 ${r.id}：.adf/reports/snapshots/${r.id}.json` : `資料沒有變化，沿用 ${r.id}（未新增檔案）`);
+      console.log(`Module ${t.modules} 個；Stage 完成 ${t.percent}%（${t.stages_done}／${t.stages_total}）；可進結案 Gate ${t.verdicts.READY}、待 Human 確認 ${t.verdicts.HUMAN_REQUIRED}、阻擋 ${t.verdicts.BLOCKED}、無法檢查 ${t.verdicts.FATAL}`);
+      if (r.pruned.length) console.log(`已移除較舊的 ${r.pruned.length} 份（自動保留最新 ${SNAPSHOT_KEEP} 份沒有標籤的資料）：${r.pruned.join('、')}`);
+    } else if (command === 'list') {
+      const list = listSnapshots(project);
+      if (!list.length) console.log('沒有報表資料（.adf/reports/snapshots/）。');
+      for (const s of list) console.log(s.broken ? `${s.id}  （無法讀取）` : `${s.id}  ${fmtTime(s.generated_at)}  ${s.trigger || ''}  完成 ${s.totals.percent}%  阻擋 ${s.totals.verdicts.BLOCKED}${s.label ? `  標籤：${s.label}` : ''}`);
+    } else if (command === 'prune') {
+      const removed = pruneSnapshots(project, opt('--keep')[0] ?? SNAPSHOT_KEEP);
+      console.log(removed.length ? `已移除 ${removed.length} 份：${removed.join('、')}` : '沒有需要移除的資料。');
+    } else {
+      const port = opt('--port').length ? checkPort(opt('--port')[0]) : 0;
+      const idle = opt('--idle').length ? Number(opt('--idle')[0]) : IDLE_MINUTES;
+      if (!Number.isFinite(idle) || idle < 1 || idle > 1440) throw new Error(`--idle 必須是 1～1440 分鐘：${opt('--idle')[0]}`);
+      const hash = module ? `#m/${encodeURIComponent(module)}` : '';
+      if (command === 'serve') {
+        const s = await startServer(project, {port, idleMinutes: idle, git, next, module, writeState: true, onClose: () => process.exit(0)});
+        console.log(`ADF 進度報表：${s.url}${hash}`);
+        console.log(`本機伺服器只接受本機連線；閒置 ${idle} 分鐘或按 Ctrl+C 結束。`);
+        console.log(latestLine(project));
+        await maybeOpen(s.url + hash, argv);
+        for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => s.close());
+      } else {
+        if (process.env.CI) throw new Error('CI 環境不啟動本機伺服器；請改用 snapshot、--out 或 --json');
+        let s = await findServer(project);
+        if (s) {
+          await fetch(`http://127.0.0.1:${s.port}/api/next`, {method: 'POST', headers: {'X-ADF-Token': s.token, 'Content-Type': 'application/json'}, body: JSON.stringify({next, module})});
+          console.log('沿用已在執行的報表伺服器。');
+        } else {
+          const args = [fileURLToPath(import.meta.url), project, 'serve', '--no-open', '--idle', String(idle), ...(port ? ['--port', String(port)] : []), ...(git ? [] : ['--no-git']),
+            ...(module ? ['--module', module] : []), ...Object.entries(next).flatMap(([k, v]) => ['--next', `${k}=${v}`])];
+          fs.rmSync(stateFile(project), {force: true});
+          const child = spawn(process.execPath, args, {detached: true, stdio: 'ignore', windowsHide: true});
+          child.unref();
+          for (let i = 0; i < 100 && !s; i++) { await sleep(150); const st = readJson(stateFile(project)); if (st?.pid === child.pid) s = {...st, url: `http://127.0.0.1:${st.port}/?t=${st.token}`}; }
+          if (!s) throw new Error('報表伺服器沒有啟動，請改執行 report.mjs <project> serve 查看錯誤');
+        }
+        console.log(`ADF 進度報表：${s.url}${hash}`);
+        console.log(`在網頁上按「更新資料」會重新計算並存到 .adf/reports/snapshots/；閒置 ${idle} 分鐘後伺服器自動結束。`);
+        console.log(latestLine(project));
+        await maybeOpen(s.url + hash, argv);
+      }
     }
   } catch (e) {
     console.error(`無法執行：${e.message}`);
