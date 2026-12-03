@@ -8,7 +8,8 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {checkModule} from '../skills/adf-project-install/scripts/module-check.mjs';
 import {buildReport, renderViewer, exportHtml, stageProgress, nextHint, openCommand, openInBrowser, createSnapshot, listSnapshots, readSnapshot,
-  pruneSnapshots, compareReports, snapshotId, startServer, checkPort, tree, parseTableUsage, SNAPSHOT_KEEP} from '../skills/adf-project-install/scripts/report.mjs';
+  pruneSnapshots, compareReports, snapshotId, startServer, checkPort, tree, parseTableUsage, SNAPSHOT_KEEP,
+  traceGraph, traceIndex, reportSheets, xlsxBytes} from '../skills/adf-project-install/scripts/report.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(repo, 'skills/adf-project-install/scripts/report.mjs');
@@ -299,4 +300,102 @@ test('結案預檢不重新執行專案 Hook（報表維持唯讀），module-ch
   assert.equal(r.modules[0].gate.gates.find(g => g.id === 'G-13').state, 'BLOCKED');
   checkModule(path.join(root, 'modules/alpha'), {git: false, gate: true});
   assert.ok(fs.existsSync(rec), '對照：module-check --gate 會重新執行並寫入紀錄');
+});
+
+// ---------- 追溯圖、資料表與 Excel（v5.8.0：core/module-format.md 10.6、10.7） ----------
+function traced(t) {
+  const root = project(t);
+  const m = 'modules/alpha';
+  write(root, `${m}/spec/requirements.md`, '# R\n\n| ID | 名稱 | Status |\n|---|---|---|\n| REQ-001 | 查詢 | APPROVED |\n| REQ-002 | 停用 | APPROVED |\n| REQ-003 | 匯出 | DRAFT |\n| REQ-004 | 舊功能 | REMOVED |\n');
+  write(root, `${m}/spec/rules.md`, '# Rules\n\n## Business Rules\n\n| ID | 規則 | 預期行為 | Source | Status |\n|---|---|---|---|---|\n| BR-001 | 狀態 D 不可修改 | 拒絕 | REQ-002 | APPROVED |\n\n' +
+    '## Validation Rules\n\n| ID | 規則 | 預期行為 | Source | Status |\n|---|---|---|---|---|\n| VAL-001 | 帳號必填 | 錯誤 | REQ-001 | APPROVED |\n');
+  write(root, `${m}/verification/functional-scenarios.md`, '# FS\n\n| ID | Source | User Flow | UI Expected | Related Test | Status |\n|---|---|---|---|---|---|\n| FS-001 | REQ-001 | 查詢 | 結果 | TC-001 | APPROVED |\n');
+  write(root, `${m}/verification/test-cases.md`, '# TC\n\n| ID | Source | Scenario | Expected Result | Status |\n|---|---|---|---|---|\n' +
+    '| TC-001 | VAL-001 | FS-001 | 查到 | APPROVED |\n| TC-002 | BR-001 | | 拒絕 | DRAFT |\n| TC-003 | REQ-009 | | =SUM(A1) & <b> | APPROVED |\n| TC-004 | REQ-004 | | 舊 | APPROVED |\n');
+  write(root, `${m}/verification/traceability.md`, '# T\n\n| Source | Rule | Functional Scenario | Test | Result |\n|---|---|---|---|---|\n| REQ-001 | VAL-001 | FS-001 | TC-001 | PASS |\n| REQ-002 | BR-001 | | TC-002 | NOT_RUN |\n');
+  write(root, `${m}/design/design.md`, '# D\n\n## Database\n\n### Table Usage\n\n| 資料表 | 來源 | 操作 | 功能 | 用途 | 限制 |\n|---|---|---|---|---|---|\n| SYS_USER | EXISTING | R | REQ-001 | 查詢 | 唯讀 |\n| SYS_LOG | NEW | C | REQ-002 | 記錄 | — |\n');
+  write(root, 'modules/beta/design/design.md', '# D\n\n## Database\n\n### Table Usage\n\n| 資料表 | 來源 | 操作 | 功能 | 用途 |\n|---|---|---|---|---|\n| SYS_USER | EXISTING | U | REQ-001 | 停用 |\n');
+  return root;
+}
+
+test('追溯圖：需求 → 規則 → 情境 → 測試，含 traceability 的同一列；REMOVED 不列入、未定義的引用標示 missing', t => {
+  const r = buildReport(traced(t), {git: false});
+  const tr = r.modules[0].trace;
+  const ids = tr.nodes.map(n => n.id);
+  assert.deepEqual(ids, ['REQ-001', 'REQ-002', 'REQ-003', 'REQ-009', 'BR-001', 'VAL-001', 'FS-001', 'TC-001', 'TC-002', 'TC-003', 'TC-004']);
+  assert.ok(!ids.includes('REQ-004') && !tr.edges.some(([a]) => a === 'REQ-004'), 'REMOVED 的需求與它的連結都不列入');
+  assert.equal(tr.nodes.find(n => n.id === 'REQ-009').missing, true);
+  assert.equal(tr.nodes.find(n => n.id === 'TC-001').result, 'PASS');
+  assert.equal(tr.nodes.find(n => n.id === 'REQ-001').file, 'spec/requirements.md');
+  for (const e of [['REQ-001', 'VAL-001'], ['REQ-001', 'FS-001'], ['VAL-001', 'FS-001'], ['FS-001', 'TC-001'], ['VAL-001', 'TC-001'], ['REQ-002', 'BR-001'], ['BR-001', 'TC-002'], ['REQ-009', 'TC-003']])
+    assert.ok(tr.edges.some(([a, b]) => a === e[0] && b === e[1]), e.join('→'));
+  assert.ok(tr.edges.every(([a, b]) => ['REQ', 'RULE', 'FS', 'TC'].indexOf(tr.nodes.find(n => n.id === a).col) < ['REQ', 'RULE', 'FS', 'TC'].indexOf(tr.nodes.find(n => n.id === b).col)), '連結一律由上游指向下游');
+  const x = traceIndex(tr);
+  assert.deepEqual(x.tests('REQ-001'), ['TC-001']);
+  assert.equal(x.uncovered('REQ-001'), false);
+  assert.equal(x.uncovered('REQ-002'), true, '只有 DRAFT 的測試不算涵蓋（與覆蓋率相同）');
+  assert.equal(x.uncovered('REQ-003'), true);
+  assert.equal(x.uncovered('TC-004'), true, '上游已 REMOVED 的測試視為沒有上游');
+  assert.deepEqual(x.reach('FS-001').sort(), ['FS-001', 'REQ-001', 'TC-001', 'VAL-001']);
+  assert.deepEqual(traceGraph({}), {nodes: [], edges: []});
+  assert.deepEqual(r.modules[1].trace, {nodes: [], edges: []});
+});
+
+const unzip = bytes => {
+  const b = Buffer.from(bytes), files = {};
+  const crc = d => { let c = 0xFFFFFFFF; for (const x of d) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; } return (c ^ 0xFFFFFFFF) >>> 0; };
+  const end = b.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  let off = b.readUInt32LE(end + 16);
+  for (let i = 0; i < b.readUInt16LE(end + 10); i++) {
+    assert.equal(b.readUInt32LE(off), 0x02014b50);
+    const n = b.readUInt16LE(off + 28), local = b.readUInt32LE(off + 42), name = b.toString('utf8', off + 46, off + 46 + n);
+    const size = b.readUInt32LE(local + 18), start = local + 30 + b.readUInt16LE(local + 26), data = b.subarray(start, start + size);
+    assert.equal(crc(data), b.readUInt32LE(off + 16), `${name} CRC`);
+    files[name] = data.toString('utf8');
+    off += 46 + n;
+  }
+  return files;
+};
+
+test('匯出 Excel：工作表涵蓋總覽、Module、Stage、結案預檢、覆蓋率、追溯、資料表與檢查發現；ZIP 結構與 CRC 正確', t => {
+  const r = buildReport(traced(t), {git: false});
+  const sheets = reportSheets(r);
+  assert.deepEqual(sheets.map(s => s.name), ['總覽', 'Module', 'Stage', '結案預檢', '覆蓋率', '需求追溯', '追溯連結', '資料表', '檢查發現']);
+  const by = Object.fromEntries(sheets.map(s => [s.name, s.rows]));
+  assert.deepEqual(by['資料表'].slice(1).map(r => [r[0], r[2], r.slice(3, 7).join('')]), [['SYS_LOG', 'alpha', 'Y'], ['SYS_USER', 'alpha', 'Y'], ['SYS_USER', 'beta', 'Y']]);
+  const req2 = by['需求追溯'].find(r => r[0] === 'alpha' && r[1] === 'REQ-002');
+  assert.equal(req2[7], 'TC-002');
+  assert.equal(req2[9], 'Y', '沒有已核准測試');
+  assert.ok(by['檢查發現'].some(r => r[0] === 'broken' && r[1] === 'ERROR'), '無法檢查的 Module 列在檢查發現');
+  const files = unzip(xlsxBytes(sheets));
+  assert.deepEqual(Object.keys(files).slice(0, 5), ['[Content_Types].xml', '_rels/.rels', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/styles.xml']);
+  assert.equal(Object.keys(files).filter(f => f.startsWith('xl/worksheets/')).length, sheets.length);
+  assert.match(files['xl/workbook.xml'], /<sheet name="需求追溯" sheetId="6" r:id="rId6"\/>/);
+  const trace = files['xl/worksheets/sheet6.xml'];
+  assert.match(trace, /<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"\/>/);
+  assert.match(trace, /=SUM\(A1\) &amp; &lt;b&gt;/, '文字一律以字串寫入並跳脫，不會變成公式或標籤');
+  assert.doesNotMatch(trace, /<f>/);
+  // 工作表名稱：去除不允許的字元、截到 31 字、重複時加序號
+  const wb = unzip(xlsxBytes([{name: 'a/b', rows: [['x']]}, {name: 'A/B', rows: []}, {name: 'x'.repeat(40), rows: [[1, null, '']]}]))['xl/workbook.xml'];
+  assert.match(wb, /name="a_b"/); assert.match(wb, /name="A_B_2"/); assert.match(wb, new RegExp(`name="${'x'.repeat(31)}"`));
+});
+
+test('畫面注入追溯、Excel 函式；舊版資料（沒有 trace／tables）也能匯出', t => {
+  const html = renderViewer({mode: 'static', list: [], snapshots: {}, sitemap: []});
+  for (const f of ['compareReports', 'traceIndex', 'reportSheets', 'xlsxBytes']) assert.match(html, new RegExp(`var ${f}=`));
+  assert.ok(!html.includes('/*ADF:COMPARE*/'));
+  const r = buildReport(project(t), {git: false});
+  for (const m of r.modules) { delete m.trace; delete m.tables; }
+  const sheets = reportSheets(r);
+  assert.equal(sheets.find(s => s.name === '需求追溯').rows.length, 1);
+  assert.ok(xlsxBytes(sheets).length > 1000);
+});
+
+test('CLI --xlsx：當下計算並寫出 Excel，不建立報表資料', t => {
+  const root = traced(t), out = path.join(root, 'out', 'r.xlsx');
+  const res = spawnSync(process.execPath, [cli, root, '--xlsx', out, '--no-git'], {encoding: 'utf8'});
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /已匯出 Excel/);
+  assert.ok(Object.keys(unzip(fs.readFileSync(out))).includes('xl/worksheets/sheet9.xml'));
+  assert.ok(!fs.existsSync(path.join(root, '.adf/reports')));
 });

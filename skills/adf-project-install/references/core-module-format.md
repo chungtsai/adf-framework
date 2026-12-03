@@ -315,12 +315,13 @@ node <skill-root>/scripts/report.mjs <project> list                   # 列出�
 node <skill-root>/scripts/report.mjs <project> prune --keep <n>       # 手動清理（只刪沒有標籤的舊資料）
 node <skill-root>/scripts/report.mjs <project> --out <file.html>      # 匯出離線單檔（內嵌所有資料，無法更新）
 node <skill-root>/scripts/report.mjs <project> --json                 # 當下計算的 JSON，不寫檔
+node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下計算並匯出 Excel（10.7），不建立資料
 ```
 
 ### 10.1 資料（快照）
 
 - **位置**：`.adf/reports/snapshots/<id>.json`，`id` 為 UTC 時間 `YYYYMMDDTHHmmssZ`（同秒重複加 `-2`、`-3`）。檔案本身就是目錄，不另存索引檔，多人提交時不會衝突。`.adf/reports/` **提交到 git**，團隊共用同一條趨勢線。
-- **內容**：format 2 = format 1 去掉檔案樹（`sitemap`，改由伺服器即時提供）加上 `snapshot: {id, trigger, label, git: {commit, branch, dirty}}`。`trigger`：`web`（網頁更新）、`cli`（`snapshot` 指令）、`export`（匯出時當下計算、未保存）。`dirty` 不計 `.adf/reports/` 本身。`--json` 的 `snapshot` 為 `null`。
+- **內容**：format 2 = format 1 去掉檔案樹（`sitemap`，改由伺服器即時提供）加上 `snapshot: {id, trigger, label, git: {commit, branch, dirty}}`。每個 Module 另有 `tables`（10.5）與 `trace`（10.6）；舊資料沒有這兩個欄位時，畫面提示按「更新資料」，比較不受影響。`trigger`：`web`（網頁更新）、`cli`（`snapshot` 指令）、`export`（匯出時當下計算、未保存）。`dirty` 不計 `.adf/reports/` 本身。`--json` 的 `snapshot` 為 `null`。
 - **一律涵蓋全部 Module**，且不含 `--next`（`adf-ask` 的建議由 `adf-report` 帶入，只在當次開啟的頁面、最新一份資料上顯示），不同版本才能比較。
 - **內容沒變不新增**：除 `generated_at`、`snapshot` 外與最新一份相同且沒有標籤時，不寫檔，沿用最新一份。有標籤時一律建立（里程碑）。
 - **保留**：每次建立後自動保留最新 **10** 份沒有標籤的資料，較舊的刪除；有標籤（例如「結案 <module-id>」）與無法讀取的檔案一律保留。`prune --keep <n>` 手動清理同樣只刪沒有標籤的資料。
@@ -337,8 +338,10 @@ node <skill-root>/scripts/report.mjs <project> --json                 # 當下�
 
 ### 10.3 畫面
 
-- **頁首**：資料時間與相對時間（超過 24 小時標示「可能已過時」）、標籤、來源、git commit；版本選單（切換後整個畫面換成該版本，記在網址 `#view@<id>`）；「更新資料」按鈕（只在伺服器模式可用）。
-- **總覽／Module 進度／Module 詳細／網站地圖**：沿用 v5.8.0 的內容（Stage 流程、Review、Blockers、覆蓋率、測試執行、`G-01～G-13`、ID 狀態分布、檢查發現、檔案清單）。網站地圖另有「資料表與功能（CRUD）」，Module 詳細另有「資料表（Table Usage）」，見 10.5。
+- **頁首**：資料時間與相對時間（超過 24 小時標示「可能已過時」）、標籤、來源、git commit；版本選單（切換後整個畫面換成該版本，記在網址 `#view@<id>`）；「更新資料」按鈕（只在伺服器模式可用）；「匯出 Excel」按鈕（10.7）。
+- **總覽／Module 進度／Module 詳細／網站地圖**：沿用 v5.8.0 的內容（Stage 流程、Review、Blockers、覆蓋率、測試執行、`G-01～G-13`、ID 狀態分布、檢查發現、檔案清單）。Module 詳細另有「資料表（Table Usage）」與「追溯圖」連結。
+- **追溯圖**：需求與測試的連結圖，見 10.6。
+- **資料表**：資料表與 Module 雙向查詢與 CRUD 矩陣，見 10.5。
 - **比較**：選基準 A 與比較 B（預設最新與前一份），顯示總覽數字的增減（Stage 完成 %、完成 Stage 數、結案預檢各結論、錯誤、警告、Blockers；改善綠、退步紅，另有 ▲▼ 與文字）、結案預檢分布與結論變化、各 Stage 完成度、Module 差異（新增／移除／有變化；完成或退回的 Stage、Gate 狀態、覆蓋率、檢查發現增減）、新出現與已解決的檢查發現（以等級＋代碼＋檔案＋訊息比對，不用行號）。比較邏輯只有 `report.mjs` 的 `compareReports` 一份，由畫面注入使用。
 - **趨勢**：整體 Stage 完成 %、結案預檢分布、錯誤／警告／Blockers、單一 Module 進度；點任一點切換到該版本；資料清單可直接「與前一份比較」。圖表為內嵌 SVG，離線可用。
 - **Stage 進度**：完成（`done`／`passed`）÷ 適用 Stage（排除 `not_applicable`），無條件捨去；`in_review` 顯示待簽核、`failed` 顯示不通過，都不算完成。覆蓋率與執行結果沿用第 6 節。
@@ -362,5 +365,40 @@ node <skill-root>/scripts/report.mjs <project> --json                 # 當下�
 | 限制 | 工具或權限限制，例如「唯讀，由權限系統維護」「不可刪除，只能標記停用」「需 DBA 執行 DDL」；沒有填「—」 |
 
 - 每列一個「資料表 × 功能」；同一資料表被不同功能以不同方式使用時分列。現行資料表只要本功能有讀寫就要列出，不能只列新增的資料表。
-- 網站地圖依全部 Module 彙整成 CRUD 矩陣（資料表 × 新增／查詢／修改／刪除，格內為 Module 與功能 ID），可依來源（現行／額外新增）與操作篩選，並列出用途與限制、尚未填寫的 Module 與格式問題（無法辨識的操作、來源不是 `EXISTING`／`NEW`、未填用途）。格式問題只在報表顯示，不列入 `module-check` 的檢查發現或結案預檢。
+- 「資料表」頁依全部 Module 彙整，可**雙向查詢**：
+  - **依資料表**（CRUD 矩陣：資料表 × 新增／查詢／修改／刪除，格內為 Module 與功能 ID）：查出使用某資料表的 Module。
+  - **依 Module**：查出某 Module 使用的資料表、來源、操作、功能、用途與限制。
+  - 點資料表名稱切到「依資料表」並篩選該資料表；點 Module 名稱切到「依 Module」並篩選該 Module（Module 詳細的資料表名稱也可點）。
+  - 篩選：Module、資料表、來源（現行／額外新增）、操作（C／R／U／D）、關鍵字（資料表、Module、功能、用途、限制）。
+  - 另列出尚未填寫的 Module 與格式問題（無法辨識的操作、來源不是 `EXISTING`／`NEW`、未填用途，含檔案與行號）。格式問題只在報表顯示，不列入 `module-check` 的檢查發現或結案預檢。
 - **工具限制**：只讀 `design/design.md` 中寫明的內容，不掃描程式碼、SQL 或資料庫權限，也不判斷表內容是否與實作一致；實際存取以程式與 DB 權限為準，一致性由 Code Review 與測試確認。舊的報表資料沒有此欄位，按「更新資料」後才會顯示。
+
+### 10.6 追溯圖（需求與測試的連結）
+
+每個 Module 一張圖，四欄由左到右：需求／Legacy（`REQ-*`、`LB-*`）→ 規則（`BR-*`、`VAL-*`、`Q-*`、`UI-*`、`MIG-*`）→ 情境（`FS-*`）→ 測試（`TC-*`）。資料（`modules[].trace`：`nodes` 與 `edges`）由 `report.mjs` 的 `traceGraph` 從 `module-check.mjs` 已解析的表格取得，不另訂規則：
+
+- 連結一律由上游指向下游：Rule／Migration Rule 的 `Source`；Functional Scenario 的 `Source` 與 `Related Test`；Test Case 的 `Source` 與 `Scenario`；`traceability.md` 同一列的 Source → Rule → Functional Scenario → Test（依序連接有值的欄位）。同層或反向的引用不畫。
+- `REMOVED` 的列與指向它的連結不列入；被引用但找不到定義的 ID 以虛線框標示「未定義」（`module-check` 另回報 `R-01`）。
+- 測試節點顯示 `traceability.md` 的執行結果（PASS／FAIL／NOT_RUN／BLOCKED）。
+- **缺口**（紅點）：需求、規則、情境往下游找不到 `APPROVED`／`VERIFIED` 的 TC（與第 6 節覆蓋率相同的認定，只有 DRAFT 的測試不算）；測試沒有任何上游。
+- 操作：選 Module、以 ID 或說明搜尋（顯示符合項目的所有上下游）、只看缺口；點節點標示所有上下游，並列出上游、下游、相關測試與已核准數量。圖下方的「連結清單」以表格列出每個需求的規則、情境、測試與是否涵蓋。
+- 圖為內嵌 SVG，離線可用；寬度不足時圖表本身左右捲動。舊的報表資料沒有 `trace`，按「更新資料」後才會顯示。
+
+### 10.7 匯出 Excel
+
+網頁「匯出 Excel」把**目前檢視的版本**（比較與趨勢頁為最新一份）在瀏覽器產生 `.xlsx` 下載，不經伺服器、不寫入專案；`--xlsx <file>` 以當下計算的資料寫出同樣的檔案，不建立報表資料。檔案不需外部套件產生（`reportSheets` 組工作表、`xlsxBytes` 寫 Office Open XML，畫面與 CLI 共用同一份程式）。
+
+| 工作表 | 內容 |
+|---|---|
+| 總覽 | 專案、資料時間、標籤、commit、總數與結案預檢分布 |
+| Module | 每個 Module 的 Work Item、完成 %、目前 Stage、結案預檢、錯誤／警告／Blockers、下一步 |
+| Stage | Module × Stage 狀態 |
+| 結案預檢 | Module × `G-01～G-13` 的狀態與說明 |
+| 覆蓋率 | Requirement、各 Rule、FS、本次變更、Legacy、驗收的涵蓋數與未涵蓋 ID |
+| 需求追溯 | 追溯圖的每個節點：類型、說明、狀態、上游、下游、相關測試、已核准數、是否缺口、執行結果、檔案位置 |
+| 追溯連結 | 追溯圖的每條連結（上游 ID → 下游 ID） |
+| 資料表 | 資料表 × Module 的來源、C／R／U／D、功能、用途、限制、檔案位置 |
+| 檢查發現 | `module-check` 的每一筆發現（無法檢查的 Module 也列入） |
+
+- 每張表凍結標題列並加上篩選；文字一律以字串寫入（以 `=` 開頭的內容不會成為公式）。下載檔名只用 ASCII（`ADF-report_<專案>_<資料時間>.xlsx`）。
+- 舊的報表資料沒有 `trace` 或 `tables` 時，對應工作表只有標題列。
