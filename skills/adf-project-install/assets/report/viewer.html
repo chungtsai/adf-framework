@@ -134,7 +134,7 @@ function header(route,snap){$('pname').textContent=INFO.project||'';
   $('verbox').style.display=single&&l.length?'':'none';
   sel.innerHTML=l.slice().reverse().map(function(s){return '<option value="'+e(s.id)+'"'+(s.id===snap?' selected':'')+'>'+e(verLabel(s))+'</option>';}).join('');
   var btn=$('refresh');btn.disabled=!SERVE||!ALIVE||BUSY;btn.textContent=BUSY?'更新中…':'⟳ 更新資料';
-  btn.title=!SERVE?'匯出的報表無法更新；請執行 adf-ask 或 node <Skill 目錄>/adf-project-install/scripts/report.mjs <專案> 開啟':!ALIVE?'報表伺服器已結束，請重新開啟':'重新計算所有 Module 並存成新的一份資料（.adf/reports/snapshots/）';
+  btn.title=!SERVE?'匯出的報表無法更新；請在 Agent 輸入 /adf-report 或執行 node <Skill 目錄>/adf-project-install/scripts/report.mjs <專案> 開啟':!ALIVE?'報表伺服器已結束，請重新開啟':'重新計算所有 Module 並存成新的一份資料（.adf/reports/snapshots/）';
   var m=$('meta'),s=snap&&entry(snap);
   if(!l.length){m.textContent='還沒有報表資料';return;}
   if(route.indexOf('compare')===0){m.textContent='比較兩個版本的數據；改善標綠、退步標紅';return;}
@@ -330,7 +330,7 @@ function render(){var my=++SEQ,pr=parse(),route=pr.route,app=$('app'),l=okList()
     nav(route);header(route,route==='trend'||route.indexOf('compare')===0?null:snap);app.innerHTML=html+'<p class="foot">工具結論不等於核准；結案預檢 G-13 依既有 Hook 紀錄，正式結案以 module-check --gate 為準。'+(SERVE?'':' 這是匯出的離線報表（'+e(fmt(BOOT.exported_at))+'），無法更新。')+'</p>';
     if(LAST!==route)window.scrollTo(0,0);LAST=route;});}
 function isDown(err){return err instanceof TypeError||err.status===403;}
-function down(){if(!ALIVE)return;ALIVE=false;notice('報表伺服器已結束（閒置超過 '+INFO.idle_minutes+' 分鐘或已關閉），無法更新資料；已載入的畫面仍可瀏覽。請重新執行 adf-ask 或 report.mjs 開啟。','warn');header(parse().route,null);render();}
+function down(){if(!ALIVE)return;ALIVE=false;notice('報表伺服器已結束（閒置超過 '+INFO.idle_minutes+' 分鐘或已關閉），無法更新資料；已載入的畫面仍可瀏覽。請在 Agent 輸入 /adf-report 或重新執行 report.mjs 開啟。','warn');header(parse().route,null);render();}
 function refresh(){if(!SERVE||!ALIVE||BUSY)return;BUSY=true;var prev=latestId();header(parse().route,null);notice('正在重新計算所有 Module…','');
   api('/api/refresh',{method:'POST',body:{}}).then(function(r){return loadList().then(function(){
     var s=r.snapshot;notice(r.created?'已新增一份資料（'+fmt(s.generated_at)+'）'+(r.pruned.length?'；已移除較舊的 '+r.pruned.length+' 份（自動保留最新 '+INFO.keep+' 份沒有標籤的資料）':''):'資料沒有變化，沿用 '+fmt(s.generated_at)+' 的版本。','ok');
@@ -363,7 +363,7 @@ window.addEventListener('hashchange',render);
 var init=SERVE?Promise.all([api('/api/info').then(function(j){INFO=Object.assign(INFO,j);}),loadList()]):Promise.resolve();
 init.then(function(){if(!location.hash&&INFO.module)history.replaceState(null,'','#m/'+encodeURIComponent(INFO.module));render();
   if(SERVE)setInterval(function(){if(ALIVE)api('/api/ping',{method:'POST'}).catch(function(err){if(isDown(err))down();});},60000);})
-.catch(function(err){if(isDown(err)){ALIVE=false;notice('無法連線到報表伺服器（連結已失效或伺服器已結束）。請重新執行 adf-ask 或 report.mjs 開啟。','warn');}else notice('無法載入：'+err.message,'warn');header('overview',null);});
+.catch(function(err){if(isDown(err)){ALIVE=false;notice('無法連線到報表伺服器（連結已失效或伺服器已結束）。請在 Agent 輸入 /adf-report 或重新執行 report.mjs 開啟。','warn');}else notice('無法載入：'+err.message,'warn');header('overview',null);});
 })();
 </script>
 </body>

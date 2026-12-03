@@ -6,7 +6,7 @@ const registry=JSON.parse(fs.readFileSync(path.join(root,'skills/adf-project-ins
 const expected=JSON.parse(fs.readFileSync(path.join(root,'skills/adf-project-install/references/skills.json')));
 const dirs=fs.readdirSync(path.join(root,'skills')).filter(d=>fs.existsSync(path.join(root,'skills',d,'SKILL.md'))).sort();
 const errors=[];
-if(JSON.stringify(dirs)!==JSON.stringify(expected)||dirs.length!==34) errors.push('Expected the 34 declared skills');
+if(JSON.stringify(dirs)!==JSON.stringify(expected)||dirs.length!==35) errors.push('Expected the 35 declared skills');
 for(const name of dirs) {
  const folder=path.join(root,'skills',name),text=fs.readFileSync(path.join(folder,'SKILL.md'),'utf8');
  const front=text.match(/^---\s*\n([\s\S]*?)\n---/);
@@ -86,6 +86,13 @@ for(const p of packs) {
 if(fs.existsSync(path.join(root,'framework/templates'))||fs.existsSync(path.join(root,'framework/review'))) errors.push('Duplicate legacy resources');
 if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/module-check.mjs'))) errors.push('Missing adf-project-install/scripts/module-check.mjs');
 if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/report.mjs'))) errors.push('Missing adf-project-install/scripts/report.mjs');
+// 開啟報表網頁有副作用（本機伺服器、瀏覽器），只由使用者輸入 /adf-report 觸發；adf-ask 只用 --json
+{
+ const rep=fs.readFileSync(path.join(root,'skills/adf-report/SKILL.md'),'utf8').match(/^---\s*\n([\s\S]*?)\n---/)?.[1]||'';
+ if(!/^disable-model-invocation: true$/m.test(rep)) errors.push('adf-report: frontmatter 必須有 disable-model-invocation: true');
+ const ask=fs.readFileSync(path.join(root,'skills/adf-ask/SKILL.md'),'utf8');
+ for(const m of ask.matchAll(/`node [^`]*report\.mjs[^`]*`/g)) if(!m[0].includes('--json')) errors.push(`adf-ask: report.mjs 只能以 --json 執行：${m[0]}`);
+}
 // 專案自訂 Hook（core/module-format.md 第 8 節）：插入點表與工具一致；範例預設不生效（DRAFT、全部停用），bat 只含 ASCII
 {
  const {STAGES,parseHooks}=await import('../skills/adf-project-install/scripts/hooks.mjs');

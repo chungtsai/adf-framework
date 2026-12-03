@@ -19,6 +19,7 @@
   "adf-prototype-review",
   "adf-query-analysis",
   "adf-refactor-analysis",
+  "adf-report",
   "adf-requirement-analysis",
   "adf-result-comparison",
   "adf-result-normalization",

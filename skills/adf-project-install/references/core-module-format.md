@@ -308,7 +308,7 @@ node <skill-root>/scripts/standards-impact.mjs <project> --standard DEV-PAGE-001
 `adf-project-install/scripts/report.mjs` 彙整專案所有 Module 的進度。**資料與畫面分開**：資料（JSON，`tool: adf-report`，format 2）依產生時間存在專案 `.adf/reports/snapshots/`；畫面是 Skill 內的固定檔 `adf-project-install/assets/report/viewer.html`（不複製到專案），由本機伺服器提供，可切換歷次版本、比較兩個版本與查看趨勢。數字全部來自 `module-check.mjs`（第 6 節）與 `manifest.yaml`，不另訂規則。
 
 ```bash
-node <skill-root>/scripts/report.mjs <project> [--module <id>] [--next <module>=<skill>]...   # 開啟報表（背景啟動本機伺服器），不建立資料
+node <skill-root>/scripts/report.mjs <project> [--module <id>] [--next <module>=<skill>]...   # 開啟報表（背景啟動本機伺服器），不建立資料；只由 adf-report 或 Human 執行
 node <skill-root>/scripts/report.mjs <project> serve                  # 同上，但在前景執行（Ctrl+C 結束）
 node <skill-root>/scripts/report.mjs <project> snapshot [--label <文字>]   # 建立一份資料
 node <skill-root>/scripts/report.mjs <project> list                   # 列出資料
@@ -321,7 +321,7 @@ node <skill-root>/scripts/report.mjs <project> --json                 # 當下�
 
 - **位置**：`.adf/reports/snapshots/<id>.json`，`id` 為 UTC 時間 `YYYYMMDDTHHmmssZ`（同秒重複加 `-2`、`-3`）。檔案本身就是目錄，不另存索引檔，多人提交時不會衝突。`.adf/reports/` **提交到 git**，團隊共用同一條趨勢線。
 - **內容**：format 2 = format 1 去掉檔案樹（`sitemap`，改由伺服器即時提供）加上 `snapshot: {id, trigger, label, git: {commit, branch, dirty}}`。`trigger`：`web`（網頁更新）、`cli`（`snapshot` 指令）、`export`（匯出時當下計算、未保存）。`dirty` 不計 `.adf/reports/` 本身。`--json` 的 `snapshot` 為 `null`。
-- **一律涵蓋全部 Module**，且不含 `--next`（`adf-ask` 的建議只在當次開啟的頁面、最新一份資料上顯示），不同版本才能比較。
+- **一律涵蓋全部 Module**，且不含 `--next`（`adf-ask` 的建議由 `adf-report` 帶入，只在當次開啟的頁面、最新一份資料上顯示），不同版本才能比較。
 - **內容沒變不新增**：除 `generated_at`、`snapshot` 外與最新一份相同且沒有標籤時，不寫檔，沿用最新一份。有標籤時一律建立（里程碑）。
 - **保留**：每次建立後自動保留最新 **10** 份沒有標籤的資料，較舊的刪除；有標籤（例如「結案 <module-id>」）與無法讀取的檔案一律保留。`prune --keep <n>` 手動清理同樣只刪沒有標籤的資料。
 - 寫入範圍只有 `.adf/reports/` 與 `--out` 指定的檔案；不修改任何 Artifact。結案預檢**不重新執行**專案 Hook，`G-13` 依既有紀錄判斷；正式結案仍以 `module-check.mjs --gate` 為準。
@@ -332,6 +332,7 @@ node <skill-root>/scripts/report.mjs <project> --json                 # 當下�
 - 啟動時產生一次性 token 放在網址；所有請求都要帶 token（`POST` 只接受 `X-ADF-Token` header），並檢查 `Host`（防 DNS rebinding）與 `Origin`。頁面加上 CSP，不載入外部資源。
 - 路由：`/`（畫面）、`/api/info`、`/api/snapshots`、`/api/snapshots/<id>`、`/api/sitemap`、`POST /api/refresh`（建立資料，`trigger: web`）、`POST /api/ping`、`POST /api/next`、`/files/<path>`（以純文字顯示 `modules/`、`standards/`、`.adf/` 內的檔案；拒絕 `..` 與 symlink 逃逸，上限 5MB）。
 - **閒置 30 分鐘**（沒有任何請求；頁面開著時每 60 秒送 ping）自動結束，可用 `--idle <分鐘>` 調整；前景模式也可 Ctrl+C。同一專案已有伺服器在跑時直接沿用（狀態檔在系統暫存資料夾，不在專案內），並更新 `--next`／`--module`。
+- **誰可以開啟**：開啟網頁與啟動伺服器只由 `adf-report`（使用者輸入 `/adf-report`，不由模型自行觸發）或 Human 直接執行；`adf-ask` 只用 `--json`。
 - 開啟網頁以系統預設程式執行（Windows `explorer.exe`、macOS `open`、Linux `xdg-open`，不經 shell 字串）；`--no-open`、`ADF_NO_OPEN=1` 時只印出網址。環境變數 `CI` 存在時不啟動伺服器（改用 `snapshot`、`--out` 或 `--json`）。
 
 ### 10.3 畫面
@@ -341,7 +342,7 @@ node <skill-root>/scripts/report.mjs <project> --json                 # 當下�
 - **比較**：選基準 A 與比較 B（預設最新與前一份），顯示總覽數字的增減（Stage 完成 %、完成 Stage 數、結案預檢各結論、錯誤、警告、Blockers；改善綠、退步紅，另有 ▲▼ 與文字）、結案預檢分布與結論變化、各 Stage 完成度、Module 差異（新增／移除／有變化；完成或退回的 Stage、Gate 狀態、覆蓋率、檢查發現增減）、新出現與已解決的檢查發現（以等級＋代碼＋檔案＋訊息比對，不用行號）。比較邏輯只有 `report.mjs` 的 `compareReports` 一份，由畫面注入使用。
 - **趨勢**：整體 Stage 完成 %、結案預檢分布、錯誤／警告／Blockers、單一 Module 進度；點任一點切換到該版本；資料清單可直接「與前一份比較」。圖表為內嵌 SVG，離線可用。
 - **Stage 進度**：完成（`done`／`passed`）÷ 適用 Stage（排除 `not_applicable`），無條件捨去；`in_review` 顯示待簽核、`failed` 顯示不通過，都不算完成。覆蓋率與執行結果沿用第 6 節。
-- **下一步**：`--next <module>=<skill>` 帶入 `adf-ask` 判斷的下一步（標示 adf-ask）；未提供時顯示工具提示（未解決問題 → Human Review；第一個未完成 Stage 的對應 Skill；各 Stage 完成 → `adf-development-complete`）。工具提示不取代 `adf-ask` 的判斷。
+- **下一步**：`--next <module>=<skill>` 由 `adf-report` 帶入 `adf-ask` 判斷的下一步（標示 adf-ask）；未提供時顯示工具提示（未解決問題 → Human Review；第一個未完成 Stage 的對應 Skill；各 Stage 完成 → `adf-development-complete`）。工具提示不取代 `adf-ask` 的判斷。
 
 ### 10.4 Exit Code
 

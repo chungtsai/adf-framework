@@ -9,7 +9,7 @@ ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「
 - **範例 Hook 預設不安裝**：`HK-MYBATIS-01`（跨平台 `.mjs`）、`HK-ASM-01`（bat／sh 呼叫專案的 ASM jar）、`HK-DBA-01`（流程型）只能以 `hooks.mjs sample <project> <HK-...>` 指定安裝，一律 `DRAFT` 且全部停用。
 - **規範漂移與版本落差（`S-01～S-09`）**：多人協作時，其他人新增或升版的 `DEV-*`／`MIG-*` 會在每個 Module 被檢查到。`module-check.mjs` 比對 `spec/standards.md` 的評估與規範現行版本（未評估 `S-03`、版本落差 `S-04`），依 `change_policy` 讓結案預檢 `G-12` 阻擋或交 Human；`NEW_WORK_ONLY` 以 `base_ref` 判斷規範是否在 Work Item 開始後才核准。規範 frontmatter 新增 `applies`（`MIG-*` 預設只適用 MIGRATION）。
 - **比對報告過期檢查**：`comparison.md` 新增「套用的 Migration Rule」（MIG、版本），`MIG-*` 升版或新增時 `G-08` 要求重跑正規化與比對（`S-07`）；`APPROVED_BEHAVIOR_CHANGE` 必須引用已核准且適用的 `MIG-*`（`S-08`）。
-- **進度報表 `report.mjs`**：彙整所有 Module 的 Stage 完成百分比、Review、Blocker、覆蓋率、測試執行、結案預檢 `G-01～G-13` 與檔案連結。資料與畫面分開：資料依時間存在 `.adf/reports/snapshots/`（提交到 git，自動保留最新 10 份沒有標籤的資料），`adf-ask` 只開啟報表網頁（本機伺服器），在網頁上按「更新資料」建立新的一份，可切換版本、比較兩個版本的數據並以圖表查看趨勢；`--json` 給 AI 或其他工具。數字全部來自 `module-check.mjs`，不修改 Artifact、不重新執行 Hook。
+- **進度報表 `report.mjs`**：彙整所有 Module 的 Stage 完成百分比、Review、Blocker、覆蓋率、測試執行、結案預檢 `G-01～G-13` 與檔案連結。資料與畫面分開：資料依時間存在 `.adf/reports/snapshots/`（提交到 git，自動保留最新 10 份沒有標籤的資料），在 Agent 輸入 `/adf-report` 開啟報表網頁（本機伺服器；新 Skill `adf-report`，Skill 增為 35 支，只由使用者輸入觸發，`adf-ask` 不再開網頁），在網頁上按「更新資料」建立新的一份，可切換版本、比較兩個版本的數據並以圖表查看趨勢；`--json` 給 AI 或其他工具。數字全部來自 `module-check.mjs`，不修改 Artifact、不重新執行 Hook。
 - **影響分析工具 `standards-impact.mjs`**：列出規範對所有 Module 的影響與建議處理（進行中回到最早受影響 Stage、已完成依 policy 建議 `CHANGE`），`--write` 產生 `standards/impact/<ID>-<version>.md`；規範核准或升版沒有紀錄時，其他 Module 結案會看到 `S-06`。
 - 沒有登記 Hook 的專案，Hook 部分與 v5.7.0 相同；規範檢查升級後的處理見 SOP 第 6 節。由 v5.7 升級見 [v5.7 → v5.8 SOP](docs/upgrades/5.7-to-5.8.md)，版本說明見 [docs/releases/5.8.md](docs/releases/5.8.md)。
 
@@ -107,6 +107,7 @@ ADF 卡住時不只回報 `BLOCKED`。遇到 `UNKNOWN`、`REVIEW_REQUIRED`、`CO
 | 已移轉完成，Legacy 還在 | `adf-retrofit-verification` | 事後做 Legacy vs Target 語意驗證 |
 | 已完成開發，沒有 Legacy | `adf-baseline-adoption` | 反向建立核准 Baseline、Regression、Traceability |
 | 不知道下一步 | `adf-ask` | 唯讀判斷 Stage、Blocker 與下一支 Skill |
+| 給團隊看進度報表 | `/adf-report` | 開啟報表網頁（版本比較、趨勢）；只由使用者輸入觸發 |
 
 ## Work Model
 
@@ -135,11 +136,12 @@ Migration 不以「新系統能跑」為完成條件。ADF 先從 Legacy 建立�
 
 `Target Analysis → Reverse Specification → Standards Applicability → Human Review → Approved Baseline → Regression Tests → Traceability`。這不能證明「Migration 正確」，但可以證明目前行為已被盤點、核准、測試，並成為後續 CHANGE 的可信基線。
 
-# Skills — 34 支
+# Skills — 35 支
 
 ## 導航與 Orchestration
 
-- **`adf-ask`** — READ ONLY。查看 Module 現況、Blocker、Review Gate、Standard drift，以及唯一建議的下一支 Skill。
+- **`adf-ask`** — READ ONLY。查看 Module 現況、Blocker、Review Gate、Standard drift，以及唯一建議的下一支 Skill；以文字回覆，不開網頁。
+- **`adf-report`** — 開啟進度報表網頁（背景啟動本機伺服器），看所有 Module 的進度、結案預檢、版本比較與趨勢。只在使用者輸入 `/adf-report` 時執行（`disable-model-invocation: true`），不建立資料、不修改 Artifact。
 - **`adf-develop`** — 一般開發主 Orchestrator；依 NEW/CHANGE/MIGRATION、Intent 與目前 Stage 執行下一個合法階段。
 - **`adf-migrate`** — Legacy → Target Migration 的快速入口與流程協調。
 - **`adf-retrofit-verification`** — 已移轉完成且 Legacy 還存在時，事後做 Golden/Dual Verification；預設 Verify Only。
@@ -215,7 +217,7 @@ node .claude/skills/adf-project-install/scripts/module-check.mjs modules/<module
 - 進度報表（v5.8.0）：一次看所有 Module 的進度與結案預檢，並比較不同時間的數據：
 
   ```bash
-  node .claude/skills/adf-project-install/scripts/report.mjs .                     # 開啟報表網頁（本機伺服器，閒置 30 分鐘自動結束）
+  node .claude/skills/adf-project-install/scripts/report.mjs .                     # 開啟報表網頁（本機伺服器，閒置 30 分鐘自動結束；在 Agent 中輸入 /adf-report 相同）
   node .claude/skills/adf-project-install/scripts/report.mjs . snapshot --label 週會  # 建立一份資料（網頁上的「更新資料」也會建立）
   node .claude/skills/adf-project-install/scripts/report.mjs . --out report.html   # 匯出離線單檔（內嵌所有資料）
   node .claude/skills/adf-project-install/scripts/report.mjs . --json              # 機器可讀，不寫檔
@@ -314,13 +316,13 @@ $r='main'; $t=Join-Path $env:TEMP "adf-$(New-Guid)"; Invoke-WebRequest -UseBasic
 
 `ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.8.0）安裝，才能留下 `skills-lock.json` 來源紀錄。
 
-腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.8.0 全部 34 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
+腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.8.0 全部 35 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
 
 安裝完成後的位置（Claude Code 預設）：
 
 ```text
 <project>/
-├── .claude/skills/adf-*/        # 34 支 Skill，含 SKILL.md、scripts/、assets/、references/
+├── .claude/skills/adf-*/        # 35 支 Skill，含 SKILL.md、scripts/、assets/、references/
 ├── skills-lock.json            # npx skills 來源與雜湊紀錄
 └── .adf/project.yaml、migration.json、backups/
 ```
@@ -370,7 +372,7 @@ curl -fsSL https://raw.githubusercontent.com/chungtsai/adf-framework/v5.6.0-beta
 ```
 
 - 已安裝的專案執行同一行指令會自動改為更新到測試版；回到正式版用 `--version v5.5.1`（或正式版發布後 `--version v5.6.0`）。
-- 測試版與正式版的 Skill 內容版本相同（例如都是 `5.6.0`），差別只在 `skills-lock.json` 的 `ref`；`project.mjs` 接受 `v<版本>` 與 `v<版本>-beta.N`／`-rc.N`，但 34 支 Skill 的 `ref` 必須一致。`VERIFY` 會回報 `ref` 與 `prerelease`。
+- 測試版與正式版的 Skill 內容版本相同（例如都是 `5.6.0`），差別只在 `skills-lock.json` 的 `ref`；`project.mjs` 接受 `v<版本>` 與 `v<版本>-beta.N`／`-rc.N`，但 35 支 Skill 的 `ref` 必須一致。`VERIFY` 會回報 `ref` 與 `prerelease`。
 - 從測試版更新到同版號的正式版，更新腳本以 `skills-lock.json` 的 `ref` 判斷，不會誤判為「已是最新」。
 - 測試版只建議用在測試專案或分支；腳本會在寫入前提示。版號格式不是 `vX.Y.Z`、`vX.Y.Z-beta.N` 或 `vX.Y.Z-rc.N` 時直接停止。
 - 發布流程見 [docs/distribution.md](docs/distribution.md)「測試版與正式發布」。

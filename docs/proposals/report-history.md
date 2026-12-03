@@ -2,6 +2,8 @@
 
 > 狀態：已實作，納入 v5.8.0（`v5.8.0-beta.3` 起）；正式規格見 `core/module-format.md` 第 10 節。延續 `docs/proposals/ask-report.md`。
 >
+> 調整（v5.8.0 正式版前）：開啟報表網頁從 `adf-ask` 拆出，改由新 Skill `adf-report` 負責，且只在使用者輸入 `/adf-report` 時執行（`disable-model-invocation: true`）；`adf-ask` 只用 `--json`。原因是 `adf-ask` 容易被一般的進度詢問觸發，每次都開瀏覽器並啟動伺服器。下文提到「`adf-ask` 開啟報表」處，現行規格以 `core/module-format.md` 第 10 節為準。
+>
 > 本提案推翻 `ask-report.md` 決定紀錄第 2 點「歷次快照本版不做」，並調整第 1 點「只寫系統暫存」：快照改存專案 `.adf/reports/`。
 
 ## 1. 需求
