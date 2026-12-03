@@ -1,8 +1,15 @@
-# ADF — AI Development Framework v5.8
+# ADF — AI Development Framework v5.9
 
 > **語言政策：人看的內容使用繁體中文；機器識別碼與程式代碼維持英文。**
 
 ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「相信可驗證的證據」。透過分析、規格、標準、設計、開發、測試、比對、Traceability 與 Human Gate，降低 AI 誤解需求與 Legacy 行為的風險。
+
+## v5.9.0 重點
+- **模組關聯**：A 的清單點擊後開啟 B 的畫面、嵌入 B、呼叫 B 的 API 或送事件，記錄在 A 的 `design/design.md` 的 `### Module Links`（類型、觸發、目標 Module、目標功能、參數、說明、過渡處理、Status，全部必填）；B 可選填 `### Entry Points` 宣告開放的功能與參數。只由使用的一方記錄，「被誰使用」由工具反查。
+- **Node 檢查欄位與一致性（`X-01～X-11`）**：`module-check.mjs` 檢查缺欄位、拼錯的欄位、允許值、觸發 ID 與目標功能是否存在、Entry Points 的類型與必填參數；`ERROR` 計入 `G-01`。B 修改或刪除 A 正在使用的功能時回報 `X-10`。欄位只定義在工具，規範文件與範本由 `validate` 比對。
+- **系統移轉時目標尚未移轉**：Status 填 `PENDING`，目標功能未知填 `待定`，過渡處理選 `HIDE`／`DISABLE`／`LEGACY`（暫時開啟 Legacy 畫面）並寫成 `UI-*` 與測試；不阻擋結案，`G-05` 交 Human 確認。目標移轉後雙方都會收到 `X-11` 提醒改為正式關聯。
+- **報表「模組關聯」頁**：關聯圖（依類型著色、共用資料表以點線表示、斷鏈紅線、等待移轉虛線、目標本次變更橘點），點 Module 查看使用與被使用的關聯及 Entry Points；匯出 Excel 新增「模組關聯」「開放入口」。
+- 沒有填寫 Module Links 的專案與 v5.8.0 相同。由 v5.8 升級見 [v5.8 → v5.9 SOP](docs/upgrades/5.8-to-5.9.md)，版本說明見 [docs/releases/5.9.md](docs/releases/5.9.md)。
 
 ## v5.8.0 重點
 - **專案自訂 Hook**：在專案 `standards/hooks.md` 登記要在哪個階段前後執行的檢查，可設定啟用、必要與適用的 Work Type。指令型 Hook 呼叫專案自己的 `.mjs`／bat／sh／ps1（例如以 ASM 檢查 `.class`），流程型 Hook 由 AI 依自訂流程檔執行（例如 DBA 確認）。新工具 `hooks.mjs` 負責執行與記錄；`module-check.mjs --gate` 新增 `G-13`，結案時重新執行必要的指令型 Hook，並偵測跳步、停用或修改 Hook（`H-01～H-12`）。
@@ -224,7 +231,7 @@ node .claude/skills/adf-project-install/scripts/module-check.mjs modules/<module
   node .claude/skills/adf-project-install/scripts/report.mjs . --xlsx report.xlsx  # 匯出 Excel（網頁頁首的「匯出 Excel」相同）
   ```
 
-  資料存在 `.adf/reports/snapshots/<時間>.json`，請提交到 git；內容沒變不新增，自動保留最新 10 份沒有標籤的資料（有標籤的一律保留，`prune --keep <n>` 手動清理）。網頁有「追溯圖」（需求與測試的連結）、「資料表」（資料表與 Module 雙向查詢）、「比較」（選兩個版本看增減）與「趨勢」（圖表）頁。伺服器只接受本機連線、不使用常用服務埠；`--no-open`（或 `ADF_NO_OPEN=1`）只印出網址，CI 環境不啟動伺服器。報表不修改 Artifact，也不重新執行 Hook（`G-13` 依既有紀錄）；正式結案以 `--gate` 為準。
+  資料存在 `.adf/reports/snapshots/<時間>.json`，請提交到 git；內容沒變不新增，自動保留最新 10 份沒有標籤的資料（有標籤的一律保留，`prune --keep <n>` 手動清理）。網頁有「追溯圖」（需求與測試的連結）、「模組關聯」（Module 之間的關聯圖，v5.9.0）、「資料表」（資料表與 Module 雙向查詢）、「比較」（選兩個版本看增減）與「趨勢」（圖表）頁。伺服器只接受本機連線、不使用常用服務埠；`--no-open`（或 `ADF_NO_OPEN=1`）只印出網址，CI 環境不啟動伺服器。報表不修改 Artifact，也不重新執行 Hook（`G-13` 依既有紀錄）；正式結案以 `--gate` 為準。
 - 規則為正式單一來源 `core/module-format.md`；未達標文件調整策略（A／B／C 類與歷史 Module「碰到才轉換」）見 [v5.6 → v5.7 SOP](docs/upgrades/5.6-to-5.7.md)。
 
 ### 專案自訂 Hook（v5.8.0）
@@ -315,9 +322,9 @@ ADF_REF=main; t=$(mktemp -d) && curl -fsSL "https://codeload.github.com/chungtsa
 $r='main'; $t=Join-Path $env:TEMP "adf-$(New-Guid)"; Invoke-WebRequest -UseBasicParsing "https://codeload.github.com/chungtsai/adf-framework/zip/$r" -OutFile "$t.zip"; Expand-Archive "$t.zip" $t; & (Get-ChildItem "$t\*\scripts\install.ps1").FullName; Remove-Item -Recurse -Force $t, "$t.zip"
 ```
 
-`ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.8.0）安裝，才能留下 `skills-lock.json` 來源紀錄。
+`ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.9.0）安裝，才能留下 `skills-lock.json` 來源紀錄。
 
-腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.8.0 全部 35 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
+腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.9.0 全部 35 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
 
 安裝完成後的位置（Claude Code 預設）：
 
@@ -448,7 +455,7 @@ irm https://raw.githubusercontent.com/chungtsai/adf-framework/main/scripts/stand
 
 ## 既有專案：移轉與升級
 
-統一使用專案層級 `npx skills`。正式版本指令、手動來源轉接、前置備份與回復，從 v5.0 導入見 [v5.0 → v5.1 SOP](docs/upgrades/5.0-to-5.1.md)，從 v5.1 升級見 [v5.1 → v5.2 SOP](docs/upgrades/5.1-to-5.2.md)，從 v5.2 升級見 [v5.2 → v5.3 SOP](docs/upgrades/5.2-to-5.3.md)，從 v5.3 升級見 [v5.3 → v5.4 SOP](docs/upgrades/5.3-to-5.4.md)，從 v5.4 升級見 [v5.4 → v5.5 SOP](docs/upgrades/5.4-to-5.5.md)，從 v5.5 升級見 [v5.5 → v5.6 SOP](docs/upgrades/5.5-to-5.6.md)，從 v5.6 升級見 [v5.6 → v5.7 SOP](docs/upgrades/5.6-to-5.7.md)，從 v5.7 升級見 [v5.7 → v5.8 SOP](docs/upgrades/5.7-to-5.8.md)。v5.8.0 tag 發佈前，main 分支僅為候選版。
+統一使用專案層級 `npx skills`。正式版本指令、手動來源轉接、前置備份與回復，從 v5.0 導入見 [v5.0 → v5.1 SOP](docs/upgrades/5.0-to-5.1.md)，從 v5.1 升級見 [v5.1 → v5.2 SOP](docs/upgrades/5.1-to-5.2.md)，從 v5.2 升級見 [v5.2 → v5.3 SOP](docs/upgrades/5.2-to-5.3.md)，從 v5.3 升級見 [v5.3 → v5.4 SOP](docs/upgrades/5.3-to-5.4.md)，從 v5.4 升級見 [v5.4 → v5.5 SOP](docs/upgrades/5.4-to-5.5.md)，從 v5.5 升級見 [v5.5 → v5.6 SOP](docs/upgrades/5.5-to-5.6.md)，從 v5.6 升級見 [v5.6 → v5.7 SOP](docs/upgrades/5.6-to-5.7.md)，從 v5.7 升級見 [v5.7 → v5.8 SOP](docs/upgrades/5.7-to-5.8.md)，從 v5.8 升級見 [v5.8 → v5.9 SOP](docs/upgrades/5.8-to-5.9.md)。v5.9.0 tag 發佈前，main 分支僅為候選版。
 
 官方範本各自只有一個 owner，資源清單位於 `skills/adf-project-install/references/resources.json`；不建立專案 `.adf/templates/` 或客製範本。共用 Review 也採單一來源。規範範例歸位至 authoring Skills 的 assets，專案實際規範維持 `standards/`。
 

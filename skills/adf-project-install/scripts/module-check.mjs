@@ -3,6 +3,7 @@
 // 規則依共用規範 core/module-format.md；不修改任何 Artifact，也不判定核准。
 // 例外：--gate 時依專案 standards/hooks.md 重新執行必要的指令型 Hook（hooks.mjs），結果寫入 verification/hooks.md。
 // 專案規範的漂移與版本落差（S-*）由 standards-impact.mjs 的 standardsChecks 檢查，結果併入 G-12／G-08。
+// 模組關聯（X-*：design/design.md 的 Module Links／Entry Points）由 module-links.mjs 的 linkChecks 檢查，ERROR 併入 G-01。
 // 用法：node module-check.mjs <module-dir> [--project <專案根目錄>] [--json] [--no-git] [--gate]
 // exit code：0 沒有 ERROR；1 有 ERROR；2 工具無法執行（找不到 Module、manifest 超出 YAML 子集等）
 // --gate（結案預檢）：0 READY；1 BLOCKED；3 HUMAN_REQUIRED；2 工具無法執行
@@ -13,6 +14,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {hookChecks} from './hooks.mjs';
 import {readStandards, standardsChecks} from './standards-impact.mjs';
+import {linkChecks} from './module-links.mjs';
 
 export const FORMAT = 1;
 
@@ -887,6 +889,15 @@ export function checkModule(moduleDir, opts = {}) {
     hookGate = hc.gate;
   }
 
+  // X-*：模組關聯（core/module-format.md 第 11 節）；其他 Module 的 ID 以不含關聯、Hook、規範與版控的檢查取得（避免遞迴）
+  let pendingLinks = [];
+  if (manifest && opts.links !== false) {
+    const defsOf = d => checkModule(d, {project: project || undefined, links: false, git: false, hooks: false, standards: false, manifest: false}).defs;
+    const lc = linkChecks({dir, defs, manifest, defsOf});
+    findings.push(...lc.findings);
+    pendingLinks = lc.pending;
+  }
+
   // R-08：規格書（Read Model）
   const spec = read('specification.md');
   if (spec !== null) {
@@ -915,7 +926,7 @@ export function checkModule(moduleDir, opts = {}) {
     coverage: computeCoverage({defs, rowsBy, manifest}),
     standards: sc.items,
   };
-  if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read, hookGate, stdGate: sc});
+  if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read, hookGate, stdGate: sc, pendingLinks});
   Object.defineProperty(result, 'defs', {value: defs, enumerable: false}); // 供 R-05 讀 base_ref 版本用，不輸出
   Object.defineProperty(result, 'rowsBy', {value: rowsBy, enumerable: false}); // 供進度報表的追溯圖用，不輸出
   Object.defineProperty(result, 'standardsContext', {value: sc.context, enumerable: false}); // 供影響分析用，不輸出
@@ -927,7 +938,7 @@ export function checkModule(moduleDir, opts = {}) {
 // 工具只報告事實：結論為 READY 也只代表沒有找到阻擋項目，結案仍須 Human 在 Development Complete Gate 確認。
 export const GATE_STATES = {PASS: '通過', BLOCKED: '阻擋', HUMAN: '待確認', NOT_APPLICABLE: '不適用'};
 
-export function computeGate({manifest, defs, findings, coverage, read, hookGate = null, stdGate = null}) {
+export function computeGate({manifest, defs, findings, coverage, read, hookGate = null, stdGate = null, pendingLinks = []}) {
   const gates = [];
   const gate = (id, name, state, reasons = []) => gates.push({id, name, state, reasons: reasons.filter(Boolean)});
   const m = manifest || {};
@@ -979,7 +990,11 @@ export function computeGate({manifest, defs, findings, coverage, read, hookGate 
 
   // G-05 未定案項目
   const open = [...defs].filter(([, d]) => OPEN_STATUS.includes(d.status)).map(([id, d]) => `${id}（${d.status}）`);
-  gate('G-05', '未定案項目（REVIEW_REQUIRED／UNKNOWN／CONFLICT）', open.length ? 'BLOCKED' : 'PASS', open.length ? [list(open)] : ['沒有未定案項目']);
+  // 等待目標移轉的模組關聯（PENDING）不阻擋，由 Human 確認過渡處理（core/module-format.md 11.5）
+  const pend = pendingLinks.map(p => `${p.target} ${p.feature || '待定'}（${p.interim || '過渡處理未填'}，design/design.md:${p.line}）`);
+  gate('G-05', '未定案項目（REVIEW_REQUIRED／UNKNOWN／CONFLICT、等待移轉的模組關聯）', open.length ? 'BLOCKED' : pend.length ? 'HUMAN' : 'PASS',
+    open.length ? [list(open), ...(pend.length ? [`等待目標移轉的模組關聯：${list(pend)}`] : [])]
+      : pend.length ? [`等待目標移轉的模組關聯（PENDING）：${list(pend)}；請 Human 確認過渡處理已寫入 UI Rule 並有測試，且目標移轉後會開 CHANGE 改為正式關聯`] : ['沒有未定案項目']);
 
   // G-06 測試與執行結果
   const tcs = [...defs].filter(([id, d]) => prefixOf(id) === 'TC' && !d.removed);

@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {checkModule} from '../skills/adf-project-install/scripts/module-check.mjs';
 import {buildReport, renderViewer, exportHtml, stageProgress, nextHint, openCommand, openInBrowser, createSnapshot, listSnapshots, readSnapshot,
   pruneSnapshots, compareReports, snapshotId, startServer, checkPort, tree, parseTableUsage, SNAPSHOT_KEEP,
-  traceGraph, traceIndex, reportSheets, xlsxBytes, findServer, stopServer, stateFile, CODE_ID} from '../skills/adf-project-install/scripts/report.mjs';
+  traceGraph, traceIndex, moduleGraph, reportSheets, xlsxBytes, findServer, stopServer, stateFile, CODE_ID} from '../skills/adf-project-install/scripts/report.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(repo, 'skills/adf-project-install/scripts/report.mjs');
@@ -119,6 +119,43 @@ test('資料表與功能：解析 design.md 的 Table Usage（現行／額外新
   assert.deepEqual(beta.tables, {file: null, found: false, rows: [], issues: []});
   assert.ok(broken.fatal && broken.tables, 'manifest 壞掉仍保留資料表資訊');
   assert.ok(fs.readFileSync(path.join(repo, 'skills/adf-project-install/assets/report/viewer.html'), 'utf8').includes('資料表與功能（CRUD）'));
+});
+
+test('模組關聯：Module Links 反查「被誰使用」、共用資料表、斷鏈、等待移轉與目標本次變更；Excel 有模組關聯與開放入口', t => {
+  const tpl = fs.readFileSync(path.join(repo, 'skills/adf-development-design/assets/design.md'), 'utf8');
+  const root = project(t);
+  const rules = '# Rules\n\n## UI Rules\n\n| ID | 規則 | 條件 | 預期行為 | Source | Status |\n|---|---|---|---|---|---|\n| UI-001 | a | b | c | Approved Baseline | APPROVED |\n| UI-002 | a | b | c | Approved Baseline | APPROVED |\n';
+  write(root, 'modules/alpha/spec/rules.md', rules);
+  write(root, 'modules/beta/spec/rules.md', rules);
+  write(root, 'modules/beta/manifest.yaml', manifest('beta', [['modified: []', 'modified: [UI-002]']]));
+  const linkHead = '| 類型 | 觸發 | 目標 Module | 目標功能 | 參數 | 說明 | 過渡處理 | Status |\n|---|---|---|---|---|---|---|---|\n';
+  write(root, 'modules/alpha/design/design.md', tpl.replace(linkHead, linkHead +
+    '| NAVIGATE | UI-001 | beta | UI-002 | id | 清單點擊開啟明細 | 不適用 | APPROVED |\n' +
+    '| NAVIGATE | UI-001 | nowhere | UI-001 | 無 | 斷鏈 | 不適用 | APPROVED |\n' +
+    '| NAVIGATE | UI-001 | gamma | 待定 | id | 尚未移轉 | LEGACY | PENDING |\n').replace('|---|---|---|---|---|---|\n', '|---|---|---|---|---|---|\n| ORDER | EXISTING | CU | UI-001 | 維護 | — |\n'));
+  write(root, 'modules/beta/design/design.md', tpl.replace('| 功能 | 類型 | 參數 | 說明 | Status |\n|---|---|---|---|---|\n', '| 功能 | 類型 | 參數 | 說明 | Status |\n|---|---|---|---|---|\n| UI-002 | NAVIGATE | id | 明細 | APPROVED |\n')
+    .replace('|---|---|---|---|---|---|\n', '|---|---|---|---|---|---|\n| ORDER | EXISTING | R | UI-002 | 查詢 | — |\n'));
+  const rep = buildReport(root, {git: false});
+  const alpha = rep.modules.find(m => m.id === 'alpha');
+  assert.equal(alpha.links.links.length, 3);
+  assert.equal(alpha.links.links[0].affected, 'modified', 'beta 本次修改 UI-002');
+  assert.ok(alpha.links.links[1].issues.some(i => i.code === 'X-04'));
+  assert.equal(alpha.links.links[2].interim, 'LEGACY');
+  assert.deepEqual(rep.modules.find(m => m.id === 'beta').links.entries.map(e => e.feature), ['UI-002']);
+  const g = moduleGraph(rep);
+  const e = (from, to, kind) => g.edges.find(x => x.from === from && x.to === to && x.kind === kind);
+  assert.ok(e('alpha', 'beta', 'LINK') && g.affected(e('alpha', 'beta', 'LINK')) && !g.broken(e('alpha', 'beta', 'LINK')));
+  assert.deepEqual(e('alpha', 'beta', 'DATA').tables, ['ORDER'], '共用資料表：alpha 寫入、beta 讀取');
+  assert.ok(g.broken(e('alpha', 'nowhere', 'LINK')));
+  assert.ok(g.pending(e('alpha', 'gamma', 'LINK')) && !g.broken(e('alpha', 'gamma', 'LINK')));
+  assert.deepEqual(g.planned.sort(), ['gamma', 'nowhere']);
+  assert.deepEqual(g.inc.beta.map(x => x.from), ['alpha', 'alpha']);
+  assert.ok(rep.modules.find(m => m.id === 'beta').findings.some(f => f.code === 'X-10'));
+  const sheets = reportSheets(rep), by = Object.fromEntries(sheets.map(s => [s.name, s.rows]));
+  assert.ok(by['模組關聯'].some(r => r[0] === 'alpha' && r[3] === 'gamma' && r[4] === '待定' && /LEGACY/.test(r[7]) && r[8] === 'PENDING'));
+  assert.ok(by['模組關聯'].some(r => r[1] === 'DATA 共用資料表' && r[3] === 'beta'));
+  assert.deepEqual(by['開放入口'][1], ['beta', 'UI-002', 'NAVIGATE', 'id', '明細', 'APPROVED', 'alpha']);
+  assert.ok(fs.readFileSync(path.join(repo, 'skills/adf-project-install/assets/report/viewer.html'), 'utf8').includes('模組關聯圖'));
 });
 
 const at = (d, h) => new Date(Date.parse(d) + h * 3600000);
@@ -430,7 +467,7 @@ const unzip = bytes => {
 test('匯出 Excel：工作表涵蓋總覽、Module、Stage、結案預檢、覆蓋率、追溯、資料表與檢查發現；ZIP 結構與 CRC 正確', t => {
   const r = buildReport(traced(t), {git: false});
   const sheets = reportSheets(r);
-  assert.deepEqual(sheets.map(s => s.name), ['總覽', 'Module', 'Stage', '結案預檢', '覆蓋率', '需求追溯', '追溯連結', '資料表', '檢查發現']);
+  assert.deepEqual(sheets.map(s => s.name), ['總覽', 'Module', 'Stage', '結案預檢', '覆蓋率', '需求追溯', '追溯連結', '資料表', '模組關聯', '開放入口', '檢查發現']);
   const by = Object.fromEntries(sheets.map(s => [s.name, s.rows]));
   assert.deepEqual(by['資料表'].slice(1).map(r => [r[0], r[2], r.slice(3, 7).join('')]), [['SYS_LOG', 'alpha', 'Y'], ['SYS_USER', 'alpha', 'Y'], ['SYS_USER', 'beta', 'Y']]);
   const req2 = by['需求追溯'].find(r => r[0] === 'alpha' && r[1] === 'REQ-002');
@@ -452,10 +489,11 @@ test('匯出 Excel：工作表涵蓋總覽、Module、Stage、結案預檢、覆
 
 test('畫面注入追溯、Excel 函式；舊版資料（沒有 trace／tables）也能匯出', t => {
   const html = renderViewer({mode: 'static', list: [], snapshots: {}, sitemap: []});
-  for (const f of ['compareReports', 'traceIndex', 'reportSheets', 'xlsxBytes']) assert.match(html, new RegExp(`var ${f}=`));
+  for (const f of ['compareReports', 'traceIndex', 'moduleGraph', 'reportSheets', 'xlsxBytes']) assert.match(html, new RegExp(`var ${f}=`));
   assert.ok(!html.includes('/*ADF:COMPARE*/'));
   const r = buildReport(project(t), {git: false});
-  for (const m of r.modules) { delete m.trace; delete m.tables; }
+  for (const m of r.modules) { delete m.trace; delete m.tables; delete m.links; }
+  assert.deepEqual(moduleGraph(r).edges, []);
   const sheets = reportSheets(r);
   assert.equal(sheets.find(s => s.name === '需求追溯').rows.length, 1);
   assert.ok(xlsxBytes(sheets).length > 1000);

@@ -16,6 +16,7 @@ import crypto from 'node:crypto';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {checkModule, parseYaml, YamlError, GATE_STATES} from './module-check.mjs';
+import {readModuleLinks, DESIGN_FILE} from './module-links.mjs';
 
 export const REPORT_FORMAT = 2;
 
@@ -219,6 +220,64 @@ function moduleTables(dir) {
   return {file: 'design/design.md', ...parseTableUsage(fs.readFileSync(p, 'utf8'))};
 }
 
+// 模組關聯（core/module-format.md 10.8、第 11 節）：design/design.md 的 Module Links／Entry Points；
+// 每列附上 module-check 對該列的 X-* 發現（issues），目標 Module 本次修改或刪除了目標功能時由 buildReport 補上 affected。
+function moduleLinks(dir, findings = []) {
+  const r = readModuleLinks(dir);
+  if (!r) return {file: null, found: false, links: [], entries: []};
+  const issuesAt = line => findings.filter(f => f.code.startsWith('X-') && f.file === DESIGN_FILE && f.line === line).map(f => ({level: f.level, code: f.code, message: f.message}));
+  return {
+    file: DESIGN_FILE, found: r.found,
+    links: r.links.map(l => ({...l, issues: issuesAt(l.line)})),
+    entries: r.entries.map(en => ({...en, issues: issuesAt(en.line)})),
+    problems: findings.filter(f => f.code.startsWith('X-') && f.file === DESIGN_FILE && !r.links.some(l => l.line === f.line) && !r.entries.some(en => en.line === f.line))
+      .map(f => ({level: f.level, code: f.code, line: f.line, message: f.message})),
+  };
+}
+
+// 模組關聯圖的索引（畫面與 Excel 共用，由 renderViewer 注入，不可引用外部變數）：
+// 宣告的關聯（Module Links，REMOVED 不列入）與共用資料表（Table Usage：一方 C／U／D、另一方 R 同一張表）
+export function moduleGraph(R) {
+  var mods = ((R && R.modules) || []), ids = {}, edges = {}, list = [];
+  mods.forEach(function (m) { ids[m.id] = m; });
+  var edge = function (from, to, kind) {
+    var k = from + '\u0001' + to + '\u0001' + kind;
+    if (!edges[k]) { edges[k] = {from: from, to: to, kind: kind, links: [], tables: [], missing: !ids[to]}; list.push(edges[k]); }
+    return edges[k];
+  };
+  mods.forEach(function (m) {
+    ((m.links && m.links.links) || []).forEach(function (l) {
+      if (l.status === 'REMOVED' || !l.target) return;
+      edge(m.id, l.target, 'LINK').links.push(l);
+    });
+  });
+  var T = {};
+  mods.forEach(function (m) {
+    ((m.tables && m.tables.rows) || []).forEach(function (r) {
+      var t = T[r.table] || (T[r.table] = {w: {}, r: {}});
+      r.ops.forEach(function (o) { if (o === 'R') t.r[m.id] = 1; else t.w[m.id] = 1; });
+    });
+  });
+  Object.keys(T).sort().forEach(function (name) {
+    Object.keys(T[name].w).forEach(function (a) {
+      Object.keys(T[name].r).forEach(function (b) { if (a !== b) { var e = edge(a, b, 'DATA'); if (e.tables.indexOf(name) < 0) e.tables.push(name); } });
+    });
+  });
+  var out = {}, inc = {};
+  mods.forEach(function (m) { out[m.id] = []; inc[m.id] = []; });
+  list.forEach(function (e) { (out[e.from] || (out[e.from] = [])).push(e); (inc[e.to] || (inc[e.to] = [])).push(e); });
+  // 等待移轉（PENDING）：只有 PENDING 的連結；目標尚未建立時不算斷鏈
+  var pend = function (e) { return e.kind === 'LINK' && e.links.length > 0 && e.links.every(function (l) { return l.status === 'PENDING'; }); };
+  var bad = function (e) { return (e.missing && !pend(e)) || e.links.some(function (l) { return (l.issues || []).some(function (i) { return i.level === 'ERROR'; }); }); };
+  return {
+    modules: mods.map(function (m) { return m.id; }), edges: list, out: out, inc: inc,
+    broken: function (e) { return bad(e); }, pending: function (e) { return pend(e); },
+    planned: list.filter(function (e) { return e.missing; }).map(function (e) { return e.to; }).filter(function (x, i, a) { return a.indexOf(x) === i; }),
+    affected: function (e) { return e.links.some(function (l) { return !!l.affected; }); },
+    declared: mods.some(function (m) { return !!(m.links && m.links.found); }),
+  };
+}
+
 function idBreakdown(defs) {
   const out = {};
   for (const [id, d] of defs || []) {
@@ -238,7 +297,7 @@ function moduleReport(project, dir, opts) {
   const base = {id: path.basename(dir), path: rel, files, tables: moduleTables(dir)};
   let r;
   try { r = checkModule(dir, {project, git: opts.git, gate: true, rerunHooks: false}); }
-  catch (e) { return {...base, fatal: e instanceof YamlError ? `manifest.yaml 超出支援的 YAML 範圍：${e.message}` : e.message}; }
+  catch (e) { return {...base, links: moduleLinks(dir), fatal: e instanceof YamlError ? `manifest.yaml 超出支援的 YAML 範圍：${e.message}` : e.message}; }
   let manifest = null;
   try { manifest = parseYaml(fs.readFileSync(path.join(dir, 'manifest.yaml'), 'utf8').replace(/^﻿/, '')); } catch { /* 已由 findings 回報 */ }
   const progress = stageProgress(manifest);
@@ -248,8 +307,10 @@ function moduleReport(project, dir, opts) {
   for (const f of files) if (!f.exists && nn.files.some(x => f.file === `${rel}/${x}`)) f.not_needed = true;
   const coverage = {...r.coverage};
   for (const k of nn.coverage) if (coverage[k] && !coverage[k].total) coverage[k] = {...coverage[k], not_needed: true};
-  return {
-    ...base,
+  const changed = {};
+  for (const kind of ['modified', 'removed']) for (const id of Array.isArray(wi.changes?.[kind]) ? wi.changes[kind] : []) changed[String(id)] = kind;
+  const out = {
+    ...base, links: moduleLinks(dir, r.findings),
     name: m.module?.name ?? null, origin: m.module?.origin ?? null,
     work_item: {id: wi.id ?? null, type: wi.type ?? null, intents: Array.isArray(wi.intents) ? wi.intents : [], title: wi.title ?? null,
       changes: {added: wi.changes?.added?.length ?? 0, modified: wi.changes?.modified?.length ?? 0, removed: wi.changes?.removed?.length ?? 0}},
@@ -259,6 +320,8 @@ function moduleReport(project, dir, opts) {
     trace: traceGraph(r.rowsBy),
     next: override ? {skill: override, reason: 'adf-ask 依實際 Artifact 判斷', source: 'adf-ask'} : {...nextHint({manifest, progress, gate: r.gate}), source: 'tool'},
   };
+  Object.defineProperty(out, 'changed', {value: changed, enumerable: false}); // 供 buildReport 標示受影響的關聯，不輸出
+  return out;
 }
 
 export function tree(project) {
@@ -291,6 +354,12 @@ export function buildReport(projectDir, opts = {}) {
     ids = opts.modules;
   }
   const modules = ids.map(id => moduleReport(project, path.join(modulesDir, id), opts));
+  // 目標 Module 本次修改或刪除了關聯指向的功能（與 module-check 的 X-10 相同認定）
+  const byId = new Map(modules.map(m => [m.id, m]));
+  for (const m of modules) for (const l of m.links?.links || []) {
+    const kind = l.feature && byId.get(l.target)?.changed?.[l.feature];
+    if (kind && l.status !== 'REMOVED') l.affected = kind;
+  }
   let toolVersion = null;
   try { toolVersion = parseYaml(fs.readFileSync(path.join(project, '.adf/project.yaml'), 'utf8')).tool_version ?? null; } catch { /* 沒有或格式不符 */ }
   const lock = readJson(path.join(project, 'skills-lock.json'));
@@ -519,6 +588,18 @@ export function reportSheets(R) {
     [join(r.features), r.purpose || '', r.limits || '', `${m.path}/${m.tables.file}:${r.line}`]));
   tRows.sort((a, b) => String(a[0]).localeCompare(String(b[0])) || String(a[2]).localeCompare(String(b[2])));
   sheets.push({name: '資料表', widths: [24, 10, 16, 7, 7, 7, 7, 24, 40, 30, 40], rows: tb.concat(tRows)});
+  const LT = {NAVIGATE: '畫面跳轉', EMBED: '嵌入／彈出', API: 'API', EVENT: '事件'};
+  const IT = {HIDE: '隱藏入口', DISABLE: '停用並提示', LEGACY: '開啟 Legacy 畫面'};
+  const ml = [['來源 Module', '類型', '觸發', '目標 Module', '目標功能', '參數', '說明', '過渡處理', 'Status', '目標本次變更', '問題', '檔案']];
+  for (const m of mods) for (const l of (m.links && m.links.links) || []) ml.push([m.id, LT[l.type] ? `${l.type} ${LT[l.type]}` : l.type || '', join(l.triggers), l.target || '', l.feature || (l.tbd ? '待定' : ''), join(l.params),
+    l.desc || '', l.interim ? `${l.interim} ${IT[l.interim] || ''}`.trim() : '', l.status || '', l.affected === 'removed' ? '刪除' : l.affected === 'modified' ? '修改' : '', (l.issues || []).map(i => `${i.code} ${i.message}`).join('\n'), `${m.path}/${m.links.file}:${l.line}`]);
+  const g = moduleGraph(R);
+  for (const e of g.edges) if (e.kind === 'DATA') ml.push([e.from, 'DATA 共用資料表', '', e.to, '', '', `${e.from} 寫入、${e.to} 讀取：${join(e.tables)}`, '', '', '', '', '']);
+  sheets.push({name: '模組關聯', widths: [16, 16, 18, 16, 12, 18, 36, 16, 10, 12, 50, 36], rows: ml});
+  const ep = [['Module', '開放功能', '類型', '參數（? 為選填）', '說明', 'Status', '使用的 Module']];
+  for (const m of mods) for (const en of (m.links && m.links.entries) || []) ep.push([m.id, en.feature || '', join(en.types), join((en.params || []).map(p => p.name + (p.required ? '' : '?'))), en.desc || '', en.status || '',
+    join(((g.inc[m.id]) || []).filter(e => e.kind === 'LINK' && e.links.some(l => l.feature === en.feature)).map(e => e.from))]);
+  sheets.push({name: '開放入口', widths: [16, 12, 18, 24, 36, 10, 30], rows: ep});
   const fd = [['Module', '等級', '代碼', '檔案', '行', 'ID', '說明']];
   for (const m of mods) {
     if (m.fatal) { fd.push([m.id, 'ERROR', '', 'manifest.yaml', null, '', m.fatal]); continue; }
@@ -603,7 +684,7 @@ export function renderViewer(boot) {
   const html = fs.readFileSync(VIEWER, 'utf8');
   const json = JSON.stringify(boot).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
   return html.split('<script type="application/json" id="adf-boot">null</script>').join(`<script type="application/json" id="adf-boot">${json}</script>`)
-    .split('/*ADF:COMPARE*/').join([compareReports, traceIndex, reportSheets, xlsxBytes].map(f => `var ${f.name}=${f.toString()};`).join('\n'));
+    .split('/*ADF:COMPARE*/').join([compareReports, traceIndex, moduleGraph, reportSheets, xlsxBytes].map(f => `var ${f.name}=${f.toString()};`).join('\n'));
 }
 
 // 匯出離線單檔：內嵌所有快照；沒有快照時內嵌一份當下計算、未保存的資料

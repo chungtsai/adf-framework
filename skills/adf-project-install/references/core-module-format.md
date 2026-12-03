@@ -106,8 +106,9 @@ node <skill-root>/scripts/standards-impact.mjs <project> [--standard <ID>]   # �
 - **連結（`R-01～R-09`）**：ID 不存在、TC↔FS 不一致、孤兒 REQ/Rule/TC、`changes` 定義矛盾、`changes` 與 `base_ref` 實際差異不一致（`REVIEW_REQUIRED`）、引用未核准規範、狀態矛盾、`specification.md` 失效引用、有效列引用 `REMOVED`。
 - **專案自訂 Hook（`H-01～H-12`）**：見第 8 節；專案沒有 `standards/hooks.md` 或不是 `APPROVED` 時不檢查。
 - **規範漂移與版本落差（`S-01～S-09`）**：見第 9 節；找不到專案 `standards/` 時不檢查。
+- **模組關聯（`X-01～X-11`）**：見第 11 節；`design/design.md` 沒有 `### Module Links`／`### Entry Points` 時只檢查其他 Module 是否在等待或使用本 Module 本次變更的功能。
 - **覆蓋率**：計算 Requirement、Rule（BR/VAL/Q/UI）、Scenario、本次變更、Legacy 行為、驗收、執行結果；只計已核准（`APPROVED`/`VERIFIED`）TC；分母為 0 寫「不適用」，百分比無條件捨去。
-- **結案預檢（`G-01～G-13`）**：依序檢查格式與連結、Review/Approval、Blockers、Stage 狀態、未定案項目、測試執行結果、Traceability、Legacy 比對（含比對依據的 `MIG-*` 版本，`S-07`／`S-08`）、Functional Scenario、規格書、驗收、Standards 適用性與版本（`CONFLICT` 與 `S-01～S-06`、`S-09`）、專案自訂 Hook。`G-01` 不計 `H-*`，由 `G-13` 判定。
+- **結案預檢（`G-01～G-13`）**：依序檢查格式與連結、Review/Approval、Blockers、Stage 狀態、未定案項目（含等待移轉的模組關聯，11.5）、測試執行結果、Traceability、Legacy 比對（含比對依據的 `MIG-*` 版本，`S-07`／`S-08`）、Functional Scenario、規格書、驗收、Standards 適用性與版本（`CONFLICT` 與 `S-01～S-06`、`S-09`）、專案自訂 Hook。`G-01` 不計 `H-*`，由 `G-13` 判定。
 
 ### 6.2 強制檢核與 Exit Code 處置
 
@@ -124,9 +125,9 @@ node <skill-root>/scripts/standards-impact.mjs <project> [--standard <ID>]   # �
 
 | 分類 | 典型代碼 | 調整作法 | 紅線（禁止事項） |
 | --- | --- | --- | --- |
-| **A 類：純格式／寫法問題** | `L-01～L-03`、`L-06`、`L-13`、`L-14`、`M-01`、`H-01～H-03`、`S-02`、殘留範本範例列 | 內容與行為未變時直接修正排版、補標題欄或刪範例列；依 `core/invariants.md` 不登記 `work_item.changes`，不撤銷核准。 | 不得藉格式修正偷改需求或預期行為。 |
-| **B 類：追溯／紀錄未對齊** | `L-10`、`R-02`、`R-04`、`R-05`、`R-08`、`M-06`、`M-07`、`H-06`、`H-07`、`H-08`、`S-05`、`S-06` | 依可查證證據對齊並填寫 `Evidence` 欄；`R-05` 維持 `REVIEW_REQUIRED` 交 Human 確認。已完成 Module 走 Documentation Retrofit CHANGE。 | 嚴禁將舊列單一 Result 複製給拆開的多個 TC（查無證據填 `NOT_RUN`）；不得自動修正 `changes` 掩蓋 `R-05`。 |
-| **C 類：實質缺漏／合規風險** | `L-08`、`L-09`、`R-01`、`R-03`、`R-06`、`R-09`、`H-04`、`H-05`、`H-09`、`H-10`、`H-12`、`S-01`、`S-03`、`S-04`、`S-07`、`S-08`、`S-09`、`G-02/G-05/G-06/G-11/G-13` | **強制阻擋**，退回對應 Skill 補測、移除 Secret、修正 SQL 或補齊 Q&A，重走對應 Human Gate。 | 嚴禁刪列洗綠報告（刪除須保留列並標 `REMOVED`）；嚴禁弱化 Expected Result。 |
+| **A 類：純格式／寫法問題** | `L-01～L-03`、`L-06`、`L-13`、`L-14`、`M-01`、`H-01～H-03`、`S-02`、`X-01`、`X-02`、`X-06`、殘留範本範例列 | 內容與行為未變時直接修正排版、補標題欄或刪範例列；依 `core/invariants.md` 不登記 `work_item.changes`，不撤銷核准。 | 不得藉格式修正偷改需求或預期行為。 |
+| **B 類：追溯／紀錄未對齊** | `L-10`、`R-02`、`R-04`、`R-05`、`R-08`、`M-06`、`M-07`、`H-06`、`H-07`、`H-08`、`S-05`、`S-06`、`X-07`、`X-10`、`X-11` | 依可查證證據對齊並填寫 `Evidence` 欄；`R-05` 維持 `REVIEW_REQUIRED` 交 Human 確認。已完成 Module 走 Documentation Retrofit CHANGE。 | 嚴禁將舊列單一 Result 複製給拆開的多個 TC（查無證據填 `NOT_RUN`）；不得自動修正 `changes` 掩蓋 `R-05`。 |
+| **C 類：實質缺漏／合規風險** | `L-08`、`L-09`、`R-01`、`R-03`、`R-06`、`R-09`、`H-04`、`H-05`、`H-09`、`H-10`、`H-12`、`S-01`、`S-03`、`S-04`、`S-07`、`S-08`、`S-09`、`X-03`、`X-04`、`X-05`、`X-08`、`X-09`、`G-02/G-05/G-06/G-11/G-13` | **強制阻擋**，退回對應 Skill 補測、移除 Secret、修正 SQL 或補齊 Q&A，重走對應 Human Gate。 | 嚴禁刪列洗綠報告（刪除須保留列並標 `REMOVED`）；嚴禁弱化 Expected Result。 |
 
 ### 既有 Module 的漸進轉換
 - **新建 Module**：套用無範例列範本，各 Stage 自檢，結案前 `--gate` 不得為 `BLOCKED`。
@@ -341,6 +342,7 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 - **頁首**：資料時間與相對時間（超過 24 小時標示「可能已過時」）、標籤、來源、git commit；版本選單（切換後整個畫面換成該版本，記在網址 `#view@<id>`）；「更新資料」按鈕（只在伺服器模式可用）；「匯出 Excel」按鈕（10.7）。
 - **總覽／Module 進度／Module 詳細／網站地圖**：沿用 v5.8.0 的內容（Stage 流程、Review、Blockers、覆蓋率、測試執行、`G-01～G-13`、ID 狀態分布、檢查發現、檔案清單）。Module 詳細另有「資料表（Table Usage）」與「追溯圖」連結。Work Type 不需要的檔案不存在時，檔案清單標示「<Work Type> 不需要」而不是「尚未建立」，覆蓋率分母為 0 時同樣標示（`report.mjs` 的 `NOT_NEEDED`：MIGRATION 不需要 `spec/requirements.md` 與 Requirement 覆蓋率；NEW／CHANGE 不需要 `analysis/legacy-behavior.md`、`verification/comparison.md`）；檔案已存在時照常列出。
 - **追溯圖**：需求與測試的連結圖，見 10.6。
+- **模組關聯**：Module 之間的關聯圖與「被誰使用」，見 10.8；Module 詳細另有「模組關聯」區塊。
 - **資料表**：資料表與 Module 雙向查詢與 CRUD 矩陣，見 10.5。
 - **比較**：選基準 A 與比較 B（預設最新與前一份），顯示總覽數字的增減（Stage 完成 %、完成 Stage 數、結案預檢各結論、錯誤、警告、Blockers；改善綠、退步紅，另有 ▲▼ 與文字）、結案預檢分布與結論變化、各 Stage 完成度、Module 差異（新增／移除／有變化；完成或退回的 Stage、Gate 狀態、覆蓋率、檢查發現增減）、新出現與已解決的檢查發現（以等級＋代碼＋檔案＋訊息比對，不用行號）。比較邏輯只有 `report.mjs` 的 `compareReports` 一份，由畫面注入使用。
 - **趨勢**：整體 Stage 完成 %、結案預檢分布、錯誤／警告／Blockers、單一 Module 進度；點任一點切換到該版本；資料清單可直接「與前一份比較」。圖表為內嵌 SVG，離線可用。
@@ -398,7 +400,118 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 | 需求追溯 | 追溯圖的每個節點：類型、說明、狀態、上游、下游、相關測試、已核准數、是否缺口、執行結果、檔案位置 |
 | 追溯連結 | 追溯圖的每條連結（上游 ID → 下游 ID） |
 | 資料表 | 資料表 × Module 的來源、C／R／U／D、功能、用途、限制、檔案位置 |
+| 模組關聯 | 每個 Module Links 列（含過渡處理、Status、目標本次變更、`X-*` 問題）與共用資料表的關係 |
+| 開放入口 | 每個 Entry Points 列與實際使用的 Module |
 | 檢查發現 | `module-check` 的每一筆發現（無法檢查的 Module 也列入） |
 
 - 每張表凍結標題列並加上篩選；文字一律以字串寫入（以 `=` 開頭的內容不會成為公式）。下載檔名只用 ASCII（`ADF-report_<專案>_<資料時間>.xlsx`）。
-- 舊的報表資料沒有 `trace` 或 `tables` 時，對應工作表只有標題列。
+- 舊的報表資料沒有 `trace`、`tables` 或 `links` 時，對應工作表只有標題列。
+
+### 10.8 模組關聯圖（v5.9.0 起）
+
+資料（`modules[].links`：`links`、`entries`，每列附 `module-check` 對該列的 `X-*` 發現 `issues`）由 `report.mjs` 讀 `design/design.md`（第 11 節）取得；畫面與 Excel 共用 `moduleGraph`（自足函式，由 `renderViewer` 注入）。
+
+- **圖**：每個 Module 一個節點，箭頭由使用的一方指向被使用的一方，顏色區分類型（`NAVIGATE`、`EMBED`、`API`、`EVENT`）。另以點線畫出**共用資料表**（Table Usage 中一方 C／U／D、另一方 R 同一張表，10.5），不需另外填寫。
+- **標示**：紅線＝有 `ERROR` 或目標 Module 不存在；長虛線與虛線框＝`PENDING`（目標尚未移轉，虛線框為尚未建立的 Module）；橘點＝目標 Module 本次修改或刪除了關聯指向的功能（與 `X-10` 相同認定，資料欄位 `affected`）。
+- **操作**：點 Module 標示它使用與被使用的關聯，並列出「使用的 Module」「被哪些 Module 使用」與它的 Entry Points（含實際使用的 Module）；篩選類型、有錯誤、等待移轉、目標本次變更與關鍵字；滑過連線顯示觸發、目標功能、參數與過渡處理。
+- **關聯清單**：每個 Module Links 列的類型、觸發、目標、參數、說明（連到檔案行號）與狀態（`X-*` 問題、等待移轉、目標本次變更）。
+- 只讀設計文件，不掃描程式碼；實際呼叫是否一致由 Code Review 與測試確認。舊的報表資料沒有 `links`，按「更新資料」後才會顯示。
+
+## 11. 模組關聯（v5.9.0 起）
+
+Module 之間的操作（例如 A 的清單點擊後開啟 B 的明細畫面、呼叫 B 的 API）記錄在使用的一方的 `design/design.md`。工具：`adf-project-install/scripts/module-links.mjs`（由 `module-check.mjs` 匯入，檢查代碼 `X-*`；由 `report.mjs` 匯入，產生「模組關聯」頁，10.8）。
+
+### 11.1 原則
+
+- **只由使用的一方記錄**：A 使用 B，寫在 A 的 `### Module Links`；「B 被誰使用」由工具反查，B 不重複記錄。
+- **跨 Module 的 ID 以「目標 Module」＋「目標功能」兩欄表示**：每個 Module 的 ID 各自編號（A 與 B 都有 `UI-002`），不可只寫 ID。這兩欄只由 `X-*` 檢查，不參與 `R-01` 等本 Module 的引用檢查。
+- **行為仍寫在規格**：跳轉的條件、帶入的值、權限不足或資料不存在時的處理寫成 A 的 `UI-*`（`spec/rules.md` 的 UI Rules），以 `FS-*`／`TC-*` 驗證；Module Links 只記錄關聯本身，「觸發」欄引用這些 ID。
+- **Entry Points 為選填**：B 可在 `### Entry Points` 宣告開放的功能、類型與參數；有宣告時 A 的關聯必須符合（`X-07`、`X-08`），沒有宣告時不比對。
+- 同一 Module 內的畫面切換寫在 UI Rules，不寫 Module Links（目標是本 Module 為 `X-04`）。
+
+### 11.2 `### Module Links` 欄位
+
+範本 `template/design/design.md` 的 `## Module Relations`。表頭必須有下列**全部欄位**（以名稱比對，順序不限，也接受英文名稱）；每列每欄都要填，沒有參數填 `無`，不適用填 `不適用`。缺欄位時整張表不讀取（`X-01` `ERROR`），不認得的欄位（例如拼錯）回報 `X-01` `WARN`。
+
+| 欄位 | 英文名稱 | 內容 |
+|---|---|---|
+| `類型` | `Type` | `NAVIGATE`、`EMBED`、`API`、`EVENT` 擇一 |
+| `觸發` | `Trigger` | 本 Module 觸發這個關聯的 `UI-*`／`FS-*`／`REQ-*`／`API-*`，可多個；`API-*` 以外必須已定義且不是 `REMOVED` |
+| `目標 Module` | `Target Module` | `modules/` 下的資料夾名稱（Module ID），必須存在且不是本 Module |
+| `目標功能` | `Target Feature` | 目標 Module 的單一 `UI-*`／`FS-*`／`REQ-*`／`API-*`；`API-*` 以外必須已定義且不是 `REMOVED`。`PENDING` 且目標尚未定義 ID 時填 `待定` |
+| `參數` | `Params`、`Parameters` | 傳給目標的參數名稱，以「、」分隔（英數、`_`、`.`，英文字母或 `_` 開頭）；沒有參數填 `無` |
+| `說明` | `Description` | 使用情境，例如「清單點擊開啟明細」 |
+| `過渡處理` | `Interim` | `PENDING` 時填 `HIDE`、`DISABLE`、`LEGACY` 擇一（目標尚未移轉時入口怎麼處理）；其他 Status 填 `不適用` |
+| `Status` | `狀態` | `DRAFT`、`APPROVED`、`PENDING`（目標尚未移轉或尚未建立）、`REMOVED`；刪除關聯時不刪列，改為 `REMOVED` |
+
+- 類型：`NAVIGATE`（畫面跳轉（例如清單點擊開啟其他 Module 的畫面））、`EMBED`（嵌入或彈出其他 Module 的畫面）、`API`（呼叫其他 Module 的 API）、`EVENT`（送出事件或訊息給其他 Module）。
+- 每列一個「觸發 × 目標功能」；使用目標的多個功能時分列。類型、觸發、目標 Module 與目標功能都相同的列視為重複（`X-06`）。
+- 刪除關聯時不刪列，Status 改為 `REMOVED`；`REMOVED` 的列只檢查寫法，不檢查目標，也不畫在關聯圖。
+
+### 11.3 `### Entry Points` 欄位（選填）
+
+| 欄位 | 英文名稱 | 內容 |
+|---|---|---|
+| `功能` | `Feature` | 本 Module 開放的單一 `UI-*`／`FS-*`／`REQ-*`／`API-*`；`API-*` 以外必須已定義且不是 `REMOVED`，同一功能只列一次 |
+| `類型` | `Type`、`Types` | 允許的關聯類型，可多個（`NAVIGATE`、`EMBED`、`API`、`EVENT`） |
+| `參數` | `Params`、`Parameters` | 接受的參數；必填直接寫名稱，選填在名稱後加 `?`（例如 `orderNo、mode?`）；沒有參數填 `無` |
+| `說明` | `Description` | 開放用途與限制，例如「需有訂單查詢權限」 |
+| `Status` | `狀態` | `DRAFT`、`APPROVED`、`REMOVED`（不使用 `PENDING`） |
+
+- 有宣告且至少一列不是 `REMOVED` 時：A 的目標功能必須列在 B 的 Entry Points（`X-07`），類型必須在允許的類型內（`X-07`），B 的必填參數 A 都要傳（`X-08` `ERROR`），A 傳了 B 沒宣告的參數為 `X-08` `WARN`。
+- `API-*` 沒有其他定義位置，只能由 Entry Points 確認；目標沒有 Entry Points 時為 `X-07` `INFO`。
+
+### 11.4 檢查代碼
+
+| 代碼 | 條件 | 等級 |
+|---|---|---|
+| `X-01` | 表格格式：缺欄位、欄數不符、欄位值空白或不認得的欄位 | `ERROR`（不認得的欄位 `WARN`） |
+| `X-02` | 類型、過渡處理或 Status 不是允許值 | `ERROR`（非 PENDING 留有過渡處理值 `WARN`） |
+| `X-03` | 觸發 ID 不合法、不存在或已 REMOVED | `ERROR` |
+| `X-04` | 目標 Module 不合法、不存在或是本 Module | `ERROR` |
+| `X-05` | 目標功能不合法、在目標 Module 不存在或已 REMOVED | `ERROR`（無法讀取目標時 `WARN`） |
+| `X-06` | 參數寫法錯誤、參數重複或關聯重複 | `WARN` |
+| `X-07` | 目標 Module 的 Entry Points 沒有開放此功能或此類型 | `WARN`（`API-*` 無 Entry Points 可確認時 `INFO`） |
+| `X-08` | 缺少 Entry Points 的必填參數，或傳了未宣告的參數 | `ERROR`（缺必填）／`WARN`（未宣告） |
+| `X-09` | Entry Points 的功能不合法、不存在、已 REMOVED 或重複 | `ERROR` |
+| `X-10` | 本次變更修改或刪除了其他 Module 正在使用的功能 | `WARN` |
+| `X-11` | 等待目標移轉的關聯（PENDING）：目標尚未建立、目標已可使用，或其他 Module 正在等待本 Module | `INFO`／`WARN`（見 11.5） |
+
+- `X-*` 的 `ERROR` 計入 `G-01`（阻擋結案）；`PENDING` 關聯計入 `G-05` 為 `HUMAN`（11.5）。
+- 其他 Module 的 ID 以不含關聯、Hook、規範與版控的檢查取得（不遞迴）。
+
+### 11.5 目標尚未移轉（`PENDING`）
+
+系統移轉時，A 已移轉、B 還在 Legacy 或尚未建立 Module，A 的入口（例如清單點擊）沒有目標可指。處理方式：
+
+1. **A 的 Module Links 填 `PENDING`**：目標 Module 填預定的 Module ID（尚未建立也可以）；目標功能已知就填 ID，B 尚未定義 ID 時填 `待定`（只有 `PENDING` 可以填）。
+2. **選擇過渡處理並寫成規格**：`HIDE`（隱藏入口（不顯示連結或按鈕））、`DISABLE`（入口停用並提示「功能尚未開放」）、`LEGACY`（暫時開啟 Legacy 系統的對應畫面）。過渡行為寫成 A 的 `UI-*` 並有 `TC-*` 驗證（例如 `LEGACY`：開啟哪個 Legacy 網址、帶哪些參數、Legacy 停用時的處理）；MIGRATION 時 Legacy 的原行為仍以 `LB-*` 記錄，過渡處理造成的差異依 `core/invariants.md` 列為 Behavior Change 交 Human 核准。
+3. **A 結案**：`PENDING` 不阻擋，`G-05` 為 `HUMAN`，由 Human 確認過渡處理已核准、有測試，且接受在目標移轉前以過渡方式上線。
+4. **B 移轉時**：檢查 B 會回報 `X-11` `WARN`「A 正在等待本 Module」，B 依此在 Entry Points 開放功能（建議）並通知 A。
+5. **A 改回正式關聯**：B 定義了目標功能後，檢查 A 會回報 `X-11` `WARN`；A 開 `CHANGE` Work Item，把 Status 改為 `DRAFT`／`APPROVED`、過渡處理改為 `不適用`、目標功能填入 ID，並修改過渡用的 `UI-*` 與測試（列入 `work_item.changes`）。非 `PENDING` 的列留著過渡處理值為 `X-02` `WARN`。
+
+| 情況 | 目標 Module | 目標功能 | 過渡處理 | Status | 檢查 |
+|---|---|---|---|---|---|
+| B 已移轉且已定義功能 | `order-maint` | `UI-002` | `不適用` | `APPROVED` | 一般檢查（`X-04`、`X-05`、Entry Points） |
+| B 尚未建立 Module | `order-report` | `待定` | `LEGACY` | `PENDING` | `X-11` `INFO`；`G-05` `HUMAN` |
+| B 已建立、功能尚未定義 | `order-report` | `UI-003` 或 `待定` | `DISABLE` | `PENDING` | `X-11` `INFO`；`G-05` `HUMAN` |
+| B 已定義功能，A 尚未改回 | `order-report` | `UI-003` | `LEGACY` | `PENDING` | `X-11` `WARN`（請開 `CHANGE`） |
+| B 不會移轉（功能取消） | — | — | — | `REMOVED` | 同時修改 A 的 `UI-*`，移除入口 |
+
+### 11.6 範例：A 的清單點擊開啟 B 的明細
+
+- A（`order-list`）`spec/rules.md`：`UI-005` 清單點擊資料列，開啟訂單維護明細並帶入 `orderNo`；沒有權限時提示「無權限」。
+- A `verification/`：`FS-004` 從清單點擊到明細顯示同一筆；`TC-*` 驗證參數、權限不足與資料已刪除。
+- A `design/design.md`：
+
+  | 類型 | 觸發 | 目標 Module | 目標功能 | 參數 | 說明 | 過渡處理 | Status |
+  |---|---|---|---|---|---|---|---|
+  | NAVIGATE | UI-005、FS-004 | order-maint | UI-002 | orderNo | 清單點擊開啟明細 | 不適用 | APPROVED |
+
+- B（`order-maint`）`design/design.md`（選填）：
+
+  | 功能 | 類型 | 參數 | 說明 | Status |
+  |---|---|---|---|---|
+  | UI-002 | NAVIGATE、EMBED | orderNo、mode? | 訂單明細，需有訂單查詢權限 | APPROVED |
+
+- B 之後修改 `UI-002`（列入 `work_item.changes.modified`）時，檢查 B 回報 `X-10`，提醒確認 A 仍可正常運作；報表的關聯圖在該連線標示橘點。

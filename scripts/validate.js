@@ -109,6 +109,21 @@ if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/report.mjs'
  for(const f of walkFiles(sampleDir).filter(f=>/\.(bat|cmd)$/i.test(f))) if(/[^\x00-\x7F]/.test(fs.readFileSync(f,'latin1'))) errors.push(`${path.relative(root,f)}: .bat/.cmd 只能使用 ASCII（cmd.exe 以系統字碼頁讀檔）`);
  for(const k of Object.keys(registry.resources).filter(k=>k.startsWith('template/hooks/'))) if(registry.resources[k].path!=='assets/hooks/'+k.slice('template/hooks/'.length)) errors.push(`${k}: 範例資源路徑必須對應 assets/hooks/`);
 }
+// 模組關聯（core/module-format.md 第 11 節）：欄位表、檢查代碼表與 design.md 範本的表頭都以 module-links.mjs 為準
+{
+ const {LINK_FIELDS,ENTRY_FIELDS,X_CODES}=await import('../skills/adf-project-install/scripts/module-links.mjs');
+ const fmt=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-module-format.md'),'utf8');
+ const sec=(a,b)=>{const i=fmt.indexOf(a);return i<0?'':fmt.slice(i,b&&fmt.indexOf(b,i)>0?fmt.indexOf(b,i):undefined);};
+ const names=t=>[...t.matchAll(/^\| `([^`]+)` \|/gm)].map(m=>m[1]);
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ if(!same(names(sec('### 11.2','### 11.3')),LINK_FIELDS.map(f=>f.name))) errors.push(`core-module-format.md 11.2 的欄位表與 module-links.mjs LINK_FIELDS 不一致：${names(sec('### 11.2','### 11.3')).join(',')}`);
+ if(!same(names(sec('### 11.3','### 11.4')),ENTRY_FIELDS.map(f=>f.name))) errors.push(`core-module-format.md 11.3 的欄位表與 module-links.mjs ENTRY_FIELDS 不一致：${names(sec('### 11.3','### 11.4')).join(',')}`);
+ if(!same(names(sec('### 11.4','### 11.5')),Object.keys(X_CODES))) errors.push(`core-module-format.md 11.4 的 X-* 代碼表與 module-links.mjs X_CODES 不一致：${names(sec('### 11.4','### 11.5')).join(',')}`);
+ const tpl=fs.readFileSync(path.join(root,'skills/adf-development-design/assets/design.md'),'utf8');
+ const head=t=>{const i=tpl.indexOf(t);const l=i<0?null:tpl.slice(i).split('\n').find(x=>x.startsWith('|'));return l?l.split('|').slice(1,-1).map(x=>x.trim()):[];};
+ if(!same(head('### Module Links'),LINK_FIELDS.map(f=>f.name))) errors.push('adf-development-design/assets/design.md 的 Module Links 表頭必須與 LINK_FIELDS 一致');
+ if(!same(head('### Entry Points'),ENTRY_FIELDS.map(f=>f.name))) errors.push('adf-development-design/assets/design.md 的 Entry Points 表頭必須與 ENTRY_FIELDS 一致');
+}
 // macOS bash 3.2 會把緊接在 $VAR 後的非 ASCII 字元當成變數名稱（set -u 時 unbound variable），一律寫成 ${VAR}
 for(const f of fs.readdirSync(path.join(root,'scripts')).filter(f=>f.endsWith('.sh'))) fs.readFileSync(path.join(root,'scripts',f),'utf8').split('\n').forEach((l,i)=>{if(/\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7F]/.test(l)) errors.push(`scripts/${f}:${i+1}: use \${VAR} before non-ASCII text (macOS bash 3.2)`);});
 if(errors.length){console.error(errors.join('\n'));process.exitCode=1;}else console.log(`Validated ${dirs.length} skills and ${seen.size} single-source resources.`);
