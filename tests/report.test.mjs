@@ -65,6 +65,33 @@ test('彙整多個 Module：壞掉的 manifest 不中斷整份報表', t => {
   assert.throws(() => buildReport(project(t), {modules: ['nope']}), /找不到 Module：nope/);
 });
 
+test('Work Type 不需要的檔案與覆蓋率：MIGRATION 不需要 Requirement、NEW／CHANGE 不需要 Legacy 行為清單與結果比對；已存在照常列出', t => {
+  const root = project(t);
+  write(root, 'modules/mig/manifest.yaml', manifest('mig', [['origin: NEW', 'origin: MIGRATION'], ['type: NEW', 'type: MIGRATION']]));
+  write(root, 'modules/mig2/manifest.yaml', manifest('mig2', [['origin: NEW', 'origin: MIGRATION'], ['type: NEW', 'type: MIGRATION']]));
+  write(root, 'modules/mig2/spec/requirements.md', '# R\n\n| ID | 名稱 | Status |\n|---|---|---|\n| REQ-001 | 需求 | DRAFT |\n');
+  const r = buildReport(root, {git: false, modules: ['alpha', 'beta', 'mig', 'mig2']});
+  const by = Object.fromEntries(r.modules.map(m => [m.id, m]));
+  const file = (m, f) => by[m].files.find(x => x.file === `modules/${m}/${f}`);
+  assert.equal(file('mig', 'spec/requirements.md').not_needed, true);
+  assert.equal(by.mig.coverage.requirement.total, 0);
+  assert.equal(by.mig.coverage.requirement.not_needed, true);
+  assert.equal(file('mig', 'analysis/legacy-behavior.md').not_needed, undefined, 'MIGRATION 需要 Legacy 行為清單');
+  assert.equal(file('mig', 'verification/comparison.md').not_needed, undefined);
+  // MIGRATION 已寫了 REQ：檔案與覆蓋率照常顯示
+  assert.ok(file('mig2', 'spec/requirements.md').exists);
+  assert.equal(file('mig2', 'spec/requirements.md').not_needed, undefined);
+  assert.equal(by.mig2.coverage.requirement.not_needed, undefined);
+  // NEW：Requirement 仍需要（沒有檔案時仍是「尚未建立」），Legacy 行為清單與結果比對不需要
+  assert.equal(file('beta', 'spec/requirements.md').not_needed, undefined);
+  assert.equal(by.beta.coverage.requirement.not_needed, undefined);
+  assert.equal(file('beta', 'analysis/legacy-behavior.md').not_needed, true);
+  assert.equal(file('beta', 'verification/comparison.md').not_needed, true);
+  const html = renderViewer(r);
+  assert.match(html, /function notNeeded\(type\)/);
+  assert.match(html, /f\.not_needed\?/);
+});
+
 test('資料表與功能：解析 design.md 的 Table Usage（現行／額外新增、CRUD、用途、限制），格式問題不中斷', t => {
   const tpl = fs.readFileSync(path.join(repo, 'skills/adf-development-design/assets/design.md'), 'utf8');
   assert.deepEqual(parseTableUsage(tpl), {found: true, rows: [], issues: []}, '範本的註解範例不計入');

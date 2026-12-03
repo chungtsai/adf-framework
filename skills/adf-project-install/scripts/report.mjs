@@ -46,6 +46,15 @@ const ARTIFACT_FILES = [
   ['verification/comparison.md', '結果比對'], ['verification/traceability.md', 'Traceability'],
 ];
 
+// Work Type 不需要的 Artifact 與覆蓋率（core/module-format.md 10.3）：檔案不存在、分母為 0 時標示「<Work Type> 不需要」，不寫「尚未建立」。
+// MIGRATION 以 LB-* → BR-*／VAL-*／Q-*／UI-* 為 Source，不產生 REQ-*（adf-requirement-analysis 只用於 NEW／CHANGE）；
+// NEW／CHANGE 沒有 Legacy，不需要 Legacy 行為清單與結果比對。檔案已存在時照常列出。
+export const NOT_NEEDED = {
+  MIGRATION: {files: ['spec/requirements.md'], coverage: ['requirement']},
+  NEW: {files: ['analysis/legacy-behavior.md', 'verification/comparison.md'], coverage: []},
+  CHANGE: {files: ['analysis/legacy-behavior.md', 'verification/comparison.md'], coverage: []},
+};
+
 const get = (o, p) => p.split('.').reduce((x, k) => (x && typeof x === 'object' ? x[k] : undefined), o);
 const toPosix = p => p.split(path.sep).join('/');
 const readJson = p => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } };
@@ -235,6 +244,10 @@ function moduleReport(project, dir, opts) {
   const progress = stageProgress(manifest);
   const m = manifest || {}, wi = m.work_item || {};
   const override = opts.next?.[base.id];
+  const nn = NOT_NEEDED[wi.type] || {files: [], coverage: []};
+  for (const f of files) if (!f.exists && nn.files.some(x => f.file === `${rel}/${x}`)) f.not_needed = true;
+  const coverage = {...r.coverage};
+  for (const k of nn.coverage) if (coverage[k] && !coverage[k].total) coverage[k] = {...coverage[k], not_needed: true};
   return {
     ...base,
     name: m.module?.name ?? null, origin: m.module?.origin ?? null,
@@ -242,7 +255,7 @@ function moduleReport(project, dir, opts) {
       changes: {added: wi.changes?.added?.length ?? 0, modified: wi.changes?.modified?.length ?? 0, removed: wi.changes?.removed?.length ?? 0}},
     review: {status: m.review?.status ?? null, questions: m.review?.questions ?? null, approval: m.review?.approval ?? null},
     blockers: [...(Array.isArray(m.blockers) ? m.blockers : []), ...(Array.isArray(m.review?.blockers) ? m.review.blockers : [])].map(b => typeof b === 'object' ? JSON.stringify(b) : String(b)),
-    progress, summary: r.summary, findings: r.findings, coverage: r.coverage, gate: r.gate, ids: idBreakdown(r.defs),
+    progress, summary: r.summary, findings: r.findings, coverage, gate: r.gate, ids: idBreakdown(r.defs),
     trace: traceGraph(r.rowsBy),
     next: override ? {skill: override, reason: 'adf-ask 依實際 Artifact 判斷', source: 'adf-ask'} : {...nextHint({manifest, progress, gate: r.gate}), source: 'tool'},
   };
