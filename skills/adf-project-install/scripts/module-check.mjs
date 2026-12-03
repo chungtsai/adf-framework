@@ -917,6 +917,7 @@ export function checkModule(moduleDir, opts = {}) {
   };
   if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read, hookGate, stdGate: sc});
   Object.defineProperty(result, 'defs', {value: defs, enumerable: false}); // 供 R-05 讀 base_ref 版本用，不輸出
+  Object.defineProperty(result, 'rowsBy', {value: rowsBy, enumerable: false}); // 供進度報表的追溯圖用，不輸出
   Object.defineProperty(result, 'standardsContext', {value: sc.context, enumerable: false}); // 供影響分析用，不輸出
   return result;
 }

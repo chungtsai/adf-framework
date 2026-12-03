@@ -9,7 +9,7 @@ ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「
 - **範例 Hook 預設不安裝**：`HK-MYBATIS-01`（跨平台 `.mjs`）、`HK-ASM-01`（bat／sh 呼叫專案的 ASM jar）、`HK-DBA-01`（流程型）只能以 `hooks.mjs sample <project> <HK-...>` 指定安裝，一律 `DRAFT` 且全部停用。
 - **規範漂移與版本落差（`S-01～S-09`）**：多人協作時，其他人新增或升版的 `DEV-*`／`MIG-*` 會在每個 Module 被檢查到。`module-check.mjs` 比對 `spec/standards.md` 的評估與規範現行版本（未評估 `S-03`、版本落差 `S-04`），依 `change_policy` 讓結案預檢 `G-12` 阻擋或交 Human；`NEW_WORK_ONLY` 以 `base_ref` 判斷規範是否在 Work Item 開始後才核准。規範 frontmatter 新增 `applies`（`MIG-*` 預設只適用 MIGRATION）。
 - **比對報告過期檢查**：`comparison.md` 新增「套用的 Migration Rule」（MIG、版本），`MIG-*` 升版或新增時 `G-08` 要求重跑正規化與比對（`S-07`）；`APPROVED_BEHAVIOR_CHANGE` 必須引用已核准且適用的 `MIG-*`（`S-08`）。
-- **進度報表 `report.mjs`**：彙整所有 Module 的 Stage 完成百分比、Review、Blocker、覆蓋率、測試執行、結案預檢 `G-01～G-13` 與檔案連結。資料與畫面分開：資料依時間存在 `.adf/reports/snapshots/`（提交到 git，自動保留最新 10 份沒有標籤的資料），在 Agent 輸入 `/adf-report` 開啟報表網頁（本機伺服器；新 Skill `adf-report`，Skill 增為 35 支，只由使用者輸入觸發，`adf-ask` 不再開網頁），在網頁上按「更新資料」建立新的一份，可切換版本、比較兩個版本的數據並以圖表查看趨勢；`--json` 給 AI 或其他工具。數字全部來自 `module-check.mjs`，不修改 Artifact、不重新執行 Hook。
+- **進度報表 `report.mjs`**：彙整所有 Module 的 Stage 完成百分比、Review、Blocker、覆蓋率、測試執行、結案預檢 `G-01～G-13` 與檔案連結；**需求與測試追溯圖**（需求 → 規則 → 情境 → 測試，點節點標示上下游、標出沒有已核准測試的缺口）、**資料表與 Module 雙向查詢**（依資料表查出 Module、依 Module 查出資料表，可篩 Module、資料表、來源、操作與關鍵字），以及**匯出 Excel**（總覽、Module、Stage、結案預檢、覆蓋率、需求追溯、資料表、檢查發現）。資料與畫面分開：資料依時間存在 `.adf/reports/snapshots/`（提交到 git，自動保留最新 10 份沒有標籤的資料），在 Agent 輸入 `/adf-report` 開啟報表網頁（本機伺服器；新 Skill `adf-report`，Skill 增為 35 支，只由使用者輸入觸發，`adf-ask` 不再開網頁），在網頁上按「更新資料」建立新的一份，可切換版本、比較兩個版本的數據並以圖表查看趨勢；`--json` 給 AI 或其他工具。數字全部來自 `module-check.mjs`，不修改 Artifact、不重新執行 Hook。
 - **影響分析工具 `standards-impact.mjs`**：列出規範對所有 Module 的影響與建議處理（進行中回到最早受影響 Stage、已完成依 policy 建議 `CHANGE`），`--write` 產生 `standards/impact/<ID>-<version>.md`；規範核准或升版沒有紀錄時，其他 Module 結案會看到 `S-06`。
 - 沒有登記 Hook 的專案，Hook 部分與 v5.7.0 相同；規範檢查升級後的處理見 SOP 第 6 節。由 v5.7 升級見 [v5.7 → v5.8 SOP](docs/upgrades/5.7-to-5.8.md)，版本說明見 [docs/releases/5.8.md](docs/releases/5.8.md)。
 
@@ -221,9 +221,10 @@ node .claude/skills/adf-project-install/scripts/module-check.mjs modules/<module
   node .claude/skills/adf-project-install/scripts/report.mjs . snapshot --label 週會  # 建立一份資料（網頁上的「更新資料」也會建立）
   node .claude/skills/adf-project-install/scripts/report.mjs . --out report.html   # 匯出離線單檔（內嵌所有資料）
   node .claude/skills/adf-project-install/scripts/report.mjs . --json              # 機器可讀，不寫檔
+  node .claude/skills/adf-project-install/scripts/report.mjs . --xlsx report.xlsx  # 匯出 Excel（網頁頁首的「匯出 Excel」相同）
   ```
 
-  資料存在 `.adf/reports/snapshots/<時間>.json`，請提交到 git；內容沒變不新增，自動保留最新 10 份沒有標籤的資料（有標籤的一律保留，`prune --keep <n>` 手動清理）。網頁有「比較」（選兩個版本看增減）與「趨勢」（圖表）頁。伺服器只接受本機連線、不使用常用服務埠；`--no-open`（或 `ADF_NO_OPEN=1`）只印出網址，CI 環境不啟動伺服器。報表不修改 Artifact，也不重新執行 Hook（`G-13` 依既有紀錄）；正式結案以 `--gate` 為準。
+  資料存在 `.adf/reports/snapshots/<時間>.json`，請提交到 git；內容沒變不新增，自動保留最新 10 份沒有標籤的資料（有標籤的一律保留，`prune --keep <n>` 手動清理）。網頁有「追溯圖」（需求與測試的連結）、「資料表」（資料表與 Module 雙向查詢）、「比較」（選兩個版本看增減）與「趨勢」（圖表）頁。伺服器只接受本機連線、不使用常用服務埠；`--no-open`（或 `ADF_NO_OPEN=1`）只印出網址，CI 環境不啟動伺服器。報表不修改 Artifact，也不重新執行 Hook（`G-13` 依既有紀錄）；正式結案以 `--gate` 為準。
 - 規則為正式單一來源 `core/module-format.md`；未達標文件調整策略（A／B／C 類與歷史 Module「碰到才轉換」）見 [v5.6 → v5.7 SOP](docs/upgrades/5.6-to-5.7.md)。
 
 ### 專案自訂 Hook（v5.8.0）

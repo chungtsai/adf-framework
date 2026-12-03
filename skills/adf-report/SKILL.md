@@ -1,6 +1,6 @@
 ---
 name: adf-report
-description: 開啟 ADF 進度報表網頁（背景啟動本機伺服器並以瀏覽器開啟），給團隊或主管看所有 Module 的進度、結案預檢、版本比較與趨勢。只在使用者輸入 /adf-report 或明確要求「開啟報表網頁」時使用；只想用文字知道進度、Blocker 或下一步時改用 adf-ask，不開網頁。
+description: 開啟 ADF 進度報表網頁（背景啟動本機伺服器並以瀏覽器開啟），給團隊或主管看所有 Module 的進度、結案預檢、需求與測試追溯圖、資料表雙向查詢、版本比較與趨勢，或匯出 Excel。只在使用者輸入 /adf-report 或明確要求「開啟報表網頁」時使用；只想用文字知道進度、Blocker 或下一步時改用 adf-ask，不開網頁。
 disable-model-invocation: true
 ---
 
@@ -29,11 +29,12 @@ disable-model-invocation: true
 ## 步驟
 1. **確認要求**：使用者只想知道數字或下一步時，不開網頁，改用 `adf-ask`。
 2. **開啟報表**：執行 `node <skill-root>/scripts/report.mjs <project> [--module <id>]... [--next <module-id>=<skill>]...`（規格見 `core/module-format.md` 第 10 節）。背景啟動只綁 `127.0.0.1` 的伺服器並以預設瀏覽器開啟，指令立即結束，不必等待。
-3. **無法開啟瀏覽器時**：遠端、無桌面或 `CI` 環境改用 `--no-open` 只取得網址，或 `--out <file.html>` 匯出離線單檔，並告知使用者原因。
-4. **回覆**：網址、最新資料時間與重點數字（Stage 完成 %、結案預檢分布、Blockers）。沒有資料或最新資料超過 24 小時時，提醒使用者在網頁上按「更新資料」；比較版本請到「比較」頁，趨勢請到「趨勢」頁。
+3. **要 Excel 時**：提醒網頁頁首的「匯出 Excel」（匯出目前檢視的版本）；使用者要直接取得檔案時執行 `report.mjs <project> --xlsx <file.xlsx>`（當下計算，不建立報表資料，`core/module-format.md` 10.7）。
+4. **無法開啟瀏覽器時**：遠端、無桌面或 `CI` 環境改用 `--no-open` 只取得網址，或 `--out <file.html>` 匯出離線單檔，並告知使用者原因。
+5. **回覆**：網址、最新資料時間與重點數字（Stage 完成 %、結案預檢分布、Blockers）。沒有資料或最新資料超過 24 小時時，提醒使用者在網頁上按「更新資料」；需求與測試的連結看「追溯圖」頁，資料表與 Module 互查看「資料表」頁，比較版本請到「比較」頁，趨勢請到「趨勢」頁。
 
 ## 輸出
-- 報表網址（或 `--out` 指定的離線單檔）。
+- 報表網址（或 `--out` 指定的離線單檔、`--xlsx` 指定的 Excel）。
 - 不建立報表資料；資料由 Human 在網頁上按「更新資料」或 `report.mjs snapshot` 建立，存在 `.adf/reports/snapshots/`。
 
 ## 完成條件
@@ -42,7 +43,7 @@ disable-model-invocation: true
 
 ## 禁止事項
 - 使用者沒有明確要求時不得開啟網頁或啟動伺服器。
-- 不得執行 `snapshot`、`prune`，不得修改 `manifest.yaml` 或任何 Artifact。
+- 不得執行 `snapshot`、`prune`，不得修改 `manifest.yaml` 或任何 Artifact；`--out`、`--xlsx` 只寫到使用者指定的位置。
 - 不重新執行專案 Hook；報表的結案預檢不取代 `module-check.mjs --gate`，「下一步」也不代表核准。
 
 ## 範例

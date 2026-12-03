@@ -6,7 +6,7 @@
 // 數字一律來自 module-check.mjs（core/module-format.md 第 10 節）與 manifest.yaml；不修改任何 Artifact，
 // 只寫入 .adf/reports/（快照）與匯出檔；結案預檢不重新執行專案 Hook（G-13 依既有紀錄判斷）。
 // 用法：node report.mjs <project> [open|serve|snapshot|list|prune] [--module <id>] [--next <module>=<skill>]...
-//       [--label <文字>] [--keep <n>] [--out <file.html>] [--json] [--no-git] [--no-open] [--port <n>] [--idle <分鐘>]
+//       [--label <文字>] [--keep <n>] [--out <file.html>] [--xlsx <file.xlsx>] [--json] [--no-git] [--no-open] [--port <n>] [--idle <分鐘>]
 // exit code：0 完成；2 工具無法執行（找不到專案、modules/ 或 Module，參數錯誤）
 import fs from 'node:fs';
 import os from 'node:os';
@@ -143,6 +143,67 @@ export function parseTableUsage(md) {
   return {found: true, rows, issues};
 }
 
+// ---------- 需求與測試的追溯圖（core/module-format.md 10.6） ----------
+// 節點：需求（REQ／LB）、規則（BR／VAL／Q／UI／MIG）、情境（FS）、測試（TC）；連結由各表的 Source、Scenario、Related Test
+// 與 traceability.md 的同一列取得（上游 → 下游）。只讀 module-check 已解析的表格，不另訂規則；REMOVED 的列不列入。
+export const TRACE_COLS = [['REQ', '需求／Legacy'], ['RULE', '規則'], ['FS', '情境'], ['TC', '測試']];
+const traceCol = id => { const p = id.split('-')[0]; return p === 'REQ' || p === 'LB' ? 'REQ' : p === 'FS' ? 'FS' : p === 'TC' ? 'TC' : ['BR', 'VAL', 'Q', 'UI', 'MIG'].includes(p) ? 'RULE' : null; };
+const TRACE_ORDER = {REQ: 0, RULE: 1, FS: 2, TC: 3};
+const clip = (v, n = 80) => { const s = String(v ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
+
+export function traceGraph(rowsBy = {}) {
+  const nodes = new Map(), edges = new Set(), removed = new Set();
+  const TITLE = {'Requirement': 'name', 'Legacy 行為清單': 'behavior', 'Rule': 'rule', 'Migration Rule': 'rule', 'Functional Scenario': 'flow', 'Test Case': 'expected'};
+  for (const [table, key] of Object.entries(TITLE)) for (const r of rowsBy[table] || []) {
+    if (!r.id || !traceCol(r.id)) continue;
+    if (r.removed) { removed.add(r.id); continue; }
+    if (!nodes.has(r.id)) nodes.set(r.id, {id: r.id, col: traceCol(r.id), status: r.status || null, title: clip(r.vals?.[key]) || null, file: r.file, line: r.line});
+  }
+  const link = (a, b) => {
+    if (!a || !b || a === b || removed.has(a) || removed.has(b)) return;
+    const ca = traceCol(a), cb = traceCol(b);
+    if (!ca || !cb || TRACE_ORDER[ca] >= TRACE_ORDER[cb]) return;
+    for (const id of [a, b]) if (!nodes.has(id)) nodes.set(id, {id, col: traceCol(id), status: null, title: null, missing: true});
+    edges.add(`${a}\u0001${b}`);
+  };
+  const ids = v => (Array.isArray(v) ? v : []);
+  for (const t of ['Rule', 'Migration Rule', 'Functional Scenario', 'Test Case']) for (const r of rowsBy[t] || []) {
+    if (!r.id || r.removed) continue;
+    for (const s of ids(r.vals?.source)) link(s, r.id);
+    for (const f of ids(r.vals?.scenario)) link(f, r.id);
+    for (const tc of ids(r.vals?.tests)) link(r.id, tc);
+  }
+  for (const r of rowsBy['Traceability'] || []) {
+    const layers = [ids(r.vals?.source), ids(r.vals?.rule), ids(r.vals?.fs), ids(r.vals?.test)].filter(l => l.length);
+    for (let i = 1; i < layers.length; i++) for (const a of layers[i - 1]) for (const b of layers[i]) link(a, b);
+    const res = r.vals?.result;
+    if (res) for (const tc of ids(r.vals?.test)) if (nodes.has(tc)) nodes.get(tc).result = res;
+  }
+  const byId = (a, b) => a.localeCompare(b, 'en', {numeric: true});
+  return {
+    nodes: [...nodes.values()].sort((a, b) => TRACE_ORDER[a.col] - TRACE_ORDER[b.col] || byId(a.id, b.id)),
+    edges: [...edges].map(k => k.split('\u0001')).sort((a, b) => byId(a[0], b[0]) || byId(a[1], b[1])),
+  };
+}
+
+// 追溯圖的索引：上下游與相關測試。畫面與 Excel 共用（由 renderViewer 注入，不可引用外部變數）
+export function traceIndex(trace) {
+  const by = {}, up = {}, down = {};
+  for (const n of (trace && trace.nodes) || []) { by[n.id] = n; up[n.id] = []; down[n.id] = []; }
+  for (const [a, b] of (trace && trace.edges) || []) if (by[a] && by[b]) { down[a].push(b); up[b].push(a); }
+  const walk = (id, next) => { const seen = {}, out = [], st = [id]; while (st.length) { const x = st.pop(); for (const y of next[x] || []) if (!seen[y]) { seen[y] = 1; out.push(y); st.push(y); } } return out; };
+  const good = ['APPROVED', 'VERIFIED'];
+  const api = {
+    by, up, down,
+    ancestors: id => walk(id, up), descendants: id => walk(id, down),
+    reach: id => [id].concat(walk(id, up), walk(id, down)),
+    tests: id => (by[id] && by[id].col === 'TC' ? [id] : walk(id, down).filter(x => by[x].col === 'TC')),
+  };
+  // 沒有已核准測試（TC 本身：沒有任何上游）
+  api.uncovered = id => { const n = by[id]; if (!n) return false; if (n.col === 'TC') return !up[id].length; return !api.tests(id).some(t => good.indexOf(by[t].status) >= 0); };
+  return api;
+}
+
 function moduleTables(dir) {
   const p = path.join(dir, 'design', 'design.md');
   if (!fs.existsSync(p)) return {file: null, found: false, rows: [], issues: []};
@@ -182,6 +243,7 @@ function moduleReport(project, dir, opts) {
     review: {status: m.review?.status ?? null, questions: m.review?.questions ?? null, approval: m.review?.approval ?? null},
     blockers: [...(Array.isArray(m.blockers) ? m.blockers : []), ...(Array.isArray(m.review?.blockers) ? m.review.blockers : [])].map(b => typeof b === 'object' ? JSON.stringify(b) : String(b)),
     progress, summary: r.summary, findings: r.findings, coverage: r.coverage, gate: r.gate, ids: idBreakdown(r.defs),
+    trace: traceGraph(r.rowsBy),
     next: override ? {skill: override, reason: 'adf-ask 依實際 Artifact 判斷', source: 'adf-ask'} : {...nextHint({manifest, progress, gate: r.gate}), source: 'tool'},
   };
 }
@@ -381,13 +443,154 @@ export function compareReports(a, b) {
     modules, findings: {added, resolved}};
 }
 
+// ---------- 匯出 Excel（core/module-format.md 10.7） ----------
+// reportSheets 把一份報表資料轉成工作表（只用資料內容，舊版資料缺少的欄位留空）；xlsxBytes 產生 .xlsx（Office Open XML，
+// 不壓縮的 ZIP，不需外部套件）。兩者由 renderViewer 注入畫面，在瀏覽器產生檔案，不經伺服器、不寫入專案。
+export function reportSheets(R) {
+  const STATE = {done: '完成', pending: '未完成', review: '待簽核', failed: '不通過', na: '不適用'};
+  const VERDICT = {READY: '可進結案 Gate', HUMAN_REQUIRED: '待 Human 確認', BLOCKED: '阻擋', FATAL: '無法檢查'};
+  const GS = (R && R.gate_states) || {PASS: '通過', BLOCKED: '阻擋', HUMAN: '待確認', NOT_APPLICABLE: '不適用'};
+  const COL = {REQ: '需求／Legacy', RULE: '規則', FS: '情境', TC: '測試'};
+  const SRC = {EXISTING: '現行', NEW: '額外新增'};
+  const mods = (R && R.modules) || [], ok = mods.filter(m => !m.fatal), t = (R && R.totals) || {}, v = t.verdicts || {}, snap = (R && R.snapshot) || {};
+  const pct = m => (!m || m.ratio == null ? null : Math.floor(m.ratio * 100));
+  const join = a => (a || []).join('、');
+  const sheets = [];
+  sheets.push({name: '總覽', widths: [20, 50], rows: [['項目', '內容'],
+    ['專案', (R && R.project && R.project.name) || ''], ['資料時間', (R && R.generated_at) || ''], ['標籤', snap.label || ''],
+    ['commit', snap.git ? String(snap.git.commit || '') + (snap.git.dirty ? '（有未提交變更）' : '') : ''], ['branch', (snap.git && snap.git.branch) || ''],
+    ['ADF 版本', (R && R.project && R.project.tool_version) || ''], ['Module', t.modules ?? mods.length], ['整體 Stage 完成 %', t.percent ?? ''],
+    ['完成 Stage／適用 Stage', `${t.stages_done ?? ''}／${t.stages_total ?? ''}`], ['可進結案 Gate', v.READY ?? ''], ['待 Human 確認', v.HUMAN_REQUIRED ?? ''],
+    ['阻擋', v.BLOCKED ?? ''], ['無法檢查', v.FATAL ?? ''], ['錯誤', t.error ?? ''], ['警告', t.warn ?? ''], ['Blockers', t.blockers ?? ''],
+    ['說明', '工具結論不等於核准；結案預檢 G-13 依既有 Hook 紀錄，正式結案以 module-check --gate 為準。']]});
+  sheets.push({name: 'Module', widths: [16, 24, 12, 12, 18, 10, 12, 14, 16, 8, 8, 10, 24, 40], rows: [['Module', '名稱', 'Work Item', 'Type', 'Intents', '完成 %', '完成／適用', '目前 Stage', '結案預檢', '錯誤', '警告', 'Blockers', '下一步', '理由']]
+    .concat(mods.map(m => m.fatal ? [m.id, '', '', '', '', null, '', '', VERDICT.FATAL, null, null, null, '', m.fatal]
+      : [m.id, m.name || '', m.work_item.id || '', m.work_item.type || '', join(m.work_item.intents), m.progress.percent, `${m.progress.done}／${m.progress.total}`,
+        ((m.progress.stages.filter(x => x.key === m.progress.current)[0]) || {}).label || '', VERDICT[m.gate.verdict] || m.gate.verdict,
+        m.summary.error, m.summary.warn, m.blockers.length, (m.next && m.next.skill) || '', (m.next && m.next.reason) || '']))});
+  const stages = ok.length ? ok[0].progress.stages : [];
+  sheets.push({name: 'Stage', widths: [16].concat(stages.map(() => 11)), rows: [['Module'].concat(stages.map(x => x.label))]
+    .concat(ok.map(m => [m.id].concat(m.progress.stages.map(x => STATE[x.state] || x.state))))});
+  const gates = [['Module', 'Gate', '名稱', '狀態', '說明']];
+  for (const m of ok) for (const g of m.gate.gates || []) gates.push([m.id, g.id, g.name, GS[g.state] || g.state, (g.reasons || []).join('\n')]);
+  sheets.push({name: '結案預檢', widths: [16, 8, 24, 10, 80], rows: gates});
+  const cov = [['Module', '項目', '已涵蓋', '總數', '%', '未涵蓋', '只有未核准測試']];
+  const covRow = (m, label, c) => { if (c && c.total) cov.push([m.id, label, c.covered, c.total, pct(c), join(c.uncovered), join(c.draft_only)]); };
+  for (const m of ok) {
+    const c = m.coverage || {};
+    covRow(m, 'Requirement', c.requirement);
+    for (const k of Object.keys(c.rules || {})) covRow(m, `Rule ${k}`, c.rules[k]);
+    covRow(m, 'Functional Scenario', c.scenario); covRow(m, '本次變更', c.changes);
+    if (c.legacy) { covRow(m, 'Legacy 整體', c.legacy.overall); covRow(m, 'Legacy 高風險', c.legacy.high_risk); covRow(m, 'Legacy 通過', c.legacy.pass); }
+    covRow(m, '驗收', c.acceptance);
+  }
+  sheets.push({name: '覆蓋率', widths: [16, 20, 8, 8, 6, 50, 40], rows: cov});
+  const tr = [['Module', 'ID', '類型', '說明', '狀態', '上游', '下游', '相關測試', '已核准測試', '沒有已核准測試', '執行結果', '檔案']];
+  const links = [['Module', '上游 ID', '上游類型', '下游 ID', '下游類型']];
+  for (const m of ok) {
+    if (!m.trace) continue;
+    const x = traceIndex(m.trace);
+    for (const n of m.trace.nodes) {
+      const tests = x.tests(n.id), good = tests.filter(id => ['APPROVED', 'VERIFIED'].indexOf(x.by[id].status) >= 0);
+      tr.push([m.id, n.id, COL[n.col] || n.col, n.missing ? '（未定義）' : n.title || '', n.status || '', join(x.up[n.id]), join(x.down[n.id]),
+        n.col === 'TC' ? '' : join(tests), n.col === 'TC' ? null : good.length, n.col === 'TC' ? (x.uncovered(n.id) ? '沒有上游' : '') : x.uncovered(n.id) ? 'Y' : '',
+        n.result || '', n.file ? `${m.path}/${n.file}${n.line ? ':' + n.line : ''}` : '']);
+    }
+    for (const [a, b] of m.trace.edges) links.push([m.id, a, COL[x.by[a].col], b, COL[x.by[b].col]]);
+  }
+  sheets.push({name: '需求追溯', widths: [16, 12, 12, 40, 14, 24, 24, 30, 10, 14, 10, 40], rows: tr});
+  sheets.push({name: '追溯連結', widths: [16, 12, 12, 12, 12], rows: links});
+  const tb = [['資料表', '來源', 'Module', 'C 新增', 'R 查詢', 'U 修改', 'D 刪除', '功能', '用途', '限制', '檔案']];
+  const tRows = [];
+  for (const m of mods) for (const r of (m.tables && m.tables.rows) || []) tRows.push([r.table, SRC[r.source] || r.source || '（未填）', m.id].concat(['C', 'R', 'U', 'D'].map(o => (r.ops.indexOf(o) >= 0 ? 'Y' : '')),
+    [join(r.features), r.purpose || '', r.limits || '', `${m.path}/${m.tables.file}:${r.line}`]));
+  tRows.sort((a, b) => String(a[0]).localeCompare(String(b[0])) || String(a[2]).localeCompare(String(b[2])));
+  sheets.push({name: '資料表', widths: [24, 10, 16, 7, 7, 7, 7, 24, 40, 30, 40], rows: tb.concat(tRows)});
+  const fd = [['Module', '等級', '代碼', '檔案', '行', 'ID', '說明']];
+  for (const m of mods) {
+    if (m.fatal) { fd.push([m.id, 'ERROR', '', 'manifest.yaml', null, '', m.fatal]); continue; }
+    for (const f of m.findings || []) fd.push([m.id, f.level, f.code, f.file ? `${m.path}/${f.file}` : '', f.line, f.id || '', f.message]);
+  }
+  sheets.push({name: '檢查發現', widths: [16, 8, 8, 40, 6, 12, 80], rows: fd});
+  return sheets;
+}
+
+export function xlsxBytes(sheets) {
+  const enc = new TextEncoder();
+  const esc = v => String(v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g, '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
+  const colName = i => { let s = ''; i++; while (i) { const r = (i - 1) % 26; s = String.fromCharCode(65 + r) + s; i = Math.floor((i - 1) / 26); } return s; };
+  const used = {};
+  const names = sheets.map((sh, i) => {
+    let n = String(sh.name || `Sheet${i + 1}`).replace(/[[\]:*?/\\]/g, '_').slice(0, 31) || `Sheet${i + 1}`;
+    let k = 2; while (used[n.toLowerCase()]) n = `${n.slice(0, 28)}_${k++}`;
+    used[n.toLowerCase()] = 1; return n;
+  });
+  const cell = (v, ref, style) => {
+    if (v === null || v === undefined || v === '') return '';
+    if (typeof v === 'number' && isFinite(v)) return `<c r="${ref}"${style ? ` s="${style}"` : ''}><v>${v}</v></c>`;
+    const t = String(v).slice(0, 32767);
+    return `<c r="${ref}" t="inlineStr" s="${style || 2}"><is><t xml:space="preserve">${esc(t)}</t></is></c>`;
+  };
+  const sheetXml = sh => {
+    const rows = sh.rows || [], width = rows.reduce((w, r) => Math.max(w, r.length), 1);
+    const cols = (sh.widths || []).map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('');
+    const data = rows.map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => cell(v, colName(ci) + (ri + 1), ri === 0 ? 1 : 0)).join('')}</row>`).join('');
+    const last = colName(width - 1) + Math.max(1, rows.length);
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      (rows.length > 1 ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' : '') +
+      (cols ? `<cols>${cols}</cols>` : '') + `<sheetData>${data}</sheetData>` + (rows.length > 1 ? `<autoFilter ref="A1:${last}"/>` : '') + '</worksheet>';
+  };
+  const files = [
+    ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+      names.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('') + '</Types>'],
+    ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+    ['xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' +
+      names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') + '</sheets>' +
+      (() => { const d = sheets.map((sh, i) => ((sh.rows || []).length > 1 ? `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">'${esc(names[i]).replace(/'/g, "''")}'!$A$1:$${colName(sh.rows.reduce((w, r) => Math.max(w, r.length), 1) - 1)}$${sh.rows.length}</definedName>` : '')).join(''); return d ? `<definedNames>${d}</definedNames>` : ''; })() + '</workbook>'],
+    ['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      names.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('') +
+      `<Relationship Id="rId${names.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>' +
+      '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDDE6F5"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+      '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+      '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs>' +
+      '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'],
+  ].concat(sheets.map((sh, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(sh)]));
+  // ZIP（STORE，不壓縮）
+  const table = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; table[n] = c >>> 0; }
+  const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = table[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const parts = [], central = []; let offset = 0;
+  const u16 = (a, o, v) => { a[o] = v & 255; a[o + 1] = (v >>> 8) & 255; };
+  const u32 = (a, o, v) => { a[o] = v & 255; a[o + 1] = (v >>> 8) & 255; a[o + 2] = (v >>> 16) & 255; a[o + 3] = (v >>> 24) & 255; };
+  for (const [name, text] of files) {
+    const nb = enc.encode(name), data = enc.encode(text), crc = crc32(data);
+    const h = new Uint8Array(30 + nb.length);
+    u32(h, 0, 0x04034b50); u16(h, 4, 20); u16(h, 6, 0x0800); u16(h, 8, 0); u16(h, 10, 0); u16(h, 12, 0x21); u32(h, 14, crc); u32(h, 18, data.length); u32(h, 22, data.length); u16(h, 26, nb.length); u16(h, 28, 0); h.set(nb, 30);
+    const c = new Uint8Array(46 + nb.length);
+    u32(c, 0, 0x02014b50); u16(c, 4, 20); u16(c, 6, 20); u16(c, 8, 0x0800); u16(c, 10, 0); u16(c, 12, 0); u16(c, 14, 0x21); u32(c, 16, crc); u32(c, 20, data.length); u32(c, 24, data.length);
+    u16(c, 28, nb.length); u16(c, 30, 0); u16(c, 32, 0); u16(c, 34, 0); u16(c, 36, 0); u32(c, 38, 0); u32(c, 42, offset); c.set(nb, 46);
+    parts.push(h, data); central.push(c); offset += h.length + data.length;
+  }
+  const csize = central.reduce((s, c) => s + c.length, 0), end = new Uint8Array(22);
+  u32(end, 0, 0x06054b50); u16(end, 8, files.length); u16(end, 10, files.length); u32(end, 12, csize); u32(end, 16, offset);
+  const out = new Uint8Array(offset + csize + 22); let p = 0;
+  for (const a of parts.concat(central, [end])) { out.set(a, p); p += a.length; }
+  return out;
+}
+
+export function exportXlsx(R, out) {
+  fs.mkdirSync(path.dirname(path.resolve(out)), {recursive: true});
+  fs.writeFileSync(out, xlsxBytes(reportSheets(R)));
+  return path.resolve(out);
+}
+
 // ---------- 畫面：assets/report/viewer.html（固定檔）＋ 啟動資料 ----------
 const VIEWER = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'report', 'viewer.html');
 export function renderViewer(boot) {
   const html = fs.readFileSync(VIEWER, 'utf8');
   const json = JSON.stringify(boot).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
   return html.split('<script type="application/json" id="adf-boot">null</script>').join(`<script type="application/json" id="adf-boot">${json}</script>`)
-    .split('/*ADF:COMPARE*/').join(`var compareReports=${compareReports.toString()};`);
+    .split('/*ADF:COMPARE*/').join([compareReports, traceIndex, reportSheets, xlsxBytes].map(f => `var ${f.name}=${f.toString()};`).join('\n'));
 }
 
 // 匯出離線單檔：內嵌所有快照；沒有快照時內嵌一份當下計算、未保存的資料
@@ -556,7 +759,7 @@ export function openInBrowser(file, {platform = process.platform, spawnImpl = sp
 
 const isMain = () => { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
 const COMMANDS = ['open', 'serve', 'snapshot', 'list', 'prune'];
-const USAGE = '用法：node report.mjs <project> [open|serve|snapshot|list|prune] [--module <id>] [--next <module>=<skill>]... [--label <文字>] [--keep <n>] [--out <file.html>] [--json] [--no-git] [--no-open] [--port <n>] [--idle <分鐘>]';
+const USAGE = '用法：node report.mjs <project> [open|serve|snapshot|list|prune] [--module <id>] [--next <module>=<skill>]... [--label <文字>] [--keep <n>] [--out <file.html>] [--xlsx <file.xlsx>] [--json] [--no-git] [--no-open] [--port <n>] [--idle <分鐘>]';
 const fmtTime = iso => { const t = new Date(iso); return Number.isNaN(t.getTime()) ? String(iso) : t.toLocaleString(); };
 const ageHours = iso => (Date.now() - new Date(iso).getTime()) / 3600000;
 
@@ -575,7 +778,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 if (process.argv[1] && isMain()) {
   const argv = process.argv.slice(2);
-  const takes = new Set(['--module', '--out', '--next', '--label', '--keep', '--port', '--idle']);
+  const takes = new Set(['--module', '--out', '--xlsx', '--next', '--label', '--keep', '--port', '--idle']);
   const opt = k => argv.flatMap((a, i) => a === k ? [argv[i + 1]] : []).filter(v => v !== undefined);
   const pos = argv.filter((a, i) => !a.startsWith('--') && !takes.has(argv[i - 1]));
   const [target, command = 'open'] = pos;
@@ -592,6 +795,9 @@ if (process.argv[1] && isMain()) {
     if (missing.length) throw new Error(`找不到 Module：${missing.join('、')}`);
     if (argv.includes('--json')) {
       console.log(JSON.stringify(buildReport(project, {modules, git, next}), null, 2));
+    } else if (opt('--xlsx').length) {
+      const out = exportXlsx(buildReport(project, {modules, git, next}), opt('--xlsx')[0]);
+      console.log(`已匯出 Excel（當下計算，不建立報表資料）：${out}`);
     } else if (opt('--out').length) {
       const r = exportHtml(project, opt('--out')[0], {git, next, module});
       console.log(`已匯出 ADF 進度報表（內嵌 ${r.count} 份資料，離線可開、無法更新）：${r.out}`);
