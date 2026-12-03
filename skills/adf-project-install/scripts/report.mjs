@@ -93,6 +93,62 @@ export function nextHint({manifest, progress, gate}) {
   return {skill: 'adf-develop', reason: first ? `結案預檢 ${first.id} ${first.name} 阻擋` : '依實際 Artifact 判斷下一個合法 Stage'};
 }
 
+// ---------- 資料表與功能（design/design.md 的「Table Usage」表；core/module-format.md 10.5） ----------
+// 每列一個「資料表 × 功能」：來源 EXISTING（現行）／NEW（本次額外新增）、操作 C／R／U／D、功能 ID、用途、限制。
+// 只讀設計文件中寫明的內容，不掃描程式或 SQL；格式不符的列記在 issues，不中斷報表。
+export const TABLE_OPS = ['C', 'R', 'U', 'D'];
+const TABLE_COLS = {
+  table: /^(資料表|table)$/i, source: /^(來源|source)$/i, ops: /^(操作|crud|operations?)$/i,
+  features: /^(功能|feature|features)$/i, purpose: /^(用途|purpose)$/i, limits: /^(限制|limits?|constraints?)$/i,
+};
+const SOURCE_WORDS = {EXISTING: 'EXISTING', '現行': 'EXISTING', NEW: 'NEW', '新增': 'NEW', '額外': 'NEW'};
+const OP_WORDS = {'新增': 'C', '查詢': 'R', '讀取': 'R', '修改': 'U', '更新': 'U', '刪除': 'D'};
+const cells = line => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim().replace(/^`(.*)`$/, '$1'));
+
+export function parseTableUsage(md) {
+  const lines = String(md).replace(/^\uFEFF/, '').replace(/<!--[\s\S]*?-->/g, m => m.replace(/[^\n]/g, '')).split(/\r?\n/);
+  const start = lines.findIndex(l => /^#{2,4}\s*(Table Usage|資料表使用)(?![A-Za-z])/i.test(l.trim()));
+  const rows = [], issues = [];
+  if (start < 0) return {found: false, rows, issues};
+  let header = null;
+  for (let i = start + 1; i < lines.length; i++) {
+    const raw = lines[i].trim();
+    if (/^#{1,4}\s/.test(raw)) break;
+    if (!raw.startsWith('|')) { if (header && raw) break; continue; }
+    const c = cells(raw);
+    if (!header) {
+      header = {};
+      c.forEach((h, k) => { for (const [key, re] of Object.entries(TABLE_COLS)) if (re.test(h) && header[key] === undefined) header[key] = k; });
+      if (header.table === undefined || header.ops === undefined) { issues.push({line: i + 1, message: 'Table Usage 表頭缺少「資料表」或「操作」欄'}); return {found: true, rows, issues}; }
+      continue;
+    }
+    if (c.every(x => /^:?-{2,}:?$/.test(x) || x === '')) continue;
+    const v = key => header[key] === undefined ? '' : (c[header[key]] ?? '');
+    const table = v('table');
+    if (!table || /^(CHANGE_ME|<.*>)$/.test(table)) continue;
+    const srcRaw = v('source'), source = SOURCE_WORDS[srcRaw.toUpperCase()] || SOURCE_WORDS[srcRaw] || null;
+    const opsRaw = v('ops'), ops = [];
+    for (const tok of opsRaw.split(/[\s,、／/+]+/).filter(Boolean)) {
+      if (OP_WORDS[tok]) ops.push(OP_WORDS[tok]);
+      else if (/^[CRUD]+$/i.test(tok)) ops.push(...tok.toUpperCase());
+      else issues.push({line: i + 1, message: `${table}：無法辨識的操作「${tok}」（只接受 C、R、U、D）`});
+    }
+    const uniq = TABLE_OPS.filter(o => ops.includes(o));
+    if (!uniq.length) issues.push({line: i + 1, message: `${table}：未填操作（C／R／U／D）`});
+    if (!source) issues.push({line: i + 1, message: `${table}：來源「${srcRaw || '（未填）'}」不是 EXISTING（現行）或 NEW（額外新增）`});
+    const purpose = v('purpose');
+    if (!purpose) issues.push({line: i + 1, message: `${table}：未填用途`});
+    rows.push({table, source, ops: uniq, features: v('features').split(/[\s,、]+/).filter(Boolean), purpose, limits: v('limits'), line: i + 1});
+  }
+  return {found: true, rows, issues};
+}
+
+function moduleTables(dir) {
+  const p = path.join(dir, 'design', 'design.md');
+  if (!fs.existsSync(p)) return {file: null, found: false, rows: [], issues: []};
+  return {file: 'design/design.md', ...parseTableUsage(fs.readFileSync(p, 'utf8'))};
+}
+
 function idBreakdown(defs) {
   const out = {};
   for (const [id, d] of defs || []) {
@@ -109,7 +165,7 @@ function moduleReport(project, dir, opts) {
   const ver = path.join(dir, 'verification');
   if (fs.existsSync(ver)) for (const f of fs.readdirSync(ver).filter(f => /^acceptance-.+\.md$/.test(f)).sort())
     files.push({file: `${rel}/verification/${f}`, label: `驗收清單 ${f.slice(11, -3)}`, exists: true});
-  const base = {id: path.basename(dir), path: rel, files};
+  const base = {id: path.basename(dir), path: rel, files, tables: moduleTables(dir)};
   let r;
   try { r = checkModule(dir, {project, git: opts.git, gate: true, rerunHooks: false}); }
   catch (e) { return {...base, fatal: e instanceof YamlError ? `manifest.yaml 超出支援的 YAML 範圍：${e.message}` : e.message}; }

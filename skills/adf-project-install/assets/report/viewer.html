@@ -60,6 +60,9 @@ header .top{display:flex;justify-content:space-between;align-items:center;gap:8p
 .foot{color:var(--muted);font-size:12px;margin:8px 0 24px}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px}
 .grid2{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+.op{display:inline-block;min-width:20px;text-align:center;border-radius:4px;font-size:12px;font-weight:bold;color:#fff;padding:0 4px}.op-C{background:var(--done)}.op-R{background:var(--accent)}.op-U{background:var(--review)}.op-D{background:var(--failed)}
+@media (max-width:600px){.crud thead{display:none}.crud tr{display:block;border-bottom:1px solid var(--line);padding:6px 0}.crud td{display:block;border:0;padding:2px 8px;min-width:0!important}.crud td.none{display:none}.crud td[data-l]::before{content:attr(data-l);display:block;font-size:12px;color:var(--muted)}}
+.uses{list-style:none;padding:0;margin:0}.uses li{margin:2px 0;overflow-wrap:anywhere}.crud td{min-width:90px}.crud td:first-child{min-width:140px}
 @media (max-width:600px){.dual{grid-template-columns:72px minmax(0,1fr) 84px;font-size:13px}}
 </style>
 </head>
@@ -188,9 +191,42 @@ function detail(R,id,snap){var m=R.modules.filter(function(x){return x.id===id;}
   (m.blockers.length?'<h2 style="margin-top:16px">Blockers</h2><ul>'+m.blockers.map(function(b){return '<li>'+e(b)+'</li>';}).join('')+'</ul>':'')+'</div>'+
   '<div class="grid2"><div class="card"><h2>覆蓋率（只計已核准的 TC）</h2>'+cov+'</div><div class="card"><h2>測試執行（已核准的 TC '+x.total+' 個）</h2>'+donut([['PASS',x.PASS,'var(--done)'],['FAIL',x.FAIL,'var(--failed)'],['NOT_RUN',x.NOT_RUN,'var(--pending)'],['BLOCKED',x.BLOCKED,'#7a1f1a'],['結果不明',x.UNCERTAIN,'var(--review)'],['未記錄',x.NOT_RECORDED,'#8a63d2']],'測試執行結果')+'</div></div>'+
   '<div class="grid2"><div class="card"><h2>結案預檢 G-01～G-13</h2>'+gates+'</div><div class="card"><h2>ID 狀態分布</h2>'+(ids||'<p class="empty">沒有 ID</p>')+legend+'</div></div>'+
-  '<div class="card"><h2>檢查發現</h2>'+findings+'</div><div class="card"><h2>檔案</h2>'+files+'</div>';}
+  '<div class="card"><h2>檢查發現</h2>'+findings+'</div>'+moduleTablesCard(m)+'<div class="card"><h2>檔案</h2>'+files+'</div>';}
 function treeHtml(nodes,R){return '<ul class="tree">'+nodes.map(function(n){return n.children?'<li><details'+(n.path.split('/').length<3?' open':'')+'><summary>📁 '+e(n.name)+(n.path.indexOf('modules/')===0&&n.path.split('/').length===2&&R&&R.modules.some(function(m){return m.path===n.path;})?' · <a href="#m/'+encodeURIComponent(n.name)+'">報表</a>':'')+'</summary>'+treeHtml(n.children,R)+'</details></li>':'<li>📄 '+link(n.path,n.name)+'</li>';}).join('')+'</ul>';}
-function sitemapView(tree,R){return '<div class="grid2"><div class="card"><h2>報表頁面</h2><ul class="tree">'+VIEWS.map(function(v){return '<li><a href="#'+v[0]+'">'+v[1]+'</a></li>';}).join('')+
+// ---------- 資料表與功能（design/design.md 的 Table Usage；只讀設計文件，不掃描程式或 SQL） ----------
+var OPS=[['C','新增'],['R','查詢'],['U','修改'],['D','刪除']],SRC={EXISTING:'現行',NEW:'額外新增'};
+function opTag(o){var n=OPS.filter(function(x){return x[0]===o;})[0];return '<span class="op op-'+o+'" title="'+e(n?n[1]:o)+'">'+e(o)+'</span>';}
+function srcTag(s){return s?'<span class="tag'+(s==='NEW'?' hist':'')+'">'+e(SRC[s]||s)+'</span>':'<span class="tag stale">來源未填</span>';}
+function tableIndex(R){var T={},order=[];(R&&R.modules||[]).forEach(function(m){((m.tables||{}).rows||[]).forEach(function(r){
+  var t=T[r.table]||(T[r.table]={table:r.table,src:{},ops:{C:[],R:[],U:[],D:[]},uses:[]});if(order.indexOf(r.table)<0)order.push(r.table);
+  t.src[r.source||'']=1;r.ops.forEach(function(o){t.ops[o].push({m:m,r:r});});t.uses.push({m:m,r:r});});});
+  return order.sort().map(function(k){var t=T[k];t.sources=Object.keys(t.src);return t;});}
+function useRef(u){return '<a href="#m/'+encodeURIComponent(u.m.id)+'">'+e(u.m.id)+'</a>'+(u.r.features.length?' <code class="small">'+e(u.r.features.join('、'))+'</code>':'');}
+function tablesCard(R){if(!R)return '';var mods=R.modules.filter(function(m){return !m.fatal||m.tables;});
+  if(R.modules.length&&R.modules.every(function(m){return !m.tables;}))return '<div class="card"><h2>資料表與功能（CRUD）</h2><p class="empty">這份資料產生時還不支援資料表關係，請按「更新資料」或切換到較新的版本。</p></div>';
+  var all=tableIndex(R),ts=sget('ts')||'ALL',to=sget('to')||'ALL';
+  var list=all.filter(function(t){return (ts==='ALL'||t.sources.indexOf(ts)>=0)&&(to==='ALL'||t.ops[to].length);});
+  var cnt=function(f){return all.filter(f).length;};
+  var miss=mods.filter(function(m){return m.tables&&(!m.tables.found||!m.tables.rows.length);});
+  var issues=[];mods.forEach(function(m){((m.tables||{}).issues||[]).forEach(function(i){issues.push({m:m,i:i});});});
+  var head='<div class="kpis">'+kpi('資料表',all.length)+kpi('現行',cnt(function(t){return t.sources.indexOf('EXISTING')>=0;}))+kpi('額外新增',cnt(function(t){return t.sources.indexOf('NEW')>=0;}))+
+    kpi('有新增／修改／刪除',cnt(function(t){return t.ops.C.length||t.ops.U.length||t.ops.D.length;}),'只查詢 '+cnt(function(t){return t.ops.R.length&&!t.ops.C.length&&!t.ops.U.length&&!t.ops.D.length;}))+kpi('格式問題',issues.length)+'</div>';
+  var flt='<div class="filters">'+[['ALL','全部來源'],['EXISTING','現行'],['NEW','額外新增']].map(function(k){return '<button data-ts="'+k[0]+'" class="'+(ts===k[0]?'on':'')+'">'+k[1]+'</button>';}).join('')+
+    '</div><div class="filters">'+[['ALL','全部操作']].concat(OPS).map(function(k){return '<button data-to="'+k[0]+'" class="'+(to===k[0]?'on':'')+'">'+(k[0]==='ALL'?k[1]:k[0]+' '+k[1])+' '+(k[0]==='ALL'?all.length:cnt(function(t){return t.ops[k[0]].length;}))+'</button>';}).join('')+'</div>';
+  var tbl=list.length?'<div class="scroll"><table class="table crud"><thead><tr><th>資料表</th>'+OPS.map(function(o){return '<th>'+opTag(o[0])+' '+o[1]+'</th>';}).join('')+'<th>用途與限制</th></tr></thead><tbody>'+list.map(function(t){
+      return '<tr><td><b>'+e(t.table)+'</b><br>'+t.sources.map(srcTag).join(' ')+'</td>'+OPS.map(function(o){var u=t.ops[o[0]];return '<td data-l="'+o[0]+' '+o[1]+'"'+(u.length?'':' class="none"')+'>'+(u.length?'<ul class="uses">'+u.map(function(x){return '<li>'+useRef(x)+'</li>';}).join('')+'</ul>':'<span class="muted">—</span>')+'</td>';}).join('')+
+      '<td data-l="用途與限制"><ul class="uses">'+t.uses.map(function(u){return '<li><b>'+e(u.m.id)+'</b> '+u.r.ops.map(opTag).join('')+' '+e(u.r.purpose||'（未填用途）')+(u.r.limits&&u.r.limits!=='—'?'<br><span class="small">⚠ 限制：'+e(u.r.limits)+'</span>':'')+'</li>';}).join('')+'</ul></td></tr>';}).join('')+'</tbody></table></div>'
+    :'<p class="empty">'+(all.length?'沒有符合條件的資料表':'還沒有 Module 在 design/design.md 填寫 Table Usage')+'</p>';
+  var foot=(miss.length?'<p class="small">尚未填寫 Table Usage：'+miss.map(function(m){return '<a href="#m/'+encodeURIComponent(m.id)+'">'+e(m.id)+'</a>'+(m.tables.file?'':'（沒有 design/design.md）');}).join('、')+'</p>':'')+
+    (issues.length?'<details><summary>格式問題 '+issues.length+' 筆</summary><ul class="small">'+issues.map(function(x){return '<li>'+link(x.m.path+'/'+x.m.tables.file,x.m.id+'/'+x.m.tables.file,x.i.line)+' '+e(x.i.message)+'</li>';}).join('')+'</ul></details>':'')+
+    '<p class="small muted">工具限制：只讀各 Module <code>design/design.md</code> 的「Table Usage」表，不掃描程式碼、SQL 或資料庫權限；實際存取以程式與 DB 權限為準。來源 EXISTING＝現行資料表、NEW＝本次額外新增。</p>';
+  return '<div class="card"><h2>資料表與功能（CRUD）</h2>'+head+flt+tbl+foot+'</div>';}
+function moduleTablesCard(m){var t=m.tables;if(!t)return '';
+  var rows=t.rows.length?'<div class="scroll"><table class="table"><thead><tr><th>資料表</th><th>來源</th><th>操作</th><th>功能</th><th>用途</th><th>限制</th></tr></thead><tbody>'+t.rows.map(function(r){
+    return '<tr><td><b>'+e(r.table)+'</b></td><td>'+srcTag(r.source)+'</td><td>'+(r.ops.map(opTag).join('')||'<span class="muted">—</span>')+'</td><td><code class="small">'+e(r.features.join('、')||'—')+'</code></td><td>'+e(r.purpose||'—')+'</td><td>'+e(r.limits||'—')+'</td></tr>';}).join('')+'</tbody></table></div>'
+    :'<p class="empty">'+(t.file?'design/design.md 尚未填寫 Table Usage':'尚未建立 design/design.md')+'</p>';
+  return '<div class="card"><h2>資料表（Table Usage）</h2>'+rows+(t.issues.length?'<ul class="small">'+t.issues.map(function(i){return '<li>'+link(m.path+'/'+t.file,t.file,i.line)+' '+e(i.message)+'</li>';}).join('')+'</ul>':'')+'</div>';}
+function sitemapView(tree,R){return tablesCard(R)+'<div class="grid2"><div class="card"><h2>報表頁面</h2><ul class="tree">'+VIEWS.map(function(v){return '<li><a href="#'+v[0]+'">'+v[1]+'</a></li>';}).join('')+
   (R?'<li>Module 詳細<ul class="tree">'+R.modules.map(function(m){return '<li><a href="#m/'+encodeURIComponent(m.id)+'">'+e(m.id)+'</a> '+vbadge(m.fatal?'FATAL':m.gate.verdict)+'</li>';}).join('')+'</ul></li>':'')+'</ul></div>'+
   '<div class="card"><h2>專案檔案'+(SERVE?'':'（匯出時）')+'</h2>'+(tree.length?treeHtml(tree,R):'<p class="empty">沒有檔案</p>')+'</div></div>';}
 
@@ -300,7 +336,7 @@ function refresh(){if(!SERVE||!ALIVE||BUSY)return;BUSY=true;var prev=latestId();
     var s=r.snapshot;notice(r.created?'已新增一份資料（'+fmt(s.generated_at)+'）'+(r.pruned.length?'；已移除較舊的 '+r.pruned.length+' 份（自動保留最新 '+INFO.keep+' 份沒有標籤的資料）':''):'資料沒有變化，沿用 '+fmt(s.generated_at)+' 的版本。','ok');
     BUSY=false;var route=parse().route;if(route.indexOf('compare')===0)go('compare/'+(r.created&&prev?prev:(prevOf(r.id)||r.id))+'/'+r.id);else go(route);});})
   .catch(function(err){BUSY=false;if(isDown(err))down();else{notice('更新失敗：'+err.message,'warn');render();}});}
-document.addEventListener('click',function(ev){var t=ev.target.closest('[data-act],[data-go],[data-id],[data-vf],[data-lv],[data-cf],[data-tm]');if(!t)return;var d=t.dataset;
+document.addEventListener('click',function(ev){var t=ev.target.closest('[data-act],[data-go],[data-id],[data-vf],[data-lv],[data-cf],[data-tm],[data-ts],[data-to]');if(!t)return;var d=t.dataset;
   if(d.act==='refresh')return refresh();
   if(d.act==='swap'){return go('compare/'+($('cb').value)+'/'+($('ca').value));}
   if(d.act==='prevpair'){var L=latestId();return go('compare/'+(prevOf(L)||L)+'/'+L);}
@@ -308,7 +344,7 @@ document.addEventListener('click',function(ev){var t=ev.target.closest('[data-ac
   if(d.go)return go('overview',d.go===latestId()?null:d.go);
   if(d.tm){sset('tm',d.tm);return;}
   if(d.id&&!ev.target.closest('a'))return go('m/'+d.id,d.snap&&d.snap!==latestId()?d.snap:null);
-  if(d.vf){sset('vf',d.vf);render();}if(d.lv){sset('lv',d.lv);render();}if(d.cf){sset('cf',d.cf);render();}});
+  if(d.vf){sset('vf',d.vf);render();}if(d.lv){sset('lv',d.lv);render();}if(d.cf){sset('cf',d.cf);render();}if(d.ts){sset('ts',d.ts);render();}if(d.to){sset('to',d.to);render();}});
 document.addEventListener('keydown',function(ev){if(ev.key==='Enter'&&ev.target.dataset&&ev.target.dataset.go)go('overview',ev.target.dataset.go===latestId()?null:ev.target.dataset.go);});
 document.addEventListener('change',function(ev){var t=ev.target;
   if(t.id==='ver')return go(parse().route,t.value===latestId()?null:t.value);

@@ -8,7 +8,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {checkModule} from '../skills/adf-project-install/scripts/module-check.mjs';
 import {buildReport, renderViewer, exportHtml, stageProgress, nextHint, openCommand, openInBrowser, createSnapshot, listSnapshots, readSnapshot,
-  pruneSnapshots, compareReports, snapshotId, startServer, checkPort, tree, SNAPSHOT_KEEP} from '../skills/adf-project-install/scripts/report.mjs';
+  pruneSnapshots, compareReports, snapshotId, startServer, checkPort, tree, parseTableUsage, SNAPSHOT_KEEP} from '../skills/adf-project-install/scripts/report.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(repo, 'skills/adf-project-install/scripts/report.mjs');
@@ -62,6 +62,35 @@ test('彙整多個 Module：壞掉的 manifest 不中斷整份報表', t => {
   assert.equal(r.snapshot, null);
   assert.equal(r.sitemap, undefined, '檔案樹改由伺服器即時提供，不放進資料');
   assert.throws(() => buildReport(project(t), {modules: ['nope']}), /找不到 Module：nope/);
+});
+
+test('資料表與功能：解析 design.md 的 Table Usage（現行／額外新增、CRUD、用途、限制），格式問題不中斷', t => {
+  const tpl = fs.readFileSync(path.join(repo, 'skills/adf-development-design/assets/design.md'), 'utf8');
+  assert.deepEqual(parseTableUsage(tpl), {found: true, rows: [], issues: []}, '範本的註解範例不計入');
+  const md = tpl.replace('|---|---|---|---|---|---|\n', '|---|---|---|---|---|---|\n' +
+    '| SYS_USER_ROLE | EXISTING | R | API-001、UI-002 | 查詢使用者權限 | 唯讀，由權限系統維護 |\n' +
+    '| `ORDER_AUDIT` | 新增 | 新增／查詢 | API-003 | 記錄異動 | — |\n' +
+    '| ORDER | 現行 | CRUDX | API-004 | | |\n');
+  const r = parseTableUsage(md);
+  assert.deepEqual(r.rows.map(x => [x.table, x.source, x.ops.join('')]), [['SYS_USER_ROLE', 'EXISTING', 'R'], ['ORDER_AUDIT', 'NEW', 'CR'], ['ORDER', 'EXISTING', '']]);
+  assert.deepEqual(r.rows[0].features, ['API-001', 'UI-002']);
+  assert.equal(r.rows[0].purpose, '查詢使用者權限');
+  assert.equal(r.rows[0].limits, '唯讀，由權限系統維護');
+  assert.ok(r.issues.some(i => /ORDER：無法辨識的操作「CRUDX」/.test(i.message)));
+  assert.ok(r.issues.some(i => /ORDER：未填用途/.test(i.message)));
+  assert.equal(r.issues[0].line, md.split('\n').findIndex(l => l.startsWith('| ORDER |')) + 1);
+  assert.equal(parseTableUsage('# Design\n## Database\n').found, false);
+  assert.match(parseTableUsage('### 資料表使用\n| 用途 |\n|---|\n').issues[0].message, /表頭缺少/);
+
+  const root = project(t);
+  write(root, 'modules/alpha/design/design.md', md);
+  const rep = buildReport(root, {git: false});
+  const [alpha, beta, broken] = rep.modules;
+  assert.equal(alpha.tables.file, 'design/design.md');
+  assert.equal(alpha.tables.rows.length, 3);
+  assert.deepEqual(beta.tables, {file: null, found: false, rows: [], issues: []});
+  assert.ok(broken.fatal && broken.tables, 'manifest 壞掉仍保留資料表資訊');
+  assert.ok(fs.readFileSync(path.join(repo, 'skills/adf-project-install/assets/report/viewer.html'), 'utf8').includes('資料表與功能（CRUD）'));
 });
 
 const at = (d, h) => new Date(Date.parse(d) + h * 3600000);
