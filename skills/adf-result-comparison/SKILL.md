@@ -22,7 +22,7 @@ description: 以程式逐欄比對 Legacy 與 Target 的正規化結果，依固
 |---|---|---|
 | Legacy Raw Result | `adf-legacy-baseline` 產出，含輸入、資料快照與執行時間 | 該案例判 `TEST_DATA_PROBLEM`；Legacy 無法執行時維持 `BLOCKED` |
 | Target Raw Result | `adf-new-test` 以相同 `TC-*` 產出 | 該案例判 `TEST_DATA_PROBLEM` |
-| 正規化結果 | `adf-result-normalization` 產出，記錄套用的 `MIG-*` | 停止，先執行 `adf-result-normalization` |
+| 正規化結果 | `adf-result-normalization` 產出，`comparison.md`「套用的 Migration Rule」記錄 `MIG-*` 與版本 | 停止，先執行 `adf-result-normalization` |
 | `spec/standards.md` | 列出本 Module 適用且 `APPROVED` 的 `MIG-*` | 未核准的 `MIG-*` 視為不存在 |
 | `analysis/legacy-behavior.md` | `LB-*` 清單（MIGRATION、RETROFIT_VERIFY 必要） | 停止，先執行 `adf-legacy-analysis`，或依「既有 Module 補填」處理 |
 | `verification/test-cases.md` | `TC-*` 的 `Source` 可追到 `LB-*` 或規則 | 追不到的案例列入報告 |
@@ -49,7 +49,7 @@ description: 以程式逐欄比對 Legacy 與 Target 的正規化結果，依固
    - 通過率 = 通過的 `LB-*` ÷ 已比對 `LB-*`。
    每個指標都寫出分子與分母（例如 `18／24（75%）`），分母為 0 時寫 `不適用`，不寫 100%。未涵蓋的高風險 `LB-*` 標 `REVIEW_REQUIRED`。涵蓋只代表該行為至少有一個案例驗證過，不代表所有分支與資料組合都測過。
 6. **結果不穩定**：同一案例重跑結果不同時，記錄每次結果並標 `REVIEW_REQUIRED`，不得取其中一次當作結果。
-7. **格式自檢與交付審查**：寫入 `verification/comparison.md` 後執行 `module-check.mjs` 依 `core/module-format.md` 核對 `TC-*`/`LB-*` 引用、分類合法值與涵蓋率口徑，無格式與斷鏈錯誤再送 Result Comparison Human Gate。Human 確認分類後才把 manifest `status.verification.comparison` 改為 `done`；`MIGRATION_DEFECT` 交 `adf-verification-fix`，RETROFIT_VERIFY 經 Human 決定後另開 `CHANGE`。
+7. **格式自檢與交付審查**：寫入 `verification/comparison.md` 後執行 `module-check.mjs` 依 `core/module-format.md` 核對 `TC-*`/`LB-*` 引用、分類合法值與涵蓋率口徑，且沒有 `S-07`（套用的 `MIG-*` 版本過期或缺漏）、`S-08`（`APPROVED_BEHAVIOR_CHANGE` 依據不足），無格式與斷鏈錯誤再送 Result Comparison Human Gate。Human 確認分類後才把 manifest `status.verification.comparison` 改為 `done`；`MIGRATION_DEFECT` 交 `adf-verification-fix`，RETROFIT_VERIFY 經 Human 決定後另開 `CHANGE`。
 
 ## 輸出
 - `verification/comparison.md`：比對摘要、差異清單、分類統計、涵蓋率與未涵蓋 `LB-*`、比對指令。
@@ -59,7 +59,7 @@ description: 以程式逐欄比對 Legacy 與 Target 的正規化結果，依固
 ## 完成條件
 - 每個 `TC-*` 都有分類，沒有未分類的差異。
 - 每個 `PASS` 都有兩邊的 Raw Result 與比對紀錄，不是只看其中一邊。
-- 每個 `APPROVED_BEHAVIOR_CHANGE` 都引用 `APPROVED` 的 `MIG-*`。
+- 每個 `APPROVED_BEHAVIOR_CHANGE` 都在「依據」引用 `APPROVED` 且 `spec/standards.md` 標為適用的 `MIG-*`；「套用的 Migration Rule」的版本與規範現行版本一致。
 - 報告列出整體涵蓋率、高風險涵蓋率、通過率（含分子與分母）、`UNKNOWN` 數量與未涵蓋的 `LB-*`；高風險未涵蓋項目已交 Human 決定。
 - Result Comparison Human Gate 已明確確認。
 

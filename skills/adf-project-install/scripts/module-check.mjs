@@ -2,6 +2,7 @@
 // ADF Module 檢查工具：格式與 SQL／Secret（L-*）、manifest 結構（M-*）、連結與版控差異（R-*）、專案自訂 Hook（H-*）檢查，以及覆蓋率與結案預檢。
 // 規則依共用規範 core/module-format.md；不修改任何 Artifact，也不判定核准。
 // 例外：--gate 時依專案 standards/hooks.md 重新執行必要的指令型 Hook（hooks.mjs），結果寫入 verification/hooks.md。
+// 專案規範的漂移與版本落差（S-*）由 standards-impact.mjs 的 standardsChecks 檢查，結果併入 G-12／G-08。
 // 用法：node module-check.mjs <module-dir> [--project <專案根目錄>] [--json] [--no-git] [--gate]
 // exit code：0 沒有 ERROR；1 有 ERROR；2 工具無法執行（找不到 Module、manifest 超出 YAML 子集等）
 // --gate（結案預檢）：0 READY；1 BLOCKED；3 HUMAN_REQUIRED；2 工具無法執行
@@ -11,6 +12,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {hookChecks} from './hooks.mjs';
+import {readStandards, standardsChecks} from './standards-impact.mjs';
 
 export const FORMAT = 1;
 
@@ -101,6 +103,8 @@ function git(cwd, args) {
 
 // ---------- Markdown（草案 1.2） ----------
 const norm = s => String(s ?? '').replace(/\s+/g, '').toLowerCase();
+// Rule 章節：標題後可接括號說明，例如「## Migration Rules（Normalization／Comparison 依據）」
+const sectionPrefix = section => RULE_SECTIONS[norm(String(section ?? '').replace(/\s*[（(].*$/, ''))] ?? null;
 const blank = v => v === '' || v === '—' || v === '-';
 
 function cells(line) {
@@ -300,6 +304,8 @@ export function parseYaml(text) {
 const C = (names, o = {}) => ({names, ...o});
 const REF = (prefixes, o = {}) => ({ref: prefixes, ...o});
 const STATUS = C(['Status', '狀態'], {req: true, enum: ART_STATUS});
+// ID 欄過半是 MIG-* 的表格視為 Migration Rule 表
+const migTable = (p, t) => { const n = t.rows.filter(r => /^MIG-/.test(r.cells[p.id] || '')).length; return n > 0 && n * 2 >= t.rows.length; };
 
 const ARTIFACTS = [
   {file: 'spec/requirements.md', tables: [{
@@ -309,8 +315,19 @@ const ARTIFACTS = [
     cols: {id: C(['ID', '編號', 'REQ']), name: C(['名稱', 'Title', 'Name', '需求', '標題', '說明', 'Description', '描述'], {req: true}), status: STATUS},
   }]},
   {file: 'spec/rules.md', tables: [{
+    // 模組層 Migration Rule（v5.7.1）：「## Migration Rules」章節、ID 欄為 MIG-*；專案共用的 MIG Standard 另在 standards/
+    name: 'Migration Rule',
+    select: (p, t) => 'id' in p && migTable(p, t),
+    define: {col: 'id', prefixes: ['MIG'], bySection: true},
+    cols: {
+      id: C(['ID', '編號']), rule: C(['規則', 'Rule', 'Normalization', '正規形'], {req: true}),
+      basis: C(['依據 Standard', '依據', 'Standard'], REF(['DEV', 'MIG', 'REQ', 'LB', 'BR', 'VAL', 'Q', 'UI'], {freeText: true})),
+      condition: C(['適用條件', '適用']), legacy: C(['Legacy 表示']), target: C(['Target 表示']), verify: C(['驗證方式']),
+      source: C(['Source', '來源'], REF(['REQ', 'LB'], {baseline: true})), status: STATUS,
+    },
+  }, {
     name: 'Rule',
-    select: (p, t) => 'id' in p && ('expected' in p || ('rule' in p && t.rows.some(r => /^(?:BR|VAL|Q|UI|MIG)-/.test(r.cells[p.id] || '')))),
+    select: (p, t) => 'id' in p && !migTable(p, t) && ('expected' in p || ('rule' in p && t.rows.some(r => /^(?:BR|VAL|Q|UI|MIG)-/.test(r.cells[p.id] || '')))),
     define: {col: 'id', prefixes: RULE_PREFIXES, bySection: true},
     cols: {
       id: C(['ID', '編號']), rule: C(['規則', 'Rule', '名稱'], {req: true}),
@@ -384,7 +401,15 @@ const ARTIFACTS = [
   {file: 'verification/comparison.md', tables: [{
     name: '差異清單',
     select: p => 'tc' in p && 'cls' in p,
-    cols: {tc: C(['TC'], {req: true, ...REF(['TC'], {single: true})}), lb: C(['LB'], REF(['LB'])), cls: C(['分類'], {req: true, enum: COMPARE_CLASS})},
+    cols: {
+      tc: C(['TC'], {req: true, ...REF(['TC'], {single: true})}), lb: C(['LB'], REF(['LB'])), cls: C(['分類'], {req: true, enum: COMPARE_CLASS}),
+      basis: C(['依據'], REF(['MIG', 'DEV', 'REQ', 'LB', 'BR', 'VAL', 'Q', 'UI'], {freeText: true})),
+    },
+  }, {
+    // v5.8.0：比對實際套用的 Migration Rule 與版本（S-07 判斷比對報告是否過期）
+    name: '套用的 Migration Rule',
+    select: p => 'mig' in p && 'version' in p && !('tc' in p),
+    cols: {mig: C(['MIG', 'Migration Rule'], {req: true, ...REF(['MIG'], {single: true})}), version: C(['版本', 'Version'])},
   }, {
     name: '未涵蓋的 Legacy 行為',
     select: p => 'lb' in p && 'risk' in p && !('tc' in p),
@@ -486,21 +511,12 @@ function findProject(moduleDir) {
   }
 }
 
-function loadStandards(root) {
-  const dir = root && path.join(root, 'standards');
-  if (!dir || !fs.existsSync(dir)) return null;
-  const map = new Map();
-  for (const f of walk(dir)) {
-    const text = fs.readFileSync(f, 'utf8').replace(/^﻿/, '');
-    const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
-    if (!fm) continue;
-    const get = k => (new RegExp(`^${k}:\\s*(.*?)\\s*$`, 'm').exec(fm[1]) || [])[1]?.replace(/^['"]|['"]$/g, '');
-    const id = get('id');
-    if (!id) continue;
-    const subs = new Set(findIds(text.slice(fm[0].length)).filter(x => x.startsWith(`${id}-R`)));
-    map.set(id, {status: get('status') || '', file: path.relative(root, f).split(path.sep).join('/'), subs});
-  }
-  return map;
+// frontmatter 純量值：引號內取原值；未加引號時去掉行尾註解（YAML：# 前須有空白，例如 `id: DEV-X-001   # 說明`）
+export function fmValue(raw) {
+  if (raw === undefined) return undefined;
+  const q = /^(['"])(.*?)\1/.exec(raw);
+  if (q) return q[2];
+  return raw.replace(/(^|\s)#.*$/, '').trim();
 }
 
 // ---------- 主程式 ----------
@@ -540,17 +556,22 @@ export function checkModule(moduleDir, opts = {}) {
   };
   const sigOf = (head, cells, skip) => head.map((h, i) => (i === skip ? null : `${norm(h)}=${cells[i].replace(/\s+/g, ' ')}`)).filter(Boolean).sort().join('\u0001');
 
+  const unread = [];               // 沒被任何規格辨識的表格（FW-2：L-02 未讀取表格）
   for (const {file, text, spec} of files) {
     const found = new Set();
     for (const t of tables(text)) {
+      let matched = false;
       for (const ts of spec.tables) {
         const pos = colMap(t.head, ts.cols);
         if (!ts.select(pos, t)) continue;
+        matched = true;
         found.add(ts.name);
-        const legacyRuleOrTc = (ts.name === 'Rule' && !('expected' in pos)) || (ts.name === 'Test Case' && !('status' in pos) && !('source' in pos));
+        // 舊寫法相容：Rule 表沒有「預期行為」、Migration Rule 表沒有 Legacy／Target 表示、Test Case 表沒有 Status 與 Source 時，不強制 Source／Status
+        const legacyRuleOrTc = (ts.name === 'Rule' && !('expected' in pos)) || (ts.name === 'Migration Rule' && !('legacy' in pos) && !('target' in pos))
+          || (ts.name === 'Test Case' && !('status' in pos) && !('source' in pos));
         for (const [k, c] of Object.entries(ts.cols))
           if ((c.req || k === ts.define?.col) && !(k in pos) && !(legacyRuleOrTc && ['source', 'status'].includes(k))) add('ERROR', 'L-02', file, t.line, null, `「${ts.name}」表格缺少必要欄位「${c.names[0]}」`);
-        const sectionPrefix = ts.define?.bySection ? RULE_SECTIONS[norm(t.section)] : null;
+        const secPrefix = ts.define?.bySection ? sectionPrefix(t.section) : null;
         for (const r of t.rows) {
           if (r.cells.length !== t.head.length) { add('ERROR', 'L-01', file, r.line, null, `欄數 ${r.cells.length} 與標題列 ${t.head.length} 不同（儲存格中的 | 要寫成 \\|）`); continue; }
           const v = k => (k in pos ? r.cells[pos[k]] : '');
@@ -561,7 +582,7 @@ export function checkModule(moduleDir, opts = {}) {
             rowId = v(ts.define.col);
             if (!ID_FULL.test(rowId)) { add('ERROR', 'L-03', file, r.line, rowId || null, `「${rowId || '（空白）'}」不是有效的識別碼`); continue; }
             const p = prefixOf(rowId);
-            if (sectionPrefix && p !== sectionPrefix) add('ERROR', 'L-06', file, r.line, rowId, `${rowId} 位於「${t.section}」章節，前綴應為 ${sectionPrefix}`);
+            if (secPrefix && p !== secPrefix) add('ERROR', 'L-06', file, r.line, rowId, `${rowId} 位於「${t.section}」章節，前綴應為 ${secPrefix}`);
             else if (!ts.define.prefixes.includes(p)) add('ERROR', 'L-03', file, r.line, rowId, `${file} 不能定義 ${p} 前綴的識別碼`);
             if (ts.define.fileScope) {
               const set = acDefs.get(file) || new Set(); acDefs.set(file, set);
@@ -616,6 +637,7 @@ export function checkModule(moduleDir, opts = {}) {
             add('ERROR', 'L-14', file, r.line, null, `適用為「${row.vals.applies}」時「理由」不可空白`);
         }
       }
+      if (!matched) unread.push({file, spec, t, found});
     }
     if (file === 'spec/rules.md') {
       const lines = text.split(/\r?\n/);
@@ -632,8 +654,8 @@ export function checkModule(moduleDir, opts = {}) {
         }
         headCount++;
         const id = m[1], line = i + 1, p = prefixOf(id);
-        const sectionPrefix = RULE_SECTIONS[norm(section)];
-        if (sectionPrefix && p !== sectionPrefix) add('ERROR', 'L-06', file, line, id, `${id} 位於「${section}」章節，前綴應為 ${sectionPrefix}`);
+        const secPrefix = sectionPrefix(section);
+        if (secPrefix && p !== secPrefix) add('ERROR', 'L-06', file, line, id, `${id} 位於「${section}」章節，前綴應為 ${secPrefix}`);
         let status = '', srcIds = [];
         const body = [m[2].trim()];
         for (let j = i + 1; j < lines.length && !/^#{1,6}\s/.test(lines[j]); j++) {
@@ -677,6 +699,32 @@ export function checkModule(moduleDir, opts = {}) {
     }
   }
 
+  // L-02：表格看起來是定義表（ID 欄多數是本檔應定義的 ID），但缺必要欄位而整張未被讀取；
+  // 只在這些 ID 沒有在其他地方定義時回報（引用既有 ID 的輔助表不報）
+  for (const {file, spec, t, found} of unread) {
+    for (const ts of spec.tables) {
+      if (ts.trace && !found.has(ts.name)) {
+        const pos = colMap(t.head, ts.cols);
+        const src = t.rows.filter(r => findIds(r.cells[0]).some(id => ['REQ', 'LB', ...RULE_PREFIXES].includes(prefixOf(id)))).length;
+        const tc = t.rows.some(r => r.cells.some(c => findIds(c).some(id => prefixOf(id) === 'TC')));
+        const missing = Object.entries(ts.cols).filter(([k, c]) => c.req && !(k in pos)).map(([, c]) => c.names[0]);
+        if (src * 2 >= t.rows.length && src && tc && missing.length) {
+          add('ERROR', 'L-02', file, t.line, null, `「${ts.name}」表格缺少必要欄位「${missing.join('」「')}」，整張表未被讀取（第 1 欄是 Source 識別碼、列中有 TC）`);
+          break;
+        }
+      }
+      if (!ts.define || ts.define.fileScope) continue;
+      const pos = colMap(t.head, ts.cols);
+      const i = ts.define.col in pos ? pos[ts.define.col] : 0;
+      const ids = t.rows.map(r => r.cells[i] ?? '').filter(c => ID_FULL.test(c) && ts.define.prefixes.includes(prefixOf(c)));
+      if (!ids.length || ids.length * 2 < t.rows.length || ids.some(id => defs.has(id))) continue;
+      const missing = Object.entries(ts.cols).filter(([k, c]) => (c.req || k === ts.define.col) && !(k in pos)).map(([, c]) => c.names[0]);
+      if (!missing.length) continue;
+      add('ERROR', 'L-02', file, t.line, null, `「${ts.name}」表格缺少必要欄位「${missing.join('」「')}」，整張表未被讀取（第 ${i + 1} 欄有 ${ids.length} 個 ${prefixOf(ids[0])}-* 識別碼，例如 ${ids[0]}）`);
+      break;
+    }
+  }
+
   // L-08：verification 文件中的 SQL 程式碼區塊（Cleanup 區塊另外判斷）
   for (const {file, text} of files) {
     if (!/^verification\/(functional-scenarios|test-cases|acceptance-.+)\.md$/.test(file)) continue;
@@ -712,7 +760,8 @@ export function checkModule(moduleDir, opts = {}) {
 
   // 專案 standards
   const project =opts.project ? path.resolve(opts.project) : findProject(dir);
-  const standards = loadStandards(project);
+  const std = readStandards(project);
+  const standards = std?.map ?? null;
   let stdSkipped = false;
   const stdLookup = id => {
     if (!standards) return undefined;
@@ -722,10 +771,15 @@ export function checkModule(moduleDir, opts = {}) {
     return parent && parent.subs.has(id) ? parent : null;
   };
 
+  // L-04：模組層 MIG 與專案 MIG Standard 使用相同 ID
+  if (standards) for (const [id, d] of defs) if (prefixOf(id) === 'MIG' && standards.has(id))
+    add('ERROR', 'L-04', d.file, d.line, id, `${id} 與專案 standards/ 的規範（${standards.get(id).file}）使用相同 ID；模組層 Migration Rule 請改用 MIG-<module-id>-NNN`);
+
   // R-01／R-09：引用
   for (const r of refs) {
     const p = prefixOf(r.id);
-    if (p === 'DEV' || p === 'MIG') {
+    // MIG-*：spec/rules.md「Migration Rules」章節的模組層定義優先，找不到才查專案 standards/
+    if ((p === 'DEV' || p === 'MIG') && !defs.has(r.id)) {
       const s = stdLookup(r.id);
       if (s === undefined) { stdSkipped = true; continue; }
       if (!s) add('ERROR', 'R-01', r.file, r.line, r.from, `「${r.col}」引用的 ${r.id} 在專案 standards/ 中不存在`);
@@ -750,6 +804,10 @@ export function checkModule(moduleDir, opts = {}) {
       if (s && s.status !== 'APPROVED') add('ERROR', 'R-06', r.file, r.line, id, `${id} 的狀態是 ${s.status || '（空白）'}，適用的規範必須是 APPROVED（${s.file}）`);
     }
   }
+
+  // S-01～S-09：專案規範的漂移、版本落差與比對報告（standards-impact.mjs）
+  const sc = standardsChecks({root: project, manifest, defs, rowsBy, read, std: manifest && opts.standards !== false ? std : null, gitEnabled: opts.git !== false});
+  findings.push(...sc.findings);
 
   // R-02：TC.Scenario ↔ FS.Related Test
   const live = list => list.filter(r => r.id && !r.removed);
@@ -824,7 +882,7 @@ export function checkModule(moduleDir, opts = {}) {
   // H-*：專案自訂 Hook（core/module-format.md 第 8 節）；--gate 時先重新執行必要的指令型 Hook
   let hookGate = null;
   if (manifest && opts.hooks !== false && project) {
-    const hc = hookChecks({root: fs.realpathSync(project), moduleDir: dir, manifest, gate: !!opts.gate, gitEnabled: opts.git !== false, platform: opts.platform});
+    const hc = hookChecks({root: fs.realpathSync(project), moduleDir: dir, manifest, gate: !!opts.gate, rerun: !!opts.gate && opts.rerunHooks !== false, gitEnabled: opts.git !== false, platform: opts.platform});
     findings.push(...hc.findings);
     hookGate = hc.gate;
   }
@@ -855,9 +913,11 @@ export function checkModule(moduleDir, opts = {}) {
     work_item: manifest?.work_item?.id ?? null,
     summary, findings,
     coverage: computeCoverage({defs, rowsBy, manifest}),
+    standards: sc.items,
   };
-  if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read, hookGate});
+  if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read, hookGate, stdGate: sc});
   Object.defineProperty(result, 'defs', {value: defs, enumerable: false}); // 供 R-05 讀 base_ref 版本用，不輸出
+  Object.defineProperty(result, 'standardsContext', {value: sc.context, enumerable: false}); // 供影響分析用，不輸出
   return result;
 }
 
@@ -866,7 +926,7 @@ export function checkModule(moduleDir, opts = {}) {
 // 工具只報告事實：結論為 READY 也只代表沒有找到阻擋項目，結案仍須 Human 在 Development Complete Gate 確認。
 export const GATE_STATES = {PASS: '通過', BLOCKED: '阻擋', HUMAN: '待確認', NOT_APPLICABLE: '不適用'};
 
-export function computeGate({manifest, defs, findings, coverage, read, hookGate = null}) {
+export function computeGate({manifest, defs, findings, coverage, read, hookGate = null, stdGate = null}) {
   const gates = [];
   const gate = (id, name, state, reasons = []) => gates.push({id, name, state, reasons: reasons.filter(Boolean)});
   const m = manifest || {};
@@ -957,6 +1017,10 @@ export function computeGate({manifest, defs, findings, coverage, read, hookGate 
     }
     if (l && state === 'PASS') g8.push(`整體涵蓋 ${l.overall.covered}／${l.overall.total}（${pct(l.overall)}）、高風險 ${l.high_risk.covered}／${l.high_risk.total}（${pct(l.high_risk)}）、通過 ${l.pass.covered}／${l.pass.total}`);
     if (l && l.overall.uncovered.length && state !== 'BLOCKED') g8.push(`未涵蓋（非高風險）：${list(l.overall.uncovered.filter(x => !l.high_risk.uncovered.includes(x)))}`);
+    // 規範：比對套用的 MIG 版本落差、APPROVED_BEHAVIOR_CHANGE 依據（S-07、S-08）
+    const sb = stdGate?.g08.blocked || [], sh = stdGate?.g08.human || [];
+    if (sb.length) { g8.push(`比對依據的 Migration Rule：${list(sb)}`); state = 'BLOCKED'; }
+    if (sh.length) { g8.push(`比對依據的 Migration Rule 待確認：${list(sh)}`); if (state === 'PASS') state = 'HUMAN'; }
     gate('G-08', 'Legacy 行為與結果比對', state, g8);
   } else gate('G-08', 'Legacy 行為與結果比對', 'NOT_APPLICABLE', ['不是 MIGRATION／RETROFIT_VERIFY']);
 
@@ -997,15 +1061,21 @@ export function computeGate({manifest, defs, findings, coverage, read, hookGate 
     gate('G-11', '驗收（Acceptance）', g11.length ? 'BLOCKED' : 'PASS', g11.length ? g11 : ['已由 Human 簽核通過']);
   }
 
-  // G-12 Standards 適用性衝突
+  // G-12 Standards 適用性與版本（CONFLICT，以及 S-01～S-06、S-09）
   const std = read('spec/standards.md');
   const conflicts = [];
   if (std !== null) for (const t of tables(std)) {
     const pos = colMap(t.head, {standard: C(['Standard', 'ID', '規範']), applies: C(['適用', 'Applicability'])});
     if ('standard' in pos && 'applies' in pos) for (const r of t.rows) if (r.cells[pos.applies] === 'CONFLICT') conflicts.push(r.cells[pos.standard]);
   }
-  gate('G-12', 'Standards 適用性', conflicts.length ? 'BLOCKED' : std === null ? 'HUMAN' : 'PASS',
-    conflicts.length ? [`有衝突、尚待 Human 決定：${list(conflicts)}`] : std === null ? ['沒有 spec/standards.md，請 Human 確認本 Module 不適用任何專案規範'] : ['沒有衝突']);
+  const loaded = !!stdGate?.context?.loaded;
+  const g12b = [...(conflicts.length ? [`有衝突、尚待 Human 決定：${list(conflicts)}`] : []), ...(stdGate?.g12.blocked || [])];
+  const g12h = stdGate?.g12.human || [];
+  if (g12b.length) gate('G-12', 'Standards 適用性與版本', 'BLOCKED', [...g12b, ...(g12h.length ? [`另有待 Human 確認：${list(g12h)}`] : [])]);
+  else if (g12h.length) gate('G-12', 'Standards 適用性與版本', 'HUMAN', g12h);
+  else if (std === null && !(loaded && !stdGate.context.applicable.length))
+    gate('G-12', 'Standards 適用性與版本', 'HUMAN', [loaded ? '沒有 spec/standards.md，請 Human 確認' : '沒有 spec/standards.md，請 Human 確認本 Module 不適用任何專案規範']);
+  else gate('G-12', 'Standards 適用性與版本', 'PASS', [std === null ? '專案沒有適用本 Work Type 的 APPROVED 規範' : loaded ? '沒有衝突；適用的規範都已依現行版本評估' : '沒有衝突（找不到專案 standards/，未檢查規範版本）']);
 
   // G-13 專案自訂 Hook
   if (hookGate) gates.push(hookGate);
@@ -1152,7 +1222,7 @@ export function computeCoverage({defs, rowsBy, manifest}) {
   for (const t of get('Traceability')) for (const tc of t.vals.test || [])
     for (const s of [...(t.vals.source || []), ...(t.vals.rule || []), ...(t.vals.fs || [])]) link(s, tc);
   for (const f of get('Functional Scenario')) if (f.id && !f.removed) for (const tc of f.vals.tests || []) link(f.id, tc);
-  for (const r of get('Rule')) if (r.id && !r.removed) for (const s of r.vals.source || []) for (const tc of tests.get(r.id) || []) link(s, tc);
+  for (const r of [...get('Rule'), ...get('Migration Rule')]) if (r.id && !r.removed) for (const s of r.vals.source || []) for (const tc of tests.get(r.id) || []) link(s, tc);
 
   const covered = id => [...(tests.get(id) || [])].some(tc => GOOD_TC.includes(tcStatus.get(tc)));
   const draftOnly = id => (tests.get(id)?.size || 0) > 0 && !covered(id);

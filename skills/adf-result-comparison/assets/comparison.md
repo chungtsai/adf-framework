@@ -32,8 +32,15 @@
 
 - 腳本：`verification/compare/<腳本>`
 - 指令：`<實際執行的指令>`
-- 正規化套用：`MIG-*`（版本）
 - 人工比對的案例與原因：無
+
+## 套用的 Migration Rule
+
+| MIG | 版本 | 來源 |
+|---|---|---|
+
+- 列出正規化與比對實際套用的每個 `MIG-*`：專案 `standards/` 的規範寫 frontmatter 的 `version`，Module `spec/rules.md` 的模組層規則寫 `—`。
+- 規範升版或新增適用的 `MIG-*` 後，`module-check.mjs` 會回報 `S-07`，需重跑 `adf-result-normalization` 與本 Stage。
 
 ## 差異清單
 
@@ -41,7 +48,7 @@
 |---|---|---|---|---|---|---|---|---|
 
 - 面向：畫面、API、DB 寫入、錯誤路徑、副作用。
-- 依據：引用的 `MIG-*`、規則 ID 或 `LB-*` 確定度。
+- 依據：引用的 `MIG-*`、規則 ID 或 `LB-*` 確定度；`APPROVED_BEHAVIOR_CHANGE` 必須引用 `APPROVED` 且本 Module 標為適用的 `MIG-*`（`S-08`）。
 - 處理：`MIGRATION_DEFECT` → `adf-verification-fix` 或另開 `CHANGE`；其他依 Human 決定。
 
 ## 未涵蓋的 Legacy 行為

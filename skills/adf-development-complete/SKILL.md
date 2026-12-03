@@ -24,7 +24,9 @@ description: 只有所有適用 Gate、Test、Traceability 與 Blocker 都完成
   - `exit 3`（`HUMAN_REQUIRED`）：列出所有 `HUMAN` 項目，交由 Human 逐項確認適用性或補做決策。
   - `exit 0`（`READY`）：呈現覆蓋率與預檢摘要後，進入最終 Human Completion Gate。
 - `--gate` 會重新執行專案 `standards/hooks.md` 登記的必要指令型 Hook（`G-13`，見 `core/module-format.md` 第 8 節）；`before:completion` 的流程型 Hook 需先依流程檔執行並記錄。
+- 呈現給 Human Completion Gate 前，以 `node <skill-root>/scripts/report.mjs <project> snapshot --label "結案 <module-id>"` 建立一份有標籤的報表資料（`core/module-format.md` 第 10 節，存於 `.adf/reports/snapshots/`，不會被自動清理），作為簽核證據與日後比較的基準點；需要附件時以 `--out <file.html>` 匯出離線單檔。報表不重新執行 Hook，結案判斷仍以上面的 `--gate` 結果為準。
 - 工具結論不等於核准；`L-08`（非 SELECT SQL）、`L-09`（Secret）、`G-02`/`G-05`/`G-06`（未核准／未定案／測試失敗）一律不得豁免。
+- `G-12` 會比對專案規範的現行版本：其他人在本 Work Item 期間新增或升版的規範（`S-03`／`S-04`／`S-06`）依 `change_policy` 阻擋或交 Human；MIGRATION 的 `G-08` 另檢查比對依據的 `MIG-*` 版本（`S-07`／`S-08`）。阻擋時依 `core/module-format.md` 9.5 回到最早受影響 Stage，不得只改版本欄。
 
 ## Functional Scenario Gate
 

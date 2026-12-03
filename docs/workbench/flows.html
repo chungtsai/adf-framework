@@ -1031,13 +1031,13 @@ src/leave/LeaveService.java
  caseT:'新增日期格式規範',caseD:'公司決定所有畫面日期一律顯示 yyyy-MM-dd，要知道哪些 Module 受影響。',
  summary:'STANDARD_CHANGE 是 Framework-level Trigger，不是 Work Type。先分析影響，依 Module 狀態決定下一步。',
  mf:['trigger: STANDARD_CHANGE','（不是 Work Type）'],
- caution:'影響分析不會自動修改 Module。NEW_WORK_ONLY 的規範不得強迫已完成的 Module 回補。',
+ caution:'影響分析不會自動修改 Module。NEW_WORK_ONLY 的規範不得強迫已完成的 Module 回補。沒有通知到的人也不會漏掉：其他 Module 結案時，module-check 的 G-12 會依 change_policy 檢查是否已依現行版本評估（S-03／S-04）。',
  stages:[
-  {sk:'adf-standard-authoring',t:'撰寫專案規範',d:'規範放在專案的 standards/。',p:['stdfile'],out:'standards/ 下的一份規範檔，有 id 與 status。',ex:'DEV-DATE-001 畫面日期一律 yyyy-MM-dd'},
+  {sk:'adf-standard-authoring',t:'撰寫專案規範',d:'規範放在專案的 standards/。',p:['stdfile'],out:'standards/ 下的一份規範檔，frontmatter 有 id、version、status、change_policy（可加 applies）。',ex:'DEV-DATE-001 畫面日期一律 yyyy-MM-dd'},
   {kind:'gate',sk:'Human Gate',t:'規範核准',d:'官方範例不是專案核准規範，不會自動套用。',out:'規範的 status 由 DRAFT 改為 APPROVED。',ex:'架構組核准 DEV-DATE-001'},
-  {sk:'adf-standard-impact-analysis',t:'分析對各 Module 的影響',d:'',p:['impact'],out:'影響報告：每個 Module 的狀態、嚴重度與建議。',ex:'加班申請：已完成 + REQUIRED → 建議建立 CHANGE'},
+  {sk:'adf-standard-impact-analysis',t:'分析對各 Module 的影響',d:'standards-impact.mjs --standard DEV-DATE-001 --write',p:['impact'],out:'standards/impact/DEV-DATE-001-1.0.md：每個 Module 的狀態、建議處理與最早受影響 Stage，Human 決策由 Human 填寫。',ex:'加班申請：已完成 + REQUIRED → 建議建立 CHANGE'},
   {kind:'branch',sk:'Change Policy',t:'依 Module 狀態選擇處理方式',d:'點一個選項看結果。',out:'依 Module 狀態決定下一步，不會自動修改。',ex:'見下方選項',options:[
-    ['進行中的 Module','回到最早受影響的 Stage 重新驗證。'],
+    ['進行中的 Module','manifest 設 revalidation.required: true，回到最早受影響的 Stage 重新驗證；結案時 G-12 確認已依現行版本評估。'],
     ['已完成 + REQUIRED','建議建立 CHANGE，trigger=STANDARD_CHANGE。'],
     ['已完成 + RECOMMENDED','回報給 Human 決定。'],
     ['NEW_WORK_ONLY','不強迫已完成的 Module 回補，只套用到新工作。']]},
@@ -1046,18 +1046,20 @@ src/leave/LeaveService.java
  files:{
   stdfile:`---
 id: DEV-DATE-001
+version: 1.0
 status: {S}
+change_policy: REQUIRED
 ---
 # 日期顯示格式
 - 畫面與匯出檔的日期一律顯示 \`yyyy-MM-dd\`
 - 適用：所有新開發與 CHANGE
-- 層級：REQUIRED`,
-  impact:`# 規範影響報告（DEV-DATE-001）
-| Module | 狀態 | 影響 | 建議 |
+- 規則改變時升 version，其他 Module 會出現 S-04 版本落差`,
+  impact:`# 規範影響分析：DEV-DATE-001 1.0
+| Module | 狀態 | 結果 | 建議處理 |
 |---|---|---|---|
-| leave-request 請假申請 | 已完成 | 已符合 | 不需處理 |
-| overtime-request 加班申請 | 已完成 | 民國年，REQUIRED | 建立 CHANGE，trigger=STANDARD_CHANGE |
-| leave-query 請假查詢 | 進行中（design） | 結果日期 | 回到 standards Stage 重新驗證 |
+| leave-request 請假申請 | 已完成 | 已依現行版本評估 | 不需處理 |
+| overtime-request 加班申請 | 已完成 | 未評估（REQUIRED） | 建立 CHANGE，trigger=STANDARD_CHANGE |
+| leave-query 請假查詢 | 進行中（design） | 未評估（REQUIRED） | revalidation，回到 standards Stage 重新驗證 |
 狀態：{S}`
  }},
 /* ---------------- 10 UNSURE ---------------- */

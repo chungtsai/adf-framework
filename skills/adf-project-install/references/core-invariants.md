@@ -65,3 +65,6 @@ Module 預設使用以下 Artifact（路徑相對於 Module 根目錄）：
 ## Standards
 - Project-wide Standards 放在專案 `standards/`。
 - 官方規範範例（authoring Skill 的 assets）不是專案核准規範，不自動套用。
+- 規範 frontmatter 必須有 `id`、`version`、`status`、`change_policy`，可加 `applies`（未寫時 `DEV-*` 適用全部 Work Type、`MIG-*` 只適用 `MIGRATION`）；規則內容、適用範圍或判定方式改變時必須升版。
+- 規範改為 `APPROVED` 或升版後，執行 `standards-impact.mjs <project> --standard <ID> --write` 產生 `standards/impact/<ID>-<version>.md`，由 Human 決定各 Module 的處理；格式與判定見 `core/module-format.md` 第 9 節。
+- Module 的 `spec/standards.md` 必須依規範現行版本評估每個適用的 `APPROVED` 規範並記錄版本；`module-check.mjs` 回報 `S-03`／`S-04`／`S-07` 時依 `change_policy` 回到最早受影響 Stage 重新驗證（manifest `revalidation`），不得只改版本欄或刪列消除差異。
