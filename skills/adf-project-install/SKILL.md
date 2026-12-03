@@ -14,6 +14,11 @@ description: 導入 ADF v5.1、將 v5.0 手動或 clone 導入轉為專案層級
 6. 執行 `VERIFY <project>`，確認資源完整、無版本混用、範本清理及保護資料未改變。失敗不可標示完成。
 7. 需要回復時執行 `RESTORE <project> <backup-id>`；回復前檢查新異動，遇到衝突停止。還原 Skill 版本依外部安裝前備份與原始來源紀錄，腳本不修改安裝工具 lockfile。
 
+## 專案自訂 Hook
+- 專案可在 `standards/hooks.md` 登記階段前後要執行的檢查（指令型：專案的 `.mjs`／bat／sh／ps1；流程型：依流程檔執行）。格式、插入點與判定見 `core/module-format.md` 第 8 節。
+- 執行與記錄：`node <本Skill>/scripts/hooks.mjs run <project> --module modules/<id> --at <插入點>`；流程型以 `record` 記錄；`module-check.mjs --gate` 會重新執行必要的指令型 Hook（`G-13`）。
+- 範例預設不安裝：`hooks.mjs sample <project>` 只列出；指定範例（或 `--all`）才寫入，寫入前詢問 `[y/N]`，一律 `DRAFT` 且全部停用。範例來源：`template/hooks/standards/hooks.md` 與同目錄的流程檔、腳本。
+
 ## 歸位與限制
 - 官方範本及 Review 唯一來源見 [資源清單](references/resources.json)。使用 `resolve <project> <resource-key>` 取得位置；本專案缺少來源或版本不相容時，提示 npx 安裝，不回退到全域，不跳過 Review。
 - 不保留官方或客製範本副本。舊 `.adf/templates/` 原版可備份後移除；未知或客製內容先由 Human 確認必要資訊已歸入 `standards/` 或需求文件，留下來源與目的雜湊紀錄，不能直接刪除。

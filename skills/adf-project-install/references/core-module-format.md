@@ -7,7 +7,7 @@
 閘門檢查由程式化的 `adf-project-install/scripts/module-check.mjs` 執行，確保同一 Module 的格式、ID 連結、覆蓋率與結案預檢結果一致且可重現。本規範只規範**程式需要讀取的部分**；表格以外的說明文字與補充章節不受限制。
 
 1. **向下相容**：既有 Module 範本表格原樣有效，不自動撤銷已核准狀態。
-2. **工具只報告事實**：`module-check.mjs` 只讀檔案，不改寫任何 Artifact，也不將任何項目標記為 `APPROVED`。
+2. **工具只報告事實**：`module-check.mjs` 不改寫任何 Artifact，也不將任何項目標記為 `APPROVED`。唯一例外是 `--gate` 會依專案 `standards/hooks.md` 重新執行必要的指令型 Hook，並把結果寫入 `verification/hooks.md`（第 8 節）。
 3. **單一解析器**：框架檢查工具與外部整合工具應依本規範或 `module-check.mjs --json`（format 1）解析。
 
 ## 1. 通用規則
@@ -50,7 +50,7 @@
 | `FS` | Functional Scenario | `verification/functional-scenarios.md` | `Scenario Format` 表格 `ID` 欄 |
 | `TC` | Test Case | `verification/test-cases.md` | 主表格 `ID` 欄 |
 | `AC` | 驗收項目 | `verification/acceptance-<work_item.id>.md` | 「驗收項目」表格 `AC ID` 欄（該檔內唯一） |
-| `DEV` `MIG` | 規範 | 專案 `standards/**/*.md` | frontmatter 的 `id`（可加引號；行尾 ` # 註解` 不算值）；子項為 `<id>-R<n>` |
+| `DEV` `MIG` | 規範 | 專案 `standards/**/*.md` | frontmatter 的 `id`（可加引號；行尾 ` # 註解` 不算值）；子項為 `<id>-R<n>`；其餘欄位見第 9 節 |
 | `REV-Q` | Review 問題 | 依 `review/question-schema.md` | — |
 
 - `MIG-*` 有兩種：只適用單一 Module 的寫在該 Module 的 `## Migration Rules`；跨 Module 共用的寫成專案 `standards/` 的 MIG Standard。引用 `MIG-*` 時先找 Module 內的定義，找不到才找專案 `standards/`；兩邊不可使用相同 ID。
@@ -78,12 +78,12 @@
 - **`spec/requirements.md`**：**ID**（`REQ`）、**名稱**、描述、Source、**Status**（相容標題寫法，混用回報 `WARN`）。
 - **`spec/rules.md`**：`## Business Rules`（`BR`）、`## Validation Rules`（`VAL`）、`## Query Rules`（`Q`）、`## UI Rules`（`UI`），欄位：**ID**、**規則**、條件、**預期行為**、Boundary、Evidence、**Source**（`REQ`/`LB`/`Approved Baseline`）、**Status**（相容標題寫法，混用回報 `WARN`）。
 - **`spec/rules.md` 的 `## Migration Rules`**（MIGRATION、RETROFIT_VERIFY）：**ID**（`MIG`）、依據 Standard（`DEV`/`MIG`，可寫原決議文字）、適用條件、Legacy 表示、Target 表示、**規則**（或 `Normalization`，寫正規形）、驗證方式、Source（`REQ`/`LB`/`Approved Baseline`）、**Status**。章節標題後可接括號說明（例如「Migration Rules（Normalization 依據）」）；只有「ID／規則／依據」的舊寫法照常讀取，不強制 Source、Status。
-- **`spec/standards.md`**：**Standard**（`DEV`/`MIG`，可含 `-R<n>`）、版本、**適用**（`適用`/`不適用`/`CONFLICT`）、**理由**（`不適用`/`CONFLICT` 必填）。
+- **`spec/standards.md`**：**Standard**（`DEV`/`MIG`，可含 `-R<n>`）、版本（評估時規範 frontmatter 的 `version`；空白或與現行不同回報 `S-04`）、**適用**（`適用`/`不適用`/`CONFLICT`）、**理由**（`不適用`/`CONFLICT` 必填）。專案每個適用本 Work Type 的 `APPROVED` 規範都要有一列（`S-03`），`不適用` 也要列出。
 - **`analysis/legacy-behavior.md`**：行為清單含 **ID**（`LB`）、**入口**、**類別**、**行為**、**證據位置**（`CONFIRMED` 必填）、**確定度**（`CONFIRMED`/`UNKNOWN`）、**風險**（`HIGH`/`NORMAL`）、規則、Status（選填，僅填 `REMOVED`）；盤點 8 類限填 `已檢查`/`不適用`/`無法取得`。
 - **`verification/functional-scenarios.md`**：**ID**（`FS`）、**Source**、Preconditions、Test Input、**User Flow**、**UI Expected**、Data Verification、Expected Data、**Related Test**（`TC`）、**Status**。
 - **`verification/test-cases.md`**：**ID**（`TC`）、**Source**、Scenario（`FS`）、Preconditions、Test Input、Steps、**Expected Result**、Verification（SQL 限 `SELECT`）、**Status**。
 - **`verification/traceability.md`**：**Source**（單一 ID）、Rule、Standard、Design、Functional Scenario、**Test**（單一 `TC` 或 `不適用`）、**Result**、Evidence（選填；依拆列轉換規則填寫時必填）。每列只放一個 Source 與一個 Test；舊寫法一列多 Test 回報 `WARN`（`L-10`）。
-- **`verification/comparison.md`**：差異清單含單一 `TC`、`LB`、`分類`；未涵蓋 Legacy 行為的 `LB` 須存在於 `legacy-behavior.md`。
+- **`verification/comparison.md`**：差異清單含單一 `TC`、`LB`、`分類`、依據（`APPROVED_BEHAVIOR_CHANGE` 必須引用 `APPROVED` 的 `MIG-*`，`S-08`）；「套用的 Migration Rule」表格含 **MIG**、版本（`S-07`）；未涵蓋 Legacy 行為的 `LB` 須存在於 `legacy-behavior.md`。
 - **`verification/acceptance-<work_item.id>.md`**：`AC ID`（功能 `AC-001` 起、回歸 `AC-101` 起）、`類型`（`功能`/`回歸`）、`來源 ID`、`對應測試與目前結果`、`結果`。
 - **`specification.md`**：Read Model，不定義 ID；引用不存在或 `REMOVED` 的 ID 回報 `WARN`（`R-08`）。
 
@@ -97,14 +97,17 @@
 ### 6.1 執行方式
 ```bash
 node <skill-root>/scripts/module-check.mjs modules/<module-id>          # 產出階段自檢與覆蓋率
-node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate   # 結案預檢（G-01～G-12）
+node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate   # 結案預檢（G-01～G-13）
 node <skill-root>/scripts/module-check.mjs modules/<module-id> --json   # 機器可讀 JSON（format 1）
+node <skill-root>/scripts/standards-impact.mjs <project> [--standard <ID>]   # 規範對所有 Module 的影響（第 9 節）
 ```
 
 - **格式（`L-01～L-14`）**：欄數、缺欄、ID 語法／重複、狀態值、前綴與章節、範圍寫法、`L-08` 非 `SELECT` 的 Verification SQL、`L-09` 疑似 Secret、`L-10` 單值欄多 ID、`L-11` 非 ID 文字、`L-12` 不允許前綴、`L-13` 混用寫法、`L-14` 必要欄空白。
 - **連結（`R-01～R-09`）**：ID 不存在、TC↔FS 不一致、孤兒 REQ/Rule/TC、`changes` 定義矛盾、`changes` 與 `base_ref` 實際差異不一致（`REVIEW_REQUIRED`）、引用未核准規範、狀態矛盾、`specification.md` 失效引用、有效列引用 `REMOVED`。
+- **專案自訂 Hook（`H-01～H-12`）**：見第 8 節；專案沒有 `standards/hooks.md` 或不是 `APPROVED` 時不檢查。
+- **規範漂移與版本落差（`S-01～S-09`）**：見第 9 節；找不到專案 `standards/` 時不檢查。
 - **覆蓋率**：計算 Requirement、Rule（BR/VAL/Q/UI）、Scenario、本次變更、Legacy 行為、驗收、執行結果；只計已核准（`APPROVED`/`VERIFIED`）TC；分母為 0 寫「不適用」，百分比無條件捨去。
-- **結案預檢（`G-01～G-12`）**：依序檢查格式與連結、Review/Approval、Blockers、Stage 狀態、未定案項目、測試執行結果、Traceability、Legacy 比對、Functional Scenario、規格書、驗收、Standards 適用性。
+- **結案預檢（`G-01～G-13`）**：依序檢查格式與連結、Review/Approval、Blockers、Stage 狀態、未定案項目、測試執行結果、Traceability、Legacy 比對（含比對依據的 `MIG-*` 版本，`S-07`／`S-08`）、Functional Scenario、規格書、驗收、Standards 適用性與版本（`CONFLICT` 與 `S-01～S-06`、`S-09`）、專案自訂 Hook。`G-01` 不計 `H-*`，由 `G-13` 判定。
 
 ### 6.2 強制檢核與 Exit Code 處置
 
@@ -121,11 +124,281 @@ node <skill-root>/scripts/module-check.mjs modules/<module-id> --json   # 機器
 
 | 分類 | 典型代碼 | 調整作法 | 紅線（禁止事項） |
 | --- | --- | --- | --- |
-| **A 類：純格式／寫法問題** | `L-01～L-03`、`L-06`、`L-13`、`L-14`、`M-01`、殘留範本範例列 | 內容與行為未變時直接修正排版、補標題欄或刪範例列；依 `core/invariants.md` 不登記 `work_item.changes`，不撤銷核准。 | 不得藉格式修正偷改需求或預期行為。 |
-| **B 類：追溯／紀錄未對齊** | `L-10`、`R-02`、`R-04`、`R-05`、`R-08`、`M-06`、`M-07` | 依可查證證據對齊並填寫 `Evidence` 欄；`R-05` 維持 `REVIEW_REQUIRED` 交 Human 確認。已完成 Module 走 Documentation Retrofit CHANGE。 | 嚴禁將舊列單一 Result 複製給拆開的多個 TC（查無證據填 `NOT_RUN`）；不得自動修正 `changes` 掩蓋 `R-05`。 |
-| **C 類：實質缺漏／合規風險** | `L-08`、`L-09`、`R-01`、`R-03`、`R-06`、`R-09`、`G-02/G-05/G-06/G-11` | **強制阻擋**，退回對應 Skill 補測、移除 Secret、修正 SQL 或補齊 Q&A，重走對應 Human Gate。 | 嚴禁刪列洗綠報告（刪除須保留列並標 `REMOVED`）；嚴禁弱化 Expected Result。 |
+| **A 類：純格式／寫法問題** | `L-01～L-03`、`L-06`、`L-13`、`L-14`、`M-01`、`H-01～H-03`、`S-02`、殘留範本範例列 | 內容與行為未變時直接修正排版、補標題欄或刪範例列；依 `core/invariants.md` 不登記 `work_item.changes`，不撤銷核准。 | 不得藉格式修正偷改需求或預期行為。 |
+| **B 類：追溯／紀錄未對齊** | `L-10`、`R-02`、`R-04`、`R-05`、`R-08`、`M-06`、`M-07`、`H-06`、`H-07`、`H-08`、`S-05`、`S-06` | 依可查證證據對齊並填寫 `Evidence` 欄；`R-05` 維持 `REVIEW_REQUIRED` 交 Human 確認。已完成 Module 走 Documentation Retrofit CHANGE。 | 嚴禁將舊列單一 Result 複製給拆開的多個 TC（查無證據填 `NOT_RUN`）；不得自動修正 `changes` 掩蓋 `R-05`。 |
+| **C 類：實質缺漏／合規風險** | `L-08`、`L-09`、`R-01`、`R-03`、`R-06`、`R-09`、`H-04`、`H-05`、`H-09`、`H-10`、`H-12`、`S-01`、`S-03`、`S-04`、`S-07`、`S-08`、`S-09`、`G-02/G-05/G-06/G-11/G-13` | **強制阻擋**，退回對應 Skill 補測、移除 Secret、修正 SQL 或補齊 Q&A，重走對應 Human Gate。 | 嚴禁刪列洗綠報告（刪除須保留列並標 `REMOVED`）；嚴禁弱化 Expected Result。 |
 
 ### 既有 Module 的漸進轉換
 - **新建 Module**：套用無範例列範本，各 Stage 自檢，結案前 `--gate` 不得為 `BLOCKED`。
-- **升版前 Active Work Item**：缺 5.5.0 欄位維持 `INFO`/`HUMAN`；A 類格式債務可經 Human 以「有條件通過」記入 `blockers` 轉後續 `CHANGE`，但 **`L-08`、`L-09`、`G-02`、`G-05`、`G-06` 一律不得豁免**。
+- **升版前 Active Work Item**：缺 5.5.0 欄位維持 `INFO`/`HUMAN`；A 類格式債務可經 Human 以「有條件通過」記入 `blockers` 轉後續 `CHANGE`，但 **`L-08`、`L-09`、`G-02`、`G-05`、`G-06`、`G-13` 一律不得豁免**（個別 Hook 的例外只能經 `WAIVED` 由 Human 核准）。
 - **已完成歷史 Module**：採「碰到才轉換（Touch-to-Migrate）」，維持既有核准不動，下次 `CHANGE` 修改該檔時順手正規化；或另開 **Documentation Retrofit CHANGE**（`behavior.change_allowed: false`），依序採信 `comparison.md`、自動化測試報告（含 TC ID）、測試管理系統紀錄、Human 簽核紀錄拆列並填入 `Evidence`，查無紀錄填 `NOT_RUN`，經 Traceability Human Gate 確認完成。
+
+## 8. 專案自訂 Hook（v5.8.0 起）
+
+專案可以在任一階段的前後插入自己的檢查。ADF 只規定登記格式、插入點、呼叫方式與判定規則；檢查內容（例如以 ASM 檢查 `.class`、呼叫公司既有的 bat／sh 工具、DBA 確認）由專案擁有。**沒有 `standards/hooks.md` 的專案行為與 v5.7.0 完全相同。**
+
+工具：`adf-project-install/scripts/hooks.mjs`（執行、記錄、安裝範例）與 `module-check.mjs`（`H-*`、`G-13`）。
+
+### 8.1 檔案
+
+| 檔案 | 位置 | 維護者 | 用途 |
+|---|---|---|---|
+| Hook 登記檔 | 專案 `standards/hooks.md` | Human | frontmatter `status: APPROVED` 才生效；「Hook 清單」表格 |
+| Hook 流程檔 | 專案 `standards/hooks/<名稱>.md` | Human | 給 AI 的執行說明：要讀什麼、失敗怎麼修正、要記錄什麼 |
+| Hook 腳本 | 專案內（建議 `tools/adf/hooks/`） | Human | 機械判定，以結束代碼回報 |
+| 執行紀錄 | Module `verification/hooks.md` | `hooks.mjs` | 第一次記錄時自動建立；只新增、不修改既有列 |
+| 執行 log | 專案 `.adf/hook-logs/<work_item>/` | `hooks.mjs` | 輸出最後 200 行、結果 JSON、異動檔案清單 |
+
+「Hook 清單」欄位（粗體為必要）：**Hook**（`HK-<名稱>-<nn>`）、**位置**（8.2）、**啟用**（`Y`／`N`）、**必要**（`Y`：未通過即阻擋；`N`：只產生 `WARN`）、**適用**（`NEW`、`CHANGE`、`MIGRATION` 的組合或 `全部`）、**說明**、流程（相對於 `standards/`）、指令（跨平台）、Windows 指令、Unix 指令、逾時（秒，預設 600）、Standard。三個指令欄都空白的是**流程型** Hook，`流程` 必填；其餘是**指令型**。
+
+### 8.2 插入點
+
+| 階段 | manifest `status` | 主要對應的 Skill |
+|---|---|---|
+| `analysis` | `analysis` | `adf-requirement-analysis`、`adf-business-rule`、`adf-query-analysis`、`adf-legacy-analysis`、`adf-target-analysis`、`adf-refactor-analysis`、`adf-security-analysis` |
+| `specification` | `specification` | `adf-screen-specification` |
+| `standards` | `standards` | `adf-standards-applicability` |
+| `prototype` | `prototype.status` | `adf-frontend-prototype`、`adf-prototype-review` |
+| `design` | `design` | `adf-development-design` |
+| `development` | `development.backend` 與 `development.frontend` | 兩者都完成才算完成 |
+| `development.backend` | `development.backend` | `adf-backend-development` |
+| `development.frontend` | `development.frontend` | `adf-frontend-development` |
+| `test_generation` | `verification.test_generation` | `adf-test-generation` |
+| `execution` | `verification.execution` | `adf-new-test` |
+| `security` | `verification.security` | `adf-security-verification` |
+| `legacy_baseline` | `verification.legacy_baseline` | `adf-legacy-baseline` |
+| `normalization` | `verification.normalization` | `adf-result-normalization` |
+| `comparison` | `verification.comparison` | `adf-result-comparison` |
+| `traceability` | `verification.traceability` | `adf-traceability-check` |
+| `acceptance` | `verification.acceptance` | `adf-acceptance-checklist` |
+| `completion` | 結案 | `adf-development-complete`（只有 `before:completion`） |
+
+- 插入點寫成 `before:<階段>` 或 `after:<階段>`。階段為 `not_applicable` 時該階段的 Hook 略過。
+- 階段完成（`done`／`passed`）時，其 `before:` 與 `after:` 都視為「已到達」；`before:completion` 只在 `--gate` 時到達。
+
+### 8.3 指令型 Hook 的呼叫規格
+
+- 指令欄是**專案內的腳本**加上固定參數（空白分隔，只允許英數與 `. _ / : = @ + , -`）；不經過 shell 字串，不支援引號、管線、重新導向。路徑不得含 `..` 或 symlink。
+- 依目前作業系統選擇：專用欄（Windows 指令／Unix 指令）優先，其次「指令」欄。依副檔名執行：`.mjs`／`.js` 以同一個 Node（任何作業系統）、`.bat`／`.cmd` 以 `cmd.exe /d /c`（只限 Windows）、`.ps1` 以 `powershell.exe`（Windows）或 `pwsh`（Linux／macOS）、`.sh` 以 `bash`（不支援 Windows）。**選出的指令在目前作業系統無法執行時為 `ERROR`，不會略過**；本機用 bat、CI 用 Linux 時，檢查邏輯改寫成 `.mjs`，或把邏輯放在 jar 等跨平台程式、bat／sh 只負責呼叫。
+- 工作目錄為專案根目錄；環境變數：`ADF_PROJECT`、`ADF_MODULE`、`ADF_WORK_ITEM`、`ADF_WORK_TYPE`、`ADF_HOOK`、`ADF_POSITION`、`ADF_BASE_REF`、`ADF_CHANGED_FILES`（`base_ref` 到工作目錄的異動檔案清單檔，一行一個、相對專案根目錄；沒有版控時為空檔）、`ADF_RESULT`（可寫入結果 JSON 的路徑）。
+- 結束代碼：`0` 為 `PASS`、`1` 為 `FAIL`，其他、逾時或無法啟動為 `ERROR`。
+- 結果 JSON（選用）：`{"format": 1, "summary": "…", "findings": [{"rule": "DEV-…-R1", "file": "…", "line": 1, "message": "…"}]}`；以結束代碼為準。
+
+### 8.4 執行與記錄
+
+```bash
+node <skill-root>/scripts/hooks.mjs run    <project> --module modules/<id> --at <插入點>   # 執行該插入點的指令型 Hook，列出流程型 Hook
+node <skill-root>/scripts/hooks.mjs run    <project> --module modules/<id> --all           # 所有已到達插入點
+node <skill-root>/scripts/hooks.mjs record <project> --module modules/<id> --hook <HK-*> --result PASS|FAIL|WAIVED|NOT_APPLICABLE --evidence <說明> [--approval <核准人與理由>]
+node <skill-root>/scripts/hooks.mjs list   <project> [--module modules/<id>]
+```
+
+- `run` 的 exit code：`0` 必要 Hook 都通過；`1` 有必要 Hook `FAIL`／`ERROR`（不得進入或標為完成）；`3` 有流程型 Hook 待執行或記錄；`2` 工具無法執行。
+- 指令型 Hook 的結果只能由 `run` 寫入；`record` 只用於流程型 Hook，以及經 Human 核准的豁免（`WAIVED`，`--approval` 必填）。
+- 執行紀錄欄位：**Work Item**、**Hook**、**位置**、**Result**（`PASS`、`FAIL`、`ERROR`、`WAIVED`、`NOT_RUN`、`NOT_APPLICABLE`）、**Commit**（HEAD；有未提交修改時加 `+dirty`）、時間、**執行者**（`hooks.mjs` 或 `AI`）、Evidence、核准。同一 Work Item、同一 Hook 以最後一列為準。
+
+### 8.5 檢查代碼與結案預檢
+
+| 代碼 | 條件 | 等級 |
+|---|---|---|
+| `H-01` | `hooks.md` 格式錯誤（缺欄、ID 重複、插入點不在清單、`Y`／`N`、適用、腳本類型、參數字元、逾時） | `ERROR` |
+| `H-02` | 流程型 Hook 沒有流程檔，或流程檔不存在 | `ERROR` |
+| `H-03` | 腳本不存在、在專案外或經過 symlink | `ERROR` |
+| `H-04` | 跳步：階段已完成但必要 Hook 沒有通過紀錄。Hook 在 `base_ref` 時已登記、或位置是 `before:completion` 時為 `ERROR`；本 Work Item 期間才登記時為 `WARN`（交 Human） | `ERROR`／`WARN` |
+| `H-05` | 指令型 Hook 的紀錄不是 `hooks.mjs` 寫入（`ERROR`）；紀錄的 Commit 不是目前 HEAD（`WARN`，結案時會重跑） | 依情況 |
+| `H-06` | `WAIVED` 沒有核准人與理由（`ERROR`）；有寫明時交 Human 確認（`WARN`） | 依情況 |
+| `H-07` | 本次範圍（`base_ref` → 工作目錄）內修改了 `hooks.md`、流程檔或 Hook 腳本 | `WARN`（交 Human） |
+| `H-08` | 本次範圍內 Hook 被刪除、啟用或必要改為 `N`、適用範圍縮小、位置或指令變更，或 `hooks.md` 被刪除、不再是 `APPROVED` | `WARN`（交 Human） |
+| `H-09` | 最後結果是 `FAIL` | 必要：`ERROR`；非必要：`WARN` |
+| `H-10` | 最後結果是 `ERROR`（含逾時、這個作業系統沒有指令） | 必要：`ERROR`；非必要：`WARN` |
+| `H-11` | 紀錄中有未登記的 Hook | `WARN` |
+| `H-12` | `--gate` 時 `adf-project-install` 的檔案與 `skills-lock.json` 的 `computedHash` 不同（`ERROR`）；本次範圍內修改了 `skills-lock.json`（`WARN`） | 依情況 |
+
+`G-13 專案自訂 Hook`：`--gate` 先重新執行所有已到達插入點（含 `before:completion`）的必要指令型 Hook，不採用既有紀錄；已核准豁免（`WAIVED`）的除外。有任何 `H-*` 的 `ERROR` 為 `BLOCKED`；有 `H-04`／`H-06`／`H-07`／`H-08`／`H-12` 的 `WARN`、必要流程型 Hook 的 `PASS` 或 `NOT_APPLICABLE`（工具無法判斷內容）時為 `HUMAN`；其餘為 `PASS`。
+
+只在本機執行只能偵測、無法保證：AI 與工具在同一個環境。需要強制時，在 CI 以 `skills-lock.json` 的 `ref` 對應的正式版工具執行 `--gate`，並把 `standards/hooks.md`、`standards/hooks/`、Hook 腳本目錄與 `skills-lock.json` 列入 CODEOWNERS。
+
+### 8.6 範例 Hook（預設不安裝）
+
+`adf-project-install/assets/hooks/` 提供三個範例：`HK-MYBATIS-01`（跨平台 `.mjs`，檢查 MyBatis `${}`）、`HK-ASM-01`（bat／sh 呼叫專案自行開發的 ASM 規則 jar）、`HK-DBA-01`（流程型，DBA 確認）。範例**不會**隨 `install`、`update`、`standards` 安裝，只能以獨立指令並指定範例安裝：
+
+```bash
+node <skill-root>/scripts/hooks.mjs sample <project>                                     # 只列出，不寫入
+node <skill-root>/scripts/hooks.mjs sample <project> HK-MYBATIS-01,HK-ASM-01 --dry-run   # 預覽
+node <skill-root>/scripts/hooks.mjs sample <project> HK-MYBATIS-01,HK-ASM-01             # 寫入前詢問 [y/N]；--yes 或 ADF_YES=1 略過
+node <skill-root>/scripts/hooks.mjs sample <project> --all
+```
+
+- 寫入的 `hooks.md` 一律 `status: DRAFT`、每個 Hook「啟用」為 `N`；Human 讀過腳本、啟用需要的 Hook、改成 `APPROVED` 後才生效。
+- 只新增：同路徑已存在就略過；`standards/hooks.md` 已存在時不修改，只印出所選範例的登記列。`.bat` 以 CRLF、其他以 LF 寫入；缺少 `.gitattributes` 設定時提示要加的行。
+- 沒有互動終端又沒有 `--yes` 時停止，不寫入。需要專案已安裝 ADF（有 `.adf/migration.json`）。
+
+## 9. 規範漂移與版本落差（v5.8.0 起）
+
+多人協作時，規範可能在其他人的 Work Item 進行中被新增或升版。工具以 Module 的 `spec/standards.md`、`comparison.md` 與專案 `standards/` 的現況比對，找出「沒有評估」與「依舊版本評估」的規範；誰先結案就由誰的結案預檢攔下，不依賴新增規範的人記得通知。
+
+工具：`adf-project-install/scripts/standards-impact.mjs`（跨 Module 影響分析、影響分析紀錄）與 `module-check.mjs`（`S-*`、`G-12`、`G-08`）。
+
+### 9.1 規範檔 frontmatter
+
+| 欄位 | 必要 | 說明 |
+|---|---|---|
+| `id` | 是 | `DEV-*` 或 `MIG-*`，專案內唯一（重複為 `S-01`） |
+| `version` | 是 | 數字分段（例如 `1.2`）；規則內容、適用範圍或判定方式改變時升版 |
+| `status` | 是 | 只有 `APPROVED` 參與檢查與適用性評估 |
+| `change_policy` | 是 | `REQUIRED`、`RECOMMENDED`、`NEW_WORK_ONLY`；空白或其他值視為 `REQUIRED` |
+| `applies` | 否 | `[NEW, CHANGE, MIGRATION]` 的子集或 `全部`；未寫時 `DEV-*` 適用全部、`MIG-*` 只適用 `MIGRATION` |
+
+缺少 `version`、`change_policy` 不合法、`applies` 有不允許的值，或檔案標題是規範 ID 卻沒有 frontmatter，回報 `S-02`。`standards/impact/` 與 `standards/hooks/` 不是規範。
+
+### 9.2 判定
+
+「適用」指 `status: APPROVED` 且 `applies` 含 Module 的 `work_item.type`。未評估（`S-03`）與版本落差（`S-04`、`S-07`）依 `change_policy` 決定結案預檢：
+
+| `change_policy` | 結案預檢 | 說明 |
+|---|---|---|
+| `REQUIRED` | `BLOCKED` | 不論規範何時核准，都必須依現行版本評估 |
+| `RECOMMENDED` | `HUMAN` | 由 Human 決定是否重新評估 |
+| `NEW_WORK_ONLY` | 依 `base_ref` | 本 Work Item 開始時（`base_ref`）已核准為現行版本：`BLOCKED`；開始後才核准或升版：不要求（`INFO`）；沒有版控或 `base_ref` 為 `null`：`HUMAN` |
+
+- `S-03` 在 `status.standards` 尚未完成時為 `INFO`（評估時一併處理）；標為 `not_applicable` 時交 Human。
+- 記錄的版本比現行版本新為 `ERROR`（規範退版或寫錯）。
+- 比對報告（`S-07`）只在 `status.verification.comparison` 完成後影響 `G-08`；進行中為 `INFO`。
+- `G-12`：有 `CONFLICT`、`S-01`、`BLOCKED` 等級的 `S-03`／`S-04`、`revalidation.required: true` 或 `S-09` 錯誤時為 `BLOCKED`；有 `HUMAN` 等級項目、`S-02`（適用或已引用的規範）、`S-05`、`S-06` 時為 `HUMAN`；專案沒有適用的 `APPROVED` 規範時為 `PASS`；找不到專案 `standards/` 且沒有 `spec/standards.md` 時為 `HUMAN`。
+
+### 9.3 檢查代碼
+
+| 代碼 | 條件 | 等級 |
+|---|---|---|
+| `S-01` | 兩個檔案的 frontmatter `id` 相同 | `ERROR` |
+| `S-02` | 規範 frontmatter 缺 `version`、`change_policy` 不合法、`applies` 有不允許的值、標題是規範 ID 卻沒有 frontmatter | `WARN` |
+| `S-03` | 適用的 `APPROVED` 規範沒有列在 `spec/standards.md` | `WARN`（未到 `standards` 階段或不要求時 `INFO`） |
+| `S-04` | `spec/standards.md` 的版本空白或與規範現行版本不同（含 `不適用` 列，適用範圍可能已改變）；版本比現行新為 `ERROR` | `WARN`／`ERROR` |
+| `S-05` | 標為適用的規範，其 `applies` 不含本 Module 的 Work Type | `WARN` |
+| `S-06` | 適用的規範在 `base_ref` 之後新增、改為 `APPROVED` 或升版，卻沒有 `standards/impact/<ID>-<version>.md` | `WARN` |
+| `S-07` | `comparison.md` 沒有「套用的 Migration Rule」表格、套用的 `MIG-*` 版本空白或與現行不同、標為適用的 `MIG-*` 沒有套用（`WARN`）；套用未核准的 `MIG-*` 或版本比現行新（`ERROR`） | `WARN`／`ERROR` |
+| `S-08` | `APPROVED_BEHAVIOR_CHANGE` 沒有「依據」欄、沒有引用 `MIG-*` 或引用未核准的 `MIG-*`（`ERROR`）；引用的 `MIG-*` 沒有在 `spec/standards.md` 標為適用（`WARN`） | `ERROR`／`WARN` |
+| `S-09` | `revalidation.required: true`（`WARN`，`G-12` 阻擋）；`revalidation.standards`、`work_item.trigger.standards` 的 ID 無效或不存在、`trigger.type: STANDARD_CHANGE` 卻沒有列出規範（`ERROR`） | `WARN`／`ERROR` |
+
+### 9.4 影響分析
+
+```bash
+node <skill-root>/scripts/standards-impact.mjs <project>                                      # 全部 APPROVED 規範，只讀
+node <skill-root>/scripts/standards-impact.mjs <project> --standard DEV-PAGE-001 --json        # 指定規範
+node <skill-root>/scripts/standards-impact.mjs <project> --standard DEV-PAGE-001 --write       # 另寫入 standards/impact/DEV-PAGE-001-<version>.md；寫入前詢問 [y/N]，--yes 或 ADF_YES=1 略過
+```
+
+- 掃描專案 `modules/*/manifest.yaml`，逐一以 `module-check.mjs` 相同規則判定；Module 所有 `status` 都完成或不適用時視為「已完成」，其餘為「進行中」。
+- 建議處理：進行中且為阻擋等級 → 回到最早受影響 Stage（`DEV-*`：`standards`；`MIG-*`：`standards` → `normalization` → `comparison`），manifest 設 `revalidation.required: true`、`revalidation.standards` 列入規範；已完成 + `REQUIRED` → 建議建立 `CHANGE`（`work_item.trigger.type: STANDARD_CHANGE`、`trigger.standards`）；已完成 + `RECOMMENDED` → 交 Human；已完成 + `NEW_WORK_ONLY` → 不回補。
+- `MIG-*` 另列各 MIGRATION Module 的差異分類數量：放寬時 `MIGRATION_DEFECT`／`SPEC_GAP`／`REVIEW_REQUIRED` 可能改判 `APPROVED_BEHAVIOR_CHANGE`，收緊時 `PASS` 可能需要修正。
+- exit code：`0` 沒有需要處理的 Module；`1` 有需要處理的 Module；`3` 只有交 Human 的項目；`2` 工具無法執行。
+- `--write` 只新增、不覆蓋；影響分析紀錄的「Human 決策」由 Human 填寫。規範核准或升版後必須產生紀錄，否則其他 Module 結案時回報 `S-06`。
+
+### 9.5 版本落差的處理
+
+1. `adf-develop` 路由前執行 `module-check.mjs`；已完成的階段出現 `S-03`／`S-04`／`S-07` 時，依 9.2 判定，阻擋等級在 manifest 設 `revalidation.required: true`、`reason`、`standards`，並把最早受影響 Stage 改回 `pending`。
+2. `adf-standards-applicability` 依現行版本重新評估並更新「版本」欄；`MIG-*` 另重跑 `adf-result-normalization`、`adf-result-comparison`，更新「套用的 Migration Rule」。
+3. 後續受影響的 Stage 依評估結果重新驗證；完成後由 Human 確認，`revalidation.required` 改回 `false`。
+4. 不得只把「版本」欄改成新版本而不重新評估；不得刪除 `spec/standards.md` 的列來消除 `S-04`。
+
+只在本機執行只能偵測、無法保證；需要強制時，在 CI 對所有進行中的 Module 執行 `--gate`，並把 `standards/**` 列入 CODEOWNERS，讓新增或修改規範一定經過審查。
+
+## 10. 進度報表（v5.8.0 起）
+
+`adf-project-install/scripts/report.mjs` 彙整專案所有 Module 的進度。**資料與畫面分開**：資料（JSON，`tool: adf-report`，format 2）依產生時間存在專案 `.adf/reports/snapshots/`；畫面是 Skill 內的固定檔 `adf-project-install/assets/report/viewer.html`（不複製到專案），由本機伺服器提供，可切換歷次版本、比較兩個版本與查看趨勢。數字全部來自 `module-check.mjs`（第 6 節）與 `manifest.yaml`，不另訂規則。
+
+```bash
+node <skill-root>/scripts/report.mjs <project> [--module <id>] [--next <module>=<skill>]...   # 開啟報表（背景啟動本機伺服器），不建立資料；只由 adf-report 或 Human 執行
+node <skill-root>/scripts/report.mjs <project> serve                  # 同上，但在前景執行（Ctrl+C 結束）
+node <skill-root>/scripts/report.mjs <project> snapshot [--label <文字>]   # 建立一份資料
+node <skill-root>/scripts/report.mjs <project> list                   # 列出資料
+node <skill-root>/scripts/report.mjs <project> prune --keep <n>       # 手動清理（只刪沒有標籤的舊資料）
+node <skill-root>/scripts/report.mjs <project> --out <file.html>      # 匯出離線單檔（內嵌所有資料，無法更新）
+node <skill-root>/scripts/report.mjs <project> --json                 # 當下計算的 JSON，不寫檔
+node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下計算並匯出 Excel（10.7），不建立資料
+```
+
+### 10.1 資料（快照）
+
+- **位置**：`.adf/reports/snapshots/<id>.json`，`id` 為 UTC 時間 `YYYYMMDDTHHmmssZ`（同秒重複加 `-2`、`-3`）。檔案本身就是目錄，不另存索引檔，多人提交時不會衝突。`.adf/reports/` **提交到 git**，團隊共用同一條趨勢線。
+- **內容**：format 2 = format 1 去掉檔案樹（`sitemap`，改由伺服器即時提供）加上 `snapshot: {id, trigger, label, git: {commit, branch, dirty}}`。每個 Module 另有 `tables`（10.5）與 `trace`（10.6）；舊資料沒有這兩個欄位時，畫面提示按「更新資料」，比較不受影響。`trigger`：`web`（網頁更新）、`cli`（`snapshot` 指令）、`export`（匯出時當下計算、未保存）。`dirty` 不計 `.adf/reports/` 本身。`--json` 的 `snapshot` 為 `null`。
+- **一律涵蓋全部 Module**，且不含 `--next`（`adf-ask` 的建議由 `adf-report` 帶入，只在當次開啟的頁面、最新一份資料上顯示），不同版本才能比較。
+- **內容沒變不新增**：除 `generated_at`、`snapshot` 外與最新一份相同且沒有標籤時，不寫檔，沿用最新一份。有標籤時一律建立（里程碑）。
+- **保留**：每次建立後自動保留最新 **10** 份沒有標籤的資料，較舊的刪除；有標籤（例如「結案 <module-id>」）與無法讀取的檔案一律保留。`prune --keep <n>` 手動清理同樣只刪沒有標籤的資料。
+- 寫入範圍只有 `.adf/reports/` 與 `--out` 指定的檔案；不修改任何 Artifact。結案預檢**不重新執行**專案 Hook，`G-13` 依既有紀錄判斷；正式結案仍以 `module-check.mjs --gate` 為準。
+
+### 10.2 本機伺服器
+
+- 只綁 `127.0.0.1`；不指定 `--port` 時由作業系統配置隨機高位埠，**不使用常用服務埠**（80、443、3000、5000、5173、8000、8080、8443、8888、9000 等）；`--port` 指定 1024 以下或常用服務埠時拒絕。
+- 啟動時產生一次性 token 放在網址；所有請求都要帶 token（`POST` 只接受 `X-ADF-Token` header），並檢查 `Host`（防 DNS rebinding）與 `Origin`。頁面加上 CSP，不載入外部資源。
+- 路由：`/`（畫面）、`/api/info`、`/api/snapshots`、`/api/snapshots/<id>`、`/api/sitemap`、`POST /api/refresh`（建立資料，`trigger: web`）、`POST /api/ping`、`POST /api/next`、`POST /api/shutdown`（結束伺服器）、`/files/<path>`（以純文字顯示 `modules/`、`standards/`、`.adf/` 內的檔案；拒絕 `..` 與 symlink 逃逸，上限 5MB）。
+- **閒置 30 分鐘**（沒有任何請求；頁面開著時每 60 秒送 ping）自動結束，可用 `--idle <分鐘>` 調整；前景模式也可 Ctrl+C。同一專案已有伺服器在跑時直接沿用（狀態檔在系統暫存資料夾，不在專案內），並更新 `--next`／`--module`；但伺服器的程式識別（`/api/info` 的 `code`：`scripts/*.mjs` 與 `viewer.html` 的雜湊，各測試版版號相同所以不比版號）與目前安裝的不同、或沒有回報 `code`（`v5.8.0-beta.8` 以前）時，視為更新前的程式：先以 `/api/shutdown` 結束（舊版沒有時結束其程序），再啟動新的伺服器，避免「更新資料」用舊程式計算（例如資料沒有 `trace`）。
+- **誰可以開啟**：開啟網頁與啟動伺服器只由 `adf-report`（使用者輸入 `/adf-report`，不由模型自行觸發）或 Human 直接執行；`adf-ask` 只用 `--json`。
+- 開啟網頁以系統預設程式執行（Windows `explorer.exe`、macOS `open`、Linux `xdg-open`，不經 shell 字串）；`--no-open`、`ADF_NO_OPEN=1` 時只印出網址。環境變數 `CI` 存在時不啟動伺服器（改用 `snapshot`、`--out` 或 `--json`）。
+
+### 10.3 畫面
+
+- **頁首**：資料時間與相對時間（超過 24 小時標示「可能已過時」）、標籤、來源、git commit；版本選單（切換後整個畫面換成該版本，記在網址 `#view@<id>`）；「更新資料」按鈕（只在伺服器模式可用）；「匯出 Excel」按鈕（10.7）。
+- **總覽／Module 進度／Module 詳細／網站地圖**：沿用 v5.8.0 的內容（Stage 流程、Review、Blockers、覆蓋率、測試執行、`G-01～G-13`、ID 狀態分布、檢查發現、檔案清單）。Module 詳細另有「資料表（Table Usage）」與「追溯圖」連結。Work Type 不需要的檔案不存在時，檔案清單標示「<Work Type> 不需要」而不是「尚未建立」，覆蓋率分母為 0 時同樣標示（`report.mjs` 的 `NOT_NEEDED`：MIGRATION 不需要 `spec/requirements.md` 與 Requirement 覆蓋率；NEW／CHANGE 不需要 `analysis/legacy-behavior.md`、`verification/comparison.md`）；檔案已存在時照常列出。
+- **追溯圖**：需求與測試的連結圖，見 10.6。
+- **資料表**：資料表與 Module 雙向查詢與 CRUD 矩陣，見 10.5。
+- **比較**：選基準 A 與比較 B（預設最新與前一份），顯示總覽數字的增減（Stage 完成 %、完成 Stage 數、結案預檢各結論、錯誤、警告、Blockers；改善綠、退步紅，另有 ▲▼ 與文字）、結案預檢分布與結論變化、各 Stage 完成度、Module 差異（新增／移除／有變化；完成或退回的 Stage、Gate 狀態、覆蓋率、檢查發現增減）、新出現與已解決的檢查發現（以等級＋代碼＋檔案＋訊息比對，不用行號）。比較邏輯只有 `report.mjs` 的 `compareReports` 一份，由畫面注入使用。
+- **趨勢**：整體 Stage 完成 %、結案預檢分布、錯誤／警告／Blockers、單一 Module 進度；點任一點切換到該版本；資料清單可直接「與前一份比較」。圖表為內嵌 SVG，離線可用。
+- **Stage 進度**：完成（`done`／`passed`）÷ 適用 Stage（排除 `not_applicable`），無條件捨去；`in_review` 顯示待簽核、`failed` 顯示不通過，都不算完成。覆蓋率與執行結果沿用第 6 節。
+- **下一步**：`--next <module>=<skill>` 由 `adf-report` 帶入 `adf-ask` 判斷的下一步（標示 adf-ask）；未提供時顯示工具提示（未解決問題 → Human Review；第一個未完成 Stage 的對應 Skill；各 Stage 完成 → `adf-development-complete`）。工具提示不取代 `adf-ask` 的判斷。
+
+### 10.4 Exit Code
+
+`0` 完成；`2` 找不到專案、`modules/` 或指定的 Module、參數錯誤、CI 環境要求啟動伺服器。單一 Module 的 `manifest.yaml` 無法解析時不中斷，該 Module 標示「無法檢查」。
+
+### 10.5 資料表與功能（v5.8.0-beta.4 起）
+
+設計 Stage 在 `design/design.md` 的 `## Database` 下維護 `### Table Usage` 表（範本 `template/design/design.md`），報表據此產生功能與資料表的關係：
+
+| 欄位 | 內容 |
+|---|---|
+| 資料表 | 實際名稱，例如 `SYS_USER_ROLE` |
+| 來源 | `EXISTING`（現行資料表）或 `NEW`（本次額外新增）；也接受「現行」「新增」「額外」 |
+| 操作 | `C`（新增）、`R`（查詢）、`U`（修改）、`D`（刪除）的組合，例如 `R`、`CU`、`CRUD`；也接受「新增／查詢／修改／刪除」 |
+| 功能 | 使用此資料表的 `REQ-*`／`FS-*`／`UI-*`／`API-*`，多個以「、」分隔 |
+| 用途 | 這個功能為什麼使用此資料表，例如「查詢使用者權限」 |
+| 限制 | 工具或權限限制，例如「唯讀，由權限系統維護」「不可刪除，只能標記停用」「需 DBA 執行 DDL」；沒有填「—」 |
+
+- 每列一個「資料表 × 功能」；同一資料表被不同功能以不同方式使用時分列。現行資料表只要本功能有讀寫就要列出，不能只列新增的資料表。
+- 「資料表」頁依全部 Module 彙整，可**雙向查詢**：
+  - **依資料表**（CRUD 矩陣：資料表 × 新增／查詢／修改／刪除，格內為 Module 與功能 ID）：查出使用某資料表的 Module。
+  - **依 Module**：查出某 Module 使用的資料表、來源、操作、功能、用途與限制。
+  - 點資料表名稱切到「依資料表」並篩選該資料表；點 Module 名稱切到「依 Module」並篩選該 Module（Module 詳細的資料表名稱也可點）。
+  - 篩選：Module、資料表、來源（現行／額外新增）、操作（C／R／U／D）、關鍵字（資料表、Module、功能、用途、限制）。
+  - 另列出尚未填寫的 Module 與格式問題（無法辨識的操作、來源不是 `EXISTING`／`NEW`、未填用途，含檔案與行號）。格式問題只在報表顯示，不列入 `module-check` 的檢查發現或結案預檢。
+- **工具限制**：只讀 `design/design.md` 中寫明的內容，不掃描程式碼、SQL 或資料庫權限，也不判斷表內容是否與實作一致；實際存取以程式與 DB 權限為準，一致性由 Code Review 與測試確認。舊的報表資料沒有此欄位，按「更新資料」後才會顯示。
+
+### 10.6 追溯圖（需求與測試的連結）
+
+每個 Module 一張圖，四欄由左到右：需求／Legacy（`REQ-*`、`LB-*`）→ 規則（`BR-*`、`VAL-*`、`Q-*`、`UI-*`、`MIG-*`）→ 情境（`FS-*`）→ 測試（`TC-*`）。資料（`modules[].trace`：`nodes` 與 `edges`）由 `report.mjs` 的 `traceGraph` 從 `module-check.mjs` 已解析的表格取得，不另訂規則：
+
+- 連結一律由上游指向下游：Rule／Migration Rule 的 `Source`；Functional Scenario 的 `Source` 與 `Related Test`；Test Case 的 `Source` 與 `Scenario`；`traceability.md` 同一列的 Source → Rule → Functional Scenario → Test（依序連接有值的欄位）。同層或反向的引用不畫。
+- `REMOVED` 的列與指向它的連結不列入；被引用但找不到定義的 ID 以虛線框標示「未定義」（`module-check` 另回報 `R-01`）。
+- 測試節點顯示 `traceability.md` 的執行結果（PASS／FAIL／NOT_RUN／BLOCKED）。
+- **缺口**（紅點）：需求、規則、情境往下游找不到 `APPROVED`／`VERIFIED` 的 TC（與第 6 節覆蓋率相同的認定，只有 DRAFT 的測試不算）；測試沒有任何上游。
+- 操作：選 Module、以 ID 或說明搜尋（顯示符合項目的所有上下游）、只看缺口；點節點標示所有上下游，並列出上游、下游、相關測試與已核准數量。圖下方的「連結清單」以表格列出每個需求的規則、情境、測試與是否涵蓋。
+- 圖為內嵌 SVG，離線可用；寬度不足時圖表本身左右捲動。舊的報表資料沒有 `trace`，按「更新資料」後才會顯示。
+
+### 10.7 匯出 Excel
+
+網頁「匯出 Excel」把**目前檢視的版本**（比較與趨勢頁為最新一份）在瀏覽器產生 `.xlsx` 下載，不經伺服器、不寫入專案；`--xlsx <file>` 以當下計算的資料寫出同樣的檔案，不建立報表資料。檔案不需外部套件產生（`reportSheets` 組工作表、`xlsxBytes` 寫 Office Open XML，畫面與 CLI 共用同一份程式）。
+
+| 工作表 | 內容 |
+|---|---|
+| 總覽 | 專案、資料時間、標籤、commit、總數與結案預檢分布 |
+| Module | 每個 Module 的 Work Item、完成 %、目前 Stage、結案預檢、錯誤／警告／Blockers、下一步 |
+| Stage | Module × Stage 狀態 |
+| 結案預檢 | Module × `G-01～G-13` 的狀態與說明 |
+| 覆蓋率 | Requirement、各 Rule、FS、本次變更、Legacy、驗收的涵蓋數與未涵蓋 ID |
+| 需求追溯 | 追溯圖的每個節點：類型、說明、狀態、上游、下游、相關測試、已核准數、是否缺口、執行結果、檔案位置 |
+| 追溯連結 | 追溯圖的每條連結（上游 ID → 下游 ID） |
+| 資料表 | 資料表 × Module 的來源、C／R／U／D、功能、用途、限制、檔案位置 |
+| 檢查發現 | `module-check` 的每一筆發現（無法檢查的 Module 也列入） |
+
+- 每張表凍結標題列並加上篩選；文字一律以字串寫入（以 `=` 開頭的內容不會成為公式）。下載檔名只用 ASCII（`ADF-report_<專案>_<資料時間>.xlsx`）。
+- 舊的報表資料沒有 `trace` 或 `tables` 時，對應工作表只有標題列。

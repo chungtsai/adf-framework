@@ -1,8 +1,17 @@
-# ADF — AI Development Framework v5.7
+# ADF — AI Development Framework v5.8
 
 > **語言政策：人看的內容使用繁體中文；機器識別碼與程式代碼維持英文。**
 
 ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「相信可驗證的證據」。透過分析、規格、標準、設計、開發、測試、比對、Traceability 與 Human Gate，降低 AI 誤解需求與 Legacy 行為的風險。
+
+## v5.8.0 重點
+- **專案自訂 Hook**：在專案 `standards/hooks.md` 登記要在哪個階段前後執行的檢查，可設定啟用、必要與適用的 Work Type。指令型 Hook 呼叫專案自己的 `.mjs`／bat／sh／ps1（例如以 ASM 檢查 `.class`），流程型 Hook 由 AI 依自訂流程檔執行（例如 DBA 確認）。新工具 `hooks.mjs` 負責執行與記錄；`module-check.mjs --gate` 新增 `G-13`，結案時重新執行必要的指令型 Hook，並偵測跳步、停用或修改 Hook（`H-01～H-12`）。
+- **範例 Hook 預設不安裝**：`HK-MYBATIS-01`（跨平台 `.mjs`）、`HK-ASM-01`（bat／sh 呼叫專案的 ASM jar）、`HK-DBA-01`（流程型）只能以 `hooks.mjs sample <project> <HK-...>` 指定安裝，一律 `DRAFT` 且全部停用。
+- **規範漂移與版本落差（`S-01～S-09`）**：多人協作時，其他人新增或升版的 `DEV-*`／`MIG-*` 會在每個 Module 被檢查到。`module-check.mjs` 比對 `spec/standards.md` 的評估與規範現行版本（未評估 `S-03`、版本落差 `S-04`），依 `change_policy` 讓結案預檢 `G-12` 阻擋或交 Human；`NEW_WORK_ONLY` 以 `base_ref` 判斷規範是否在 Work Item 開始後才核准。規範 frontmatter 新增 `applies`（`MIG-*` 預設只適用 MIGRATION）。
+- **比對報告過期檢查**：`comparison.md` 新增「套用的 Migration Rule」（MIG、版本），`MIG-*` 升版或新增時 `G-08` 要求重跑正規化與比對（`S-07`）；`APPROVED_BEHAVIOR_CHANGE` 必須引用已核准且適用的 `MIG-*`（`S-08`）。
+- **進度報表 `report.mjs`**：彙整所有 Module 的 Stage 完成百分比、Review、Blocker、覆蓋率、測試執行、結案預檢 `G-01～G-13` 與檔案連結；**需求與測試追溯圖**（需求 → 規則 → 情境 → 測試，點節點標示上下游、標出沒有已核准測試的缺口）、**資料表與 Module 雙向查詢**（依資料表查出 Module、依 Module 查出資料表，可篩 Module、資料表、來源、操作與關鍵字），以及**匯出 Excel**（總覽、Module、Stage、結案預檢、覆蓋率、需求追溯、資料表、檢查發現）。資料與畫面分開：資料依時間存在 `.adf/reports/snapshots/`（提交到 git，自動保留最新 10 份沒有標籤的資料），在 Agent 輸入 `/adf-report` 開啟報表網頁（本機伺服器；新 Skill `adf-report`，Skill 增為 35 支，只由使用者輸入觸發，`adf-ask` 不再開網頁），在網頁上按「更新資料」建立新的一份，可切換版本、比較兩個版本的數據並以圖表查看趨勢；`--json` 給 AI 或其他工具。數字全部來自 `module-check.mjs`，不修改 Artifact、不重新執行 Hook。檔案清單與覆蓋率依 Work Type 標示不需要的項目（例如 MIGRATION 不需要 `spec/requirements.md`）；更新 ADF 後再開報表時，會自動換掉更新前仍在執行的報表伺服器。
+- **影響分析工具 `standards-impact.mjs`**：列出規範對所有 Module 的影響與建議處理（進行中回到最早受影響 Stage、已完成依 policy 建議 `CHANGE`），`--write` 產生 `standards/impact/<ID>-<version>.md`；規範核准或升版沒有紀錄時，其他 Module 結案會看到 `S-06`。
+- 沒有登記 Hook 的專案，Hook 部分與 v5.7.0 相同；規範檢查升級後的處理見 SOP 第 6 節。由 v5.7 升級見 [v5.7 → v5.8 SOP](docs/upgrades/5.7-to-5.8.md)，版本說明見 [docs/releases/5.8.md](docs/releases/5.8.md)。
 
 ## v5.7.2 重點
 - 修正版：`module-check.mjs` 讀取專案 `standards/` 規範的 frontmatter 時，依 YAML 規則去掉行尾註解（例如 `id: DEV-UI-DATE-RANGE-001   # REV-Q-005=A`、`status: APPROVED   # Human Gate …`）；加引號的值照原樣讀取。過去這類寫法會讓規範被判為不存在（R-01）或未核准（R-06）。
@@ -98,6 +107,7 @@ ADF 卡住時不只回報 `BLOCKED`。遇到 `UNKNOWN`、`REVIEW_REQUIRED`、`CO
 | 已移轉完成，Legacy 還在 | `adf-retrofit-verification` | 事後做 Legacy vs Target 語意驗證 |
 | 已完成開發，沒有 Legacy | `adf-baseline-adoption` | 反向建立核准 Baseline、Regression、Traceability |
 | 不知道下一步 | `adf-ask` | 唯讀判斷 Stage、Blocker 與下一支 Skill |
+| 給團隊看進度報表 | `/adf-report` | 開啟報表網頁（版本比較、趨勢）；只由使用者輸入觸發 |
 
 ## Work Model
 
@@ -126,11 +136,12 @@ Migration 不以「新系統能跑」為完成條件。ADF 先從 Legacy 建立�
 
 `Target Analysis → Reverse Specification → Standards Applicability → Human Review → Approved Baseline → Regression Tests → Traceability`。這不能證明「Migration 正確」，但可以證明目前行為已被盤點、核准、測試，並成為後續 CHANGE 的可信基線。
 
-# Skills — 34 支
+# Skills — 35 支
 
 ## 導航與 Orchestration
 
-- **`adf-ask`** — READ ONLY。查看 Module 現況、Blocker、Review Gate、Standard drift，以及唯一建議的下一支 Skill。
+- **`adf-ask`** — READ ONLY。查看 Module 現況、Blocker、Review Gate、Standard drift，以及唯一建議的下一支 Skill；以文字回覆，不開網頁。
+- **`adf-report`** — 開啟進度報表網頁（背景啟動本機伺服器），看所有 Module 的進度、結案預檢、版本比較與趨勢。只在使用者輸入 `/adf-report` 時執行（`disable-model-invocation: true`），不建立資料、不修改 Artifact。
 - **`adf-develop`** — 一般開發主 Orchestrator；依 NEW/CHANGE/MIGRATION、Intent 與目前 Stage 執行下一個合法階段。
 - **`adf-migrate`** — Legacy → Target Migration 的快速入口與流程協調。
 - **`adf-retrofit-verification`** — 已移轉完成且 Legacy 還存在時，事後做 Golden/Dual Verification；預設 Verify Only。
@@ -199,11 +210,38 @@ node .claude/skills/adf-project-install/scripts/module-check.mjs modules/<module
   - manifest：結構與允許值；`work_item.changes` 與 `base_ref` 起的實際差異。
   - SQL 與 Secret：Verification SQL 只能用 `SELECT`；疑似金鑰或密碼。
   - 覆蓋率：只計已核准的測試，分子與分母都寫出來。
-- 結案預檢依 `adf-development-complete` 的 12 個 Gate 回報「通過／阻擋／待確認／不適用」，結論為 `READY`、`HUMAN_REQUIRED` 或 `BLOCKED`。**工具的結論不等於核准**，結案仍須 Human 確認。
+- 結案預檢依 `adf-development-complete` 的 13 個 Gate（含 `G-13` 專案自訂 Hook）回報「通過／阻擋／待確認／不適用」，結論為 `READY`、`HUMAN_REQUIRED` 或 `BLOCKED`。**工具的結論不等於核准**，結案仍須 Human 確認。
 - exit code：
   - 一般檢查：`0` 沒有錯誤、`1` 有錯誤、`2` 工具無法執行。
   - `--gate`：`0` READY、`1` BLOCKED、`3` HUMAN_REQUIRED。
+- 進度報表（v5.8.0）：一次看所有 Module 的進度與結案預檢，並比較不同時間的數據：
+
+  ```bash
+  node .claude/skills/adf-project-install/scripts/report.mjs .                     # 開啟報表網頁（本機伺服器，閒置 30 分鐘自動結束；在 Agent 中輸入 /adf-report 相同）
+  node .claude/skills/adf-project-install/scripts/report.mjs . snapshot --label 週會  # 建立一份資料（網頁上的「更新資料」也會建立）
+  node .claude/skills/adf-project-install/scripts/report.mjs . --out report.html   # 匯出離線單檔（內嵌所有資料）
+  node .claude/skills/adf-project-install/scripts/report.mjs . --json              # 機器可讀，不寫檔
+  node .claude/skills/adf-project-install/scripts/report.mjs . --xlsx report.xlsx  # 匯出 Excel（網頁頁首的「匯出 Excel」相同）
+  ```
+
+  資料存在 `.adf/reports/snapshots/<時間>.json`，請提交到 git；內容沒變不新增，自動保留最新 10 份沒有標籤的資料（有標籤的一律保留，`prune --keep <n>` 手動清理）。網頁有「追溯圖」（需求與測試的連結）、「資料表」（資料表與 Module 雙向查詢）、「比較」（選兩個版本看增減）與「趨勢」（圖表）頁。伺服器只接受本機連線、不使用常用服務埠；`--no-open`（或 `ADF_NO_OPEN=1`）只印出網址，CI 環境不啟動伺服器。報表不修改 Artifact，也不重新執行 Hook（`G-13` 依既有紀錄）；正式結案以 `--gate` 為準。
 - 規則為正式單一來源 `core/module-format.md`；未達標文件調整策略（A／B／C 類與歷史 Module「碰到才轉換」）見 [v5.6 → v5.7 SOP](docs/upgrades/5.6-to-5.7.md)。
+
+### 專案自訂 Hook（v5.8.0）
+
+每個專案的規範不同，有些要用專案自己的工具檢查（例如 Java 以 ASM 檢查 `.class`、公司既有的 bat 檢查程式），有些完全不需要。ADF 不內建檢查內容，只提供插入點、呼叫方式與 Gate 保護：
+
+```bash
+node .claude/skills/adf-project-install/scripts/hooks.mjs run . --module modules/<module-id> --at after:development.backend   # 執行該插入點的 Hook
+node .claude/skills/adf-project-install/scripts/hooks.mjs record . --module modules/<module-id> --hook HK-DBA-01 --result PASS --evidence "DBA 確認，Issue #12"
+node .claude/skills/adf-project-install/scripts/hooks.mjs sample .                                                             # 只列出範例，不寫入
+```
+
+- 登記檔 `standards/hooks.md`（Human 維護，`APPROVED` 才生效）：位置（`before:<階段>`／`after:<階段>`／`before:completion`）、啟用、必要、適用、流程檔、指令（跨平台）、Windows 指令、Unix 指令、逾時。沒有這個檔案時不檢查。
+- 指令型：只執行專案內的腳本，不經過 shell 字串；`0` 通過、`1` 違規、其他為工具錯誤。選出的指令在目前作業系統無法執行時為 `ERROR`，不會略過。本機 bat、CI Linux 時把檢查邏輯寫成 `.mjs`，或放在 jar、bat／sh 只負責呼叫。
+- 流程型：AI 依 `standards/hooks/*.md` 執行後以 `record` 記錄，結案時交 Human 確認。
+- `module-check.mjs --gate` 的 `G-13` 會重新執行必要的指令型 Hook，並偵測跳步、手寫結果、停用或修改 Hook 設定與腳本、檢查工具被修改。只在本機執行只能偵測；需要強制時在 CI 執行 `--gate` 並以 CODEOWNERS 保護 Hook 設定。
+- 規則見 `core/module-format.md` 第 8 節；範例只能以 `hooks.mjs sample <project> <HK-...>` 或 `--all` 指定安裝，寫入前詢問 `[y/N]`，一律 `DRAFT` 且全部停用。
 
 ## Security
 
@@ -277,15 +315,15 @@ ADF_REF=main; t=$(mktemp -d) && curl -fsSL "https://codeload.github.com/chungtsa
 $r='main'; $t=Join-Path $env:TEMP "adf-$(New-Guid)"; Invoke-WebRequest -UseBasicParsing "https://codeload.github.com/chungtsai/adf-framework/zip/$r" -OutFile "$t.zip"; Expand-Archive "$t.zip" $t; & (Get-ChildItem "$t\*\scripts\install.ps1").FullName; Remove-Item -Recurse -Force $t, "$t.zip"
 ```
 
-`ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.7.2）安裝，才能留下 `skills-lock.json` 來源紀錄。
+`ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.8.0）安裝，才能留下 `skills-lock.json` 來源紀錄。
 
-腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.7.2 全部 34 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
+腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.8.0 全部 35 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
 
 安裝完成後的位置（Claude Code 預設）：
 
 ```text
 <project>/
-├── .claude/skills/adf-*/        # 34 支 Skill，含 SKILL.md、scripts/、assets/、references/
+├── .claude/skills/adf-*/        # 35 支 Skill，含 SKILL.md、scripts/、assets/、references/
 ├── skills-lock.json            # npx skills 來源與雜湊紀錄
 └── .adf/project.yaml、migration.json、backups/
 ```
@@ -335,7 +373,7 @@ curl -fsSL https://raw.githubusercontent.com/chungtsai/adf-framework/v5.6.0-beta
 ```
 
 - 已安裝的專案執行同一行指令會自動改為更新到測試版；回到正式版用 `--version v5.5.1`（或正式版發布後 `--version v5.6.0`）。
-- 測試版與正式版的 Skill 內容版本相同（例如都是 `5.6.0`），差別只在 `skills-lock.json` 的 `ref`；`project.mjs` 接受 `v<版本>` 與 `v<版本>-beta.N`／`-rc.N`，但 34 支 Skill 的 `ref` 必須一致。`VERIFY` 會回報 `ref` 與 `prerelease`。
+- 測試版與正式版的 Skill 內容版本相同（例如都是 `5.6.0`），差別只在 `skills-lock.json` 的 `ref`；`project.mjs` 接受 `v<版本>` 與 `v<版本>-beta.N`／`-rc.N`，但 35 支 Skill 的 `ref` 必須一致。`VERIFY` 會回報 `ref` 與 `prerelease`。
 - 從測試版更新到同版號的正式版，更新腳本以 `skills-lock.json` 的 `ref` 判斷，不會誤判為「已是最新」。
 - 測試版只建議用在測試專案或分支；腳本會在寫入前提示。版號格式不是 `vX.Y.Z`、`vX.Y.Z-beta.N` 或 `vX.Y.Z-rc.N` 時直接停止。
 - 發布流程見 [docs/distribution.md](docs/distribution.md)「測試版與正式發布」。
@@ -410,7 +448,7 @@ irm https://raw.githubusercontent.com/chungtsai/adf-framework/main/scripts/stand
 
 ## 既有專案：移轉與升級
 
-統一使用專案層級 `npx skills`。正式版本指令、手動來源轉接、前置備份與回復，從 v5.0 導入見 [v5.0 → v5.1 SOP](docs/upgrades/5.0-to-5.1.md)，從 v5.1 升級見 [v5.1 → v5.2 SOP](docs/upgrades/5.1-to-5.2.md)，從 v5.2 升級見 [v5.2 → v5.3 SOP](docs/upgrades/5.2-to-5.3.md)，從 v5.3 升級見 [v5.3 → v5.4 SOP](docs/upgrades/5.3-to-5.4.md)，從 v5.4 升級見 [v5.4 → v5.5 SOP](docs/upgrades/5.4-to-5.5.md)，從 v5.5 升級見 [v5.5 → v5.6 SOP](docs/upgrades/5.5-to-5.6.md)，從 v5.6 升級見 [v5.6 → v5.7 SOP](docs/upgrades/5.6-to-5.7.md)。v5.7.2 tag 發佈前，main 分支僅為候選版。
+統一使用專案層級 `npx skills`。正式版本指令、手動來源轉接、前置備份與回復，從 v5.0 導入見 [v5.0 → v5.1 SOP](docs/upgrades/5.0-to-5.1.md)，從 v5.1 升級見 [v5.1 → v5.2 SOP](docs/upgrades/5.1-to-5.2.md)，從 v5.2 升級見 [v5.2 → v5.3 SOP](docs/upgrades/5.2-to-5.3.md)，從 v5.3 升級見 [v5.3 → v5.4 SOP](docs/upgrades/5.3-to-5.4.md)，從 v5.4 升級見 [v5.4 → v5.5 SOP](docs/upgrades/5.4-to-5.5.md)，從 v5.5 升級見 [v5.5 → v5.6 SOP](docs/upgrades/5.5-to-5.6.md)，從 v5.6 升級見 [v5.6 → v5.7 SOP](docs/upgrades/5.6-to-5.7.md)，從 v5.7 升級見 [v5.7 → v5.8 SOP](docs/upgrades/5.7-to-5.8.md)。v5.8.0 tag 發佈前，main 分支僅為候選版。
 
 官方範本各自只有一個 owner，資源清單位於 `skills/adf-project-install/references/resources.json`；不建立專案 `.adf/templates/` 或客製範本。共用 Review 也採單一來源。規範範例歸位至 authoring Skills 的 assets，專案實際規範維持 `standards/`。
 

@@ -8,6 +8,11 @@ description: 依核准 MIG-* 將不同表示轉成可比較的語意結果。
 ## 目的
 只允許 APPROVED Migration Rule 參與 Normalization；不得用 Normalization 隱藏真正 Business Difference。
 
+## 套用紀錄
+- 實際套用的每個 `MIG-*` 與版本（專案規範寫 frontmatter 的 `version`，Module `spec/rules.md` 的模組層規則寫 `—`）記在 `verification/comparison.md` 的「套用的 Migration Rule」，供 `module-check.mjs` 判斷比對是否過期（`S-07`）。
+- `spec/standards.md` 標為適用的 `MIG-*` 都要處理；判斷不需要轉換時也列入表格，並在來源欄註明。
+- 規範升版或新增適用的 `MIG-*`（`S-07`）時，依新版重新正規化，再交 `adf-result-comparison` 重新分類。
+
 ## 共用規範
 執行前透過 `adf-project-install/scripts/project.mjs resolve <project> <resource-key>` 讀取並遵守：
 - `core/invariants.md`：共通不變條件。

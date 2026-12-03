@@ -3,6 +3,7 @@ id: DEV-MSG-001
 version: 1.0
 status: DRAFT
 change_policy: NEW_WORK_ONLY
+applies: [NEW, CHANGE]
 ---
 # 共用訊息（新專案）
 

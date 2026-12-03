@@ -52,6 +52,11 @@ Module 預設使用以下 Artifact（路徑相對於 Module 根目錄）：
 - AI 不能自行核准；需要 Human Gate 的 Stage 只有 Human 明確確認後才能標記 `APPROVED`。
 - Module Artifact 格式、ID 連結與結案預檢依 `core/module-format.md` 執行 `module-check.mjs`；工具只報告事實與阻擋缺漏，不取代 Human 核准。
 
+## 專案自訂 Hook
+- 專案有 `standards/hooks.md` 且為 `APPROVED` 時，每支 Skill 進入其階段前執行 `hooks.mjs run <project> --module <module> --at before:<階段>`，把階段標為完成前執行 `--at after:<階段>`；階段對應與規則見 `core/module-format.md` 第 8 節。
+- exit `1` 時不得進入該階段或標為完成，依流程檔修正後重新執行；exit `3` 時依流程檔執行流程型 Hook，以 `hooks.mjs record` 記錄，需要 Human 判斷的交給 Human。
+- 不得為了通過而修改 `standards/hooks.md`、流程檔或 Hook 腳本，也不得手寫指令型 Hook 的結果；確認是誤判時以 `WAIVED` 記錄並交 Human 核准。
+
 ## 識別碼與語言
 - 穩定識別碼維持英文：`REQ-*`、`LB-*`、`BR-*`、`VAL-*`、`Q-*`、`UI-*`、`FS-*`、`TC-*`、`AC-*`、`DEV-*`、`MIG-*`。
 - 刪除項目時保留該列並將 `Status` 改為 `REMOVED`（寫明原因與 Work Item ID），不重複使用已刪除 ID。
@@ -60,3 +65,6 @@ Module 預設使用以下 Artifact（路徑相對於 Module 根目錄）：
 ## Standards
 - Project-wide Standards 放在專案 `standards/`。
 - 官方規範範例（authoring Skill 的 assets）不是專案核准規範，不自動套用。
+- 規範 frontmatter 必須有 `id`、`version`、`status`、`change_policy`，可加 `applies`（未寫時 `DEV-*` 適用全部 Work Type、`MIG-*` 只適用 `MIGRATION`）；規則內容、適用範圍或判定方式改變時必須升版。
+- 規範改為 `APPROVED` 或升版後，執行 `standards-impact.mjs <project> --standard <ID> --write` 產生 `standards/impact/<ID>-<version>.md`，由 Human 決定各 Module 的處理；格式與判定見 `core/module-format.md` 第 9 節。
+- Module 的 `spec/standards.md` 必須依規範現行版本評估每個適用的 `APPROVED` 規範並記錄版本；`module-check.mjs` 回報 `S-03`／`S-04`／`S-07` 時依 `change_policy` 回到最早受影響 Stage 重新驗證（manifest `revalidation`），不得只改版本欄或刪列消除差異。
