@@ -6,7 +6,7 @@ const registry=JSON.parse(fs.readFileSync(path.join(root,'skills/adf-project-ins
 const expected=JSON.parse(fs.readFileSync(path.join(root,'skills/adf-project-install/references/skills.json')));
 const dirs=fs.readdirSync(path.join(root,'skills')).filter(d=>fs.existsSync(path.join(root,'skills',d,'SKILL.md'))).sort();
 const errors=[];
-if(JSON.stringify(dirs)!==JSON.stringify(expected)||dirs.length!==35) errors.push('Expected the 35 declared skills');
+if(JSON.stringify(dirs)!==JSON.stringify(expected)||dirs.length!==36) errors.push('Expected the 36 declared skills');
 for(const name of dirs) {
  const folder=path.join(root,'skills',name),text=fs.readFileSync(path.join(folder,'SKILL.md'),'utf8');
  const front=text.match(/^---\s*\n([\s\S]*?)\n---/);
@@ -123,6 +123,15 @@ if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/report.mjs'
  const head=t=>{const i=tpl.indexOf(t);const l=i<0?null:tpl.slice(i).split('\n').find(x=>x.startsWith('|'));return l?l.split('|').slice(1,-1).map(x=>x.trim()):[];};
  if(!same(head('### Module Links'),LINK_FIELDS.map(f=>f.name))) errors.push('adf-development-design/assets/design.md 的 Module Links 表頭必須與 LINK_FIELDS 一致');
  if(!same(head('### Entry Points'),ENTRY_FIELDS.map(f=>f.name))) errors.push('adf-development-design/assets/design.md 的 Entry Points 表頭必須與 ENTRY_FIELDS 一致');
+}
+// adf-tech 開啟的本地教學網站：必須與 docs/workbench/（唯一來源）逐位元組一致，且不載入外部資源（離線可開、不連 GitHub）
+{
+ for(const f of ['index.html','flows.html']){
+  const src=path.join(root,'docs/workbench',f),dst=path.join(root,'skills/adf-tech/assets/site',f);
+  if(!fs.existsSync(dst)||!fs.readFileSync(src).equals(fs.readFileSync(dst))) {errors.push(`skills/adf-tech/assets/site/${f} 與 docs/workbench/${f} 不一致，請執行 npm run sync-site`);continue;}
+  const html=fs.readFileSync(dst,'utf8');
+  if(/<(script|img|iframe)[^>]+src=["']?https?:|<link[^>]+href=["']?https?:[^>]*>/i.test(html)) errors.push(`skills/adf-tech/assets/site/${f}: 不可載入外部資源`);
+ }
 }
 // macOS bash 3.2 會把緊接在 $VAR 後的非 ASCII 字元當成變數名稱（set -u 時 unbound variable），一律寫成 ${VAR}
 for(const f of fs.readdirSync(path.join(root,'scripts')).filter(f=>f.endsWith('.sh'))) fs.readFileSync(path.join(root,'scripts',f),'utf8').split('\n').forEach((l,i)=>{if(/\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7F]/.test(l)) errors.push(`scripts/${f}:${i+1}: use \${VAR} before non-ASCII text (macOS bash 3.2)`);});

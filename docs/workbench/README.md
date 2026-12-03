@@ -4,6 +4,10 @@
 
 另有 `flows.html`（情境流程動畫）：以「公司請假系統」為範例案例，依全新功能、修改既有功能、舊功能移轉、已移轉補驗證、已開發完成導入 ADF、BUGFIX／SECURITY_FIX／REFACTOR、規範變更、不知道下一步與「結案預檢與文件健檢」等 11 個情境，以動畫播放 Stage、強制結案預檢（`module-check.mjs --gate`）與 Human Gate；每個 Stage 附產出說明與範例，產生的 Artifact 依 ADF 範本格式顯示簡化內容，可互動核准或退回。由操作台側欄連結，同樣是單檔、不需建置；範例內容皆為示意。
 
+## 本地副本（`/adf-tech`）
+
+`adf-tech` Skill 內附本網站的副本（`skills/adf-tech/assets/site/`），使用者輸入 `/adf-tech` 即以瀏覽器開啟本地檔案，不連 GitHub。修改本目錄的 `index.html` 或 `flows.html` 後執行 `npm run sync-site`；`npm run validate` 檢查兩邊逐位元組一致，且網頁不得載入外部資源（字型、CDN、圖片網址）。
+
 ## GitHub Pages 發布
 
 Repository 管理員先至 **Settings → Pages → Build and deployment → Source** 選擇 **GitHub Actions**。第一次啟用後，到 **Actions → Publish ADF Skill Workbench → Run workflow** 執行發布。
