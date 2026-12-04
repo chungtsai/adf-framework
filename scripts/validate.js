@@ -93,6 +93,18 @@ if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/report.mjs'
  const ask=fs.readFileSync(path.join(root,'skills/adf-ask/SKILL.md'),'utf8');
  for(const m of ask.matchAll(/`node [^`]*report\.mjs[^`]*`/g)) if(!m[0].includes('--json')) errors.push(`adf-ask: report.mjs 只能以 --json 執行：${m[0]}`);
 }
+// 在使用者專案執行的工具不可在 Windows 彈出主控台視窗（git、Hook、背景伺服器、開啟瀏覽器）：每個子程序呼叫都要 windowsHide: true
+for(const d of fs.readdirSync(path.join(root,'skills'))){
+ const dir=path.join(root,'skills',d,'scripts');
+ if(!fs.existsSync(dir)) continue;
+ for(const f of fs.readdirSync(dir).filter(x=>/\.m?js$/.test(x))){
+  fs.readFileSync(path.join(dir,f),'utf8').split(/\r?\n/).forEach((ln,i)=>{
+   if(/^\s*(import|\/\/)/.test(ln)) return;
+   if(/\b(spawn|spawnSync|spawnImpl|execFile|execFileSync|exec|execSync|fork)\s*\((?!\s*\))/.test(ln.replace(/\.exec\(/g,'')) && !/windowsHide:\s*true/.test(ln))
+    errors.push(`skills/${d}/scripts/${f}:${i+1}: 子程序呼叫必須在同一行設定 windowsHide: true（避免 Windows 彈出主控台視窗）`);
+  });
+ }
+}
 // 專案自訂 Hook（core/module-format.md 第 8 節）：插入點表與工具一致；範例預設不生效（DRAFT、全部停用），bat 只含 ASCII
 {
  const {STAGES,parseHooks}=await import('../skills/adf-project-install/scripts/hooks.mjs');

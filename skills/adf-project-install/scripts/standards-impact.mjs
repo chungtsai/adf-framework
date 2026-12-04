@@ -37,7 +37,7 @@ const fail = message => { throw new Error(message); };
 const stageOf = (m, p) => { const v = p.split('.').reduce((x, k) => (isObj(x) ? x[k] : undefined), m); return isObj(v) ? v.status : v; };
 
 function git(cwd, args) {
-  try { const r = spawnSync('git', args, {cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024}); return r.status === 0 ? r.stdout : null; } catch { return null; }
+  try { const r = spawnSync('git', args, {cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true}); return r.status === 0 ? r.stdout : null; } catch { return null; }
 }
 function walk(dir, out = []) {
   for (const e of fs.readdirSync(dir, {withFileTypes: true}).sort((a, b) => a.name.localeCompare(b.name))) {

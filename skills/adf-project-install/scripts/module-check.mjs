@@ -98,7 +98,7 @@ function leaves(o, prefix = '', out = []) {
 // ---------- git（M-09、R-05） ----------
 function git(cwd, args) {
   try {
-    const r = spawnSync('git', args, {cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024});
+    const r = spawnSync('git', args, {cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true});
     return r.status === 0 ? r.stdout : null;
   } catch { return null; }
 }

@@ -24,7 +24,7 @@ node --test --test-name-pattern="rolls back" tests/update.test.mjs   # 單一測
 ### 單一來源（Single Source）
 - `skills/adf-project-install/references/resources.json` 是所有官方資源的登錄表：resource key（`core/*`、`review/*`、`template/*`、`standard/*`）→ 唯一 owner Skill 與路徑。範本放在 owner Skill 的 `assets/`，共用規範放在 `adf-project-install/references/`。
 - 共用規範只寫在 `core-invariants.md`（`core/invariants.md`）與 `runtime-compat.md`（`core/runtime-compat.md`）。其他 Skill **不可複製**，只能保留 `core/skill-contract.md` 裡定義的固定 `## 共用規範` 區塊（逐字一致）。
-- `scripts/validate.js` 強制：剛好 36 支且與 `references/skills.json` 一致、frontmatter 的 `name` 等於目錄名、每支 `references/release.json` 版本等於 `resources.json.version`、共用區塊逐字一致、不得重新出現已退役章節（「ADF 共通不變條件」等）、同一行（≥20 字）出現在 3 支以上 Skill 即失敗（應移到 `core/invariants.md`）、SKILL.md 引用的 resource key 必須存在、每個資源只有一個 owner、`adf-report` 必須有 `disable-model-invocation: true` 且 `adf-ask` 只能以 `--json` 執行 `report.mjs`。
+- `scripts/validate.js` 強制：剛好 36 支且與 `references/skills.json` 一致、frontmatter 的 `name` 等於目錄名、每支 `references/release.json` 版本等於 `resources.json.version`、共用區塊逐字一致、不得重新出現已退役章節（「ADF 共通不變條件」等）、同一行（≥20 字）出現在 3 支以上 Skill 即失敗（應移到 `core/invariants.md`）、SKILL.md 引用的 resource key 必須存在、每個資源只有一個 owner、`adf-report` 必須有 `disable-model-invocation: true` 且 `adf-ask` 只能以 `--json` 執行 `report.mjs`、Skill 腳本（`skills/*/scripts/`）的每個子程序呼叫（`spawn`／`spawnSync` 等）都要在同一行設定 `windowsHide: true`（Windows 上不彈出主控台視窗）。
 - 新寫或改寫 Skill 依 `core/skill-contract.md` 的操作契約格式（目的、共用規範、輸入、步驟、輸出、完成條件、禁止事項、範例）；`adf-backend-development` 是完整範例。
 
 ### 安裝與移轉工具

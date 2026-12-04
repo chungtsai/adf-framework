@@ -392,6 +392,9 @@ test('開啟瀏覽器：依作業系統選擇指令，不經 shell；啟動失�
   assert.equal(await openInBrowser('/t/r.html', {platform: 'linux', spawnImpl: fake('spawn')}), true);
   assert.equal(await openInBrowser('/t/r.html', {platform: 'linux', spawnImpl: fake('error')}), false);
   assert.equal(await openInBrowser('/t/r.html', {platform: 'linux', spawnImpl: () => { throw new Error('x'); }}), false);
+  let opts;
+  await openInBrowser('/t/r.html', {platform: 'win32', spawnImpl: (cmd, args, o) => { opts = o; return fake('spawn')(); }});
+  assert.equal(opts.windowsHide, true, 'Windows 不可彈出主控台視窗');
   assert.deepEqual(calls[0], ['xdg-open', ['/t/r.html'], true]);
 });
 

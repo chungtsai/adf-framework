@@ -31,7 +31,7 @@ export function openInBrowser(file, {platform = process.platform, spawnImpl = sp
   const [cmd, args] = openCommand(file, platform);
   return new Promise(resolve => {
     let child;
-    try { child = spawnImpl(cmd, args, {detached: true, stdio: 'ignore'}); } catch { return resolve(false); }
+    try { child = spawnImpl(cmd, args, {detached: true, stdio: 'ignore', windowsHide: true}); } catch { return resolve(false); }
     child.once('error', () => resolve(false));
     child.once('spawn', () => { child.unref(); resolve(true); });
   });

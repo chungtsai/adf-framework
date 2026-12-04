@@ -214,7 +214,7 @@ export const lastRecord = (records, wi, hook) => [...records].reverse().find(r =
 
 // ---------- git ----------
 function git(cwd, args) {
-  try { const r = spawnSync('git', args, {cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024}); return r.status === 0 ? r.stdout : null; } catch { return null; }
+  try { const r = spawnSync('git', args, {cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true}); return r.status === 0 ? r.stdout : null; } catch { return null; }
 }
 /** HEAD 與工作目錄是否有未提交修改（不計 Hook 紀錄與 log） */
 export function gitState(root, moduleDir) {

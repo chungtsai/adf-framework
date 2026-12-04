@@ -36,6 +36,10 @@ test('開啟瀏覽器：依作業系統選擇指令、不經 shell；啟動失�
   assert.equal(await openInBrowser('/x', {platform: 'linux', spawnImpl: fake('spawn')}), true);
   assert.equal(await openInBrowser('/x', {platform: 'linux', spawnImpl: fake('error')}), false);
   assert.equal(await openInBrowser('/x', {platform: 'linux', spawnImpl: () => { throw new Error('ENOENT'); }}), false);
+  let opts;
+  await openInBrowser('/x', {platform: 'win32', spawnImpl: (cmd, args, o) => { opts = o; return fake('spawn')(); }});
+  assert.equal(opts.windowsHide, true, 'Windows 不可彈出主控台視窗');
+  assert.equal(opts.detached, true);
 });
 
 test('CLI：--no-open／CI 只印出 file:// 網址，不開瀏覽器、不寫檔；參數錯誤 exit 2', () => {
