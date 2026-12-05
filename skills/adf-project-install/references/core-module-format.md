@@ -234,6 +234,18 @@ node <skill-root>/scripts/hooks.mjs sample <project> --all
 - 只新增：同路徑已存在就略過；`standards/hooks.md` 已存在時不修改，只印出所選範例的登記列。`.bat` 以 CRLF、其他以 LF 寫入；缺少 `.gitattributes` 設定時提示要加的行。
 - 沒有互動終端又沒有 `--yes` 時停止，不寫入。需要專案已安裝 ADF（有 `.adf/migration.json`）。
 
+### 8.7 規則盤點工具（`rule-inventory.mjs`，v5.9.0 起）
+
+`adf-project-install/scripts/rule-inventory.mjs` 是完全唯讀的盤點工具，供 `adf-rule-automation` 與 Human 盤點專案規範覆蓋現況、跨 Module 需求／規則索引與既有技術棧／CI 防護缺口：
+
+```bash
+node <skill-root>/scripts/rule-inventory.mjs <project> [--module <id>[,<id>...]] [--standard <ID>[,<ID>...]] [--limit <n>] [--json]
+```
+
+- **單一來源**：直接匯入 `standards-impact.mjs`（`readStandards`、`STD_ID`）、`hooks.mjs`（`loadHooks`、`commandFor`、`launcher`、`safeInside`）與 `module-check.mjs`（`tables`、`parseYaml`），不另訂解析規則。
+- **輸出（`--json`，`tool: adf-rule-inventory`，format 1）**：包含 `hooksFile`、`standards`（`ENFORCED`／`PARTIAL`／`UNCOVERED`、子項與套用 Module）、`modules`（規則索引、單模組 `MIG-*` 與關鍵詞分桶）、`tooling`（技術棧、既有 Lint／靜態分析工具、CI `--gate`、`CODEOWNERS`、`.gitattributes`）與 `gaps`。
+- **唯讀與安全**：不修改任何專案檔案、不執行外部指令、拒絕指向專案外的 symlink；exit `0` 完成、`2` 參數錯誤或找不到專案／指定項目。
+
 ## 9. 規範漂移與版本落差（v5.8.0 起）
 
 多人協作時，規範可能在其他人的 Work Item 進行中被新增或升版。工具以 Module 的 `spec/standards.md`、`comparison.md` 與專案 `standards/` 的現況比對，找出「沒有評估」與「依舊版本評估」的規範；誰先結案就由誰的結案預檢攔下，不依賴新增規範的人記得通知。

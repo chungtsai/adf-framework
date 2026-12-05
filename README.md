@@ -9,7 +9,8 @@ ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「
 - **Node 檢查欄位與一致性（`X-01～X-11`）**：`module-check.mjs` 檢查缺欄位、拼錯的欄位、允許值、觸發 ID 與目標功能是否存在、Entry Points 的類型與必填參數；`ERROR` 計入 `G-01`。B 修改或刪除 A 正在使用的功能時回報 `X-10`。欄位只定義在工具，規範文件與範本由 `validate` 比對。
 - **系統移轉時目標尚未移轉**：Status 填 `PENDING`，目標功能未知填 `待定`，過渡處理選 `HIDE`／`DISABLE`／`LEGACY`（暫時開啟 Legacy 畫面）並寫成 `UI-*` 與測試；不阻擋結案，`G-05` 交 Human 確認。目標移轉後雙方都會收到 `X-11` 提醒改為正式關聯。
 - **報表「模組關聯」頁**：關聯圖（依類型著色、共用資料表以點線表示、斷鏈紅線、等待移轉虛線、目標本次變更橘點），點 Module 查看使用與被使用的關聯及 Entry Points；匯出 Excel 新增「模組關聯」「開放入口」。
-- **新增 `adf-tech`（Skill 增為 36 支）**：輸入 `/adf-tech` 以瀏覽器開啟 Skill 內附的本地教學網站（操作台、情境流程動畫），與已安裝的版本相同，不連 GitHub、內網或沒有網路也能開。
+- **新增 `adf-tech`**：輸入 `/adf-tech` 以瀏覽器開啟 Skill 內附的本地教學網站（操作台、情境流程動畫），與已安裝的版本相同，不連 GitHub、內網或沒有網路也能開。
+- **規則自動化與標準盤點（`adf-rule-automation`、`rule-inventory.mjs`，Skill 增為 37 支）**：分析 `DEV-*`、`MIG-*` 或專案開發限制，依可自動化等級（L1 既有 Lint／SAST 包裝～L4 語意維持人工／流程型 Hook）轉為跨平台 CLI 檢查、ADF Hook（`DRAFT`／停用）與 CI `--gate` 防線；未指定方向時先以唯讀工具 `rule-inventory.mjs` 盤點規範覆蓋缺口、跨 Module 重複需求與既有工具，產出候選清單供 Human 勾選。
 - 沒有填寫 Module Links 的專案與 v5.8.0 相同。由 v5.8 升級見 [v5.8 → v5.9 SOP](docs/upgrades/5.8-to-5.9.md)，版本說明見 [docs/releases/5.9.md](docs/releases/5.9.md)。
 
 ## v5.8.0 重點
@@ -145,7 +146,7 @@ Migration 不以「新系統能跑」為完成條件。ADF 先從 Legacy 建立�
 
 `Target Analysis → Reverse Specification → Standards Applicability → Human Review → Approved Baseline → Regression Tests → Traceability`。這不能證明「Migration 正確」，但可以證明目前行為已被盤點、核准、測試，並成為後續 CHANGE 的可信基線。
 
-# Skills — 36 支
+# Skills — 37 支
 
 ## 導航與 Orchestration
 
@@ -177,6 +178,7 @@ Migration 不以「新系統能跑」為完成條件。ADF 先從 Legacy 建立�
 - **`adf-standard-authoring`** — 新增或修改 Development Standard（DEV-*），包含 version/status/change_policy。
 - **`adf-migration-rule-authoring`** — 建立 Legacy → Target 的核准轉換規則（MIG-*），例如 ROC→Gregorian、Page→Dialog。
 - **`adf-standard-impact-analysis`** — READ ONLY。Standard 新增/升版後找出受影響 Module，依 REQUIRED/RECOMMENDED/NEW_WORK_ONLY 提出處理建議。
+- **`adf-rule-automation`** — 雙模式規則自動化與標準盤點：指定規則／`DEV-*`／`MIG-*` 時分級為 L1～L4 並轉為跨平台 CLI 檢查、`standards/hooks.md` 登記列（預設 `DRAFT` 且停用）與 CI `--gate` 片段；未指定方向時透過 `rule-inventory.mjs` 盤點專案規範缺口、跨 Module 需求與既有工具，提供候選標準（交接 authoring Skill）與自動化項目供選擇。
 
 ## Prototype 與 Design
 
@@ -245,6 +247,7 @@ node .claude/skills/adf-project-install/scripts/module-check.mjs modules/<module
 node .claude/skills/adf-project-install/scripts/hooks.mjs run . --module modules/<module-id> --at after:development.backend   # 執行該插入點的 Hook
 node .claude/skills/adf-project-install/scripts/hooks.mjs record . --module modules/<module-id> --hook HK-DBA-01 --result PASS --evidence "DBA 確認，Issue #12"
 node .claude/skills/adf-project-install/scripts/hooks.mjs sample .                                                             # 只列出範例，不寫入
+node .claude/skills/adf-project-install/scripts/rule-inventory.mjs . --json                                                    # 唯讀盤點規範覆蓋、跨 Module 規則與工具／CI 缺口
 ```
 
 - 登記檔 `standards/hooks.md`（Human 維護，`APPROVED` 才生效）：位置（`before:<階段>`／`after:<階段>`／`before:completion`）、啟用、必要、適用、流程檔、指令（跨平台）、Windows 指令、Unix 指令、逾時。沒有這個檔案時不檢查。
@@ -327,13 +330,13 @@ $r='main'; $t=Join-Path $env:TEMP "adf-$(New-Guid)"; Invoke-WebRequest -UseBasic
 
 `ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.9.0）安裝，才能留下 `skills-lock.json` 來源紀錄。
 
-腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.9.0 全部 36 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
+腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.9.0 全部 37 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
 
 安裝完成後的位置（Claude Code 預設）：
 
 ```text
 <project>/
-├── .claude/skills/adf-*/        # 36 支 Skill，含 SKILL.md、scripts/、assets/、references/
+├── .claude/skills/adf-*/        # 37 支 Skill，含 SKILL.md、scripts/、assets/、references/
 ├── skills-lock.json            # npx skills 來源與雜湊紀錄
 └── .adf/project.yaml、migration.json、backups/
 ```
@@ -383,7 +386,7 @@ curl -fsSL https://raw.githubusercontent.com/chungtsai/adf-framework/v5.6.0-beta
 ```
 
 - 已安裝的專案執行同一行指令會自動改為更新到測試版；回到正式版用 `--version v5.5.1`（或正式版發布後 `--version v5.6.0`）。
-- 測試版與正式版的 Skill 內容版本相同（例如都是 `5.6.0`），差別只在 `skills-lock.json` 的 `ref`；`project.mjs` 接受 `v<版本>` 與 `v<版本>-beta.N`／`-rc.N`，但 36 支 Skill 的 `ref` 必須一致。`VERIFY` 會回報 `ref` 與 `prerelease`。
+- 測試版與正式版的 Skill 內容版本相同（例如都是 `5.6.0`），差別只在 `skills-lock.json` 的 `ref`；`project.mjs` 接受 `v<版本>` 與 `v<版本>-beta.N`／`-rc.N`，但 37 支 Skill 的 `ref` 必須一致。`VERIFY` 會回報 `ref` 與 `prerelease`。
 - 從測試版更新到同版號的正式版，更新腳本以 `skills-lock.json` 的 `ref` 判斷，不會誤判為「已是最新」。
 - 測試版只建議用在測試專案或分支；腳本會在寫入前提示。版號格式不是 `vX.Y.Z`、`vX.Y.Z-beta.N` 或 `vX.Y.Z-rc.N` 時直接停止。
 - 發布流程見 [docs/distribution.md](docs/distribution.md)「測試版與正式發布」。

@@ -6,7 +6,7 @@ const registry=JSON.parse(fs.readFileSync(path.join(root,'skills/adf-project-ins
 const expected=JSON.parse(fs.readFileSync(path.join(root,'skills/adf-project-install/references/skills.json')));
 const dirs=fs.readdirSync(path.join(root,'skills')).filter(d=>fs.existsSync(path.join(root,'skills',d,'SKILL.md'))).sort();
 const errors=[];
-if(JSON.stringify(dirs)!==JSON.stringify(expected)||dirs.length!==36) errors.push('Expected the 36 declared skills');
+if(JSON.stringify(dirs)!==JSON.stringify(expected)||dirs.length!==37) errors.push('Expected the 37 declared skills');
 for(const name of dirs) {
  const folder=path.join(root,'skills',name),text=fs.readFileSync(path.join(folder,'SKILL.md'),'utf8');
  const front=text.match(/^---\s*\n([\s\S]*?)\n---/);
@@ -86,6 +86,7 @@ for(const p of packs) {
 if(fs.existsSync(path.join(root,'framework/templates'))||fs.existsSync(path.join(root,'framework/review'))) errors.push('Duplicate legacy resources');
 if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/module-check.mjs'))) errors.push('Missing adf-project-install/scripts/module-check.mjs');
 if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/report.mjs'))) errors.push('Missing adf-project-install/scripts/report.mjs');
+if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/rule-inventory.mjs'))) errors.push('Missing adf-project-install/scripts/rule-inventory.mjs');
 // 開啟報表網頁有副作用（本機伺服器、瀏覽器），只由使用者輸入 /adf-report 觸發；adf-ask 只用 --json
 {
  const rep=fs.readFileSync(path.join(root,'skills/adf-report/SKILL.md'),'utf8').match(/^---\s*\n([\s\S]*?)\n---/)?.[1]||'';
