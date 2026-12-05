@@ -39,16 +39,26 @@ Module 預設使用以下 Artifact（路徑相對於 Module 根目錄）：
 | Test Case | `verification/test-cases.md` | `TC-*` |
 | 結果比對（MIGRATION、RETROFIT_VERIFY） | `verification/comparison.md` | — |
 | Traceability | `verification/traceability.md` | — |
+| 測試報告紀錄（每個 Work Item 一份） | `verification/test-report-<work_item.id>.md` | `TR-*` |
 | 驗收清單（每個 Work Item 一份） | `verification/acceptance-<work_item.id>.md` | `AC-*` |
 | 規格書（Read Model） | `specification.md` | 引用上列 ID |
 
 - `specification.md` 是給 Human 閱讀的彙整，不是 Source of Truth；與正式 Artifact 衝突時以正式 Artifact 為準並標記 `REVIEW_REQUIRED`。
 - 沒有使用者操作流程的 Module，`functional-scenarios.md` 可標示 not applicable。
 
+## 實作與開發原則
+所有設計、開發、測試與修正 Stage 都必須遵守以下原則：
+1. **能刪除就不要新增**：優先以刪除不再使用的程式碼、過時分支或重複邏輯達成目標；能移除或簡化解決時，不額外疊加新檔案、新層級或相容包裝。刪除規格項目仍須保留列標 `REMOVED` 並登記 `work_item.changes`。
+2. **撰寫容易閱讀的程式碼**：命名直接表達業務語意、函式職責單一、提早返回減少深層巢狀；優先寫直覺可讀的實作，不炫技、不為假設的未來需求預建抽象。
+3. **最小必要變更**：只修改已核准 Design 與本次 Work Item 範圍，不順手重構、改格式或升級無關相依套件；無法避開的連帶修改須說明理由。
+
 ## 證據與完成
 - 檔案存在不代表 Stage 已完成；完成以 Review 狀態與 Evidence 為準。
 - 無法由 Evidence 證明的行為必須標記 `UNKNOWN` 或 `REVIEW_REQUIRED`，不得把推測寫成事實。
 - 不得為了取得 `PASS` 而弱化 Expected Result，也不得由 Target 現況反推 Expected Result。
+- **不得將編譯／建置／型別檢查／Lint 成功當作測試通過或功能驗證完成**；Coding 階段的自檢不能取代 Verification 階段的實際測試與測試報告。
+- **產品功能測試以 E2E（端對端）測試為必要測試**；僅非產品、無使用者流程之純技術模組可標示 `不適用`，且必須寫明理由並交 Human 確認，AI 不得自行豁免。
+- **測試完成後必須產出納管的測試報告紀錄**（`verification/test-report-<work_item.id>.md`），內容與格式由 `module-check.mjs --gate`（`G-14`）檢查並作為結案必要條件；既有 Work Item 的測試報告須保留不動。報告引用的 log、截圖或測試報告檔必須實際存在於納管位置並說明檔案內容，嚴禁以不存在檔案、空檔或偽造格式充數。
 - AI 不能自行核准；需要 Human Gate 的 Stage 只有 Human 明確確認後才能標記 `APPROVED`。
 - Module Artifact 格式、ID 連結與結案預檢依 `core/module-format.md` 執行 `module-check.mjs`；工具只報告事實與阻擋缺漏，不取代 Human 核准。
 
@@ -58,7 +68,7 @@ Module 預設使用以下 Artifact（路徑相對於 Module 根目錄）：
 - 不得為了通過而修改 `standards/hooks.md`、流程檔或 Hook 腳本，也不得手寫指令型 Hook 的結果；確認是誤判時以 `WAIVED` 記錄並交 Human 核准。
 
 ## 識別碼與語言
-- 穩定識別碼維持英文：`REQ-*`、`LB-*`、`BR-*`、`VAL-*`、`Q-*`、`UI-*`、`FS-*`、`TC-*`、`AC-*`、`DEV-*`、`MIG-*`。
+- 穩定識別碼維持英文：`REQ-*`、`LB-*`、`BR-*`、`VAL-*`、`Q-*`、`UI-*`、`FS-*`、`TC-*`、`TR-*`（測試報告執行紀錄 ID，單一報告檔內唯一）、`AC-*`、`DEV-*`、`MIG-*`。
 - 刪除項目時保留該列並將 `Status` 改為 `REMOVED`（寫明原因與 Work Item ID），不重複使用已刪除 ID。
 - 人看的內容使用繁體中文；Skill ID、檔名、YAML/JSON Key、Work Type、Intent、Status 與程式代碼維持英文。術語對照見 `review/terminology.md`。
 

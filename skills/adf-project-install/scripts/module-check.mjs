@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// ADF Module 檢查工具：格式與 SQL／Secret（L-*）、manifest 結構（M-*）、連結與版控差異（R-*）、專案自訂 Hook（H-*）檢查，以及覆蓋率與結案預檢。
+// ADF Module 檢查工具：格式與 SQL／Secret（L-*）、manifest 結構（M-*）、連結與版控差異（R-*）、專案自訂 Hook（H-*）、測試報告與 E2E（T-*）檢查，以及覆蓋率與結案預檢。
 // 規則依共用規範 core/module-format.md；不修改任何 Artifact，也不判定核准。
 // 例外：--gate 時依專案 standards/hooks.md 重新執行必要的指令型 Hook（hooks.mjs），結果寫入 verification/hooks.md。
 // 專案規範的漂移與版本落差（S-*）由 standards-impact.mjs 的 standardsChecks 檢查，結果併入 G-12／G-08。
 // 模組關聯（X-*：design/design.md 的 Module Links／Entry Points）由 module-links.mjs 的 linkChecks 檢查，ERROR 併入 G-01。
+// 測試報告與 E2E（T-*：verification/test-report-<work_item.id>.md）由 test-report.mjs 的 testReportChecks 檢查，併入 G-14。
 // 用法：node module-check.mjs <module-dir> [--project <專案根目錄>] [--json] [--no-git] [--gate]
 // exit code：0 沒有 ERROR；1 有 ERROR；2 工具無法執行（找不到 Module、manifest 超出 YAML 子集等）
 // --gate（結案預檢）：0 READY；1 BLOCKED；3 HUMAN_REQUIRED；2 工具無法執行
@@ -15,6 +16,7 @@ import {fileURLToPath} from 'node:url';
 import {hookChecks} from './hooks.mjs';
 import {readStandards, standardsChecks} from './standards-impact.mjs';
 import {linkChecks} from './module-links.mjs';
+import {testReportChecks} from './test-report.mjs';
 
 export const FORMAT = 1;
 
@@ -892,10 +894,18 @@ export function checkModule(moduleDir, opts = {}) {
   // X-*：模組關聯（core/module-format.md 第 11 節）；其他 Module 的 ID 以不含關聯、Hook、規範與版控的檢查取得（避免遞迴）
   let pendingLinks = [];
   if (manifest && opts.links !== false) {
-    const defsOf = d => checkModule(d, {project: project || undefined, links: false, git: false, hooks: false, standards: false, manifest: false}).defs;
+    const defsOf = d => checkModule(d, {project: project || undefined, links: false, git: false, hooks: false, standards: false, manifest: false, testReport: false}).defs;
     const lc = linkChecks({dir, defs, manifest, defsOf});
     findings.push(...lc.findings);
     pendingLinks = lc.pending;
+  }
+
+  // T-*：測試報告與 E2E 驗證（core/module-format.md 第 12 節）
+  let testReportGate = null;
+  if (manifest && opts.testReport !== false) {
+    const trc = testReportChecks({dir, project: project ? fs.realpathSync(project) : null, manifest, defs, rowsBy, gate: !!opts.gate});
+    findings.push(...trc.findings);
+    testReportGate = trc.gate;
   }
 
   // R-08：規格書（Read Model）
@@ -926,7 +936,7 @@ export function checkModule(moduleDir, opts = {}) {
     coverage: computeCoverage({defs, rowsBy, manifest}),
     standards: sc.items,
   };
-  if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read, hookGate, stdGate: sc, pendingLinks});
+  if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read, hookGate, stdGate: sc, pendingLinks, testReportGate});
   Object.defineProperty(result, 'defs', {value: defs, enumerable: false}); // 供 R-05 讀 base_ref 版本用，不輸出
   Object.defineProperty(result, 'rowsBy', {value: rowsBy, enumerable: false}); // 供進度報表的追溯圖用，不輸出
   Object.defineProperty(result, 'standardsContext', {value: sc.context, enumerable: false}); // 供影響分析用，不輸出
@@ -938,7 +948,7 @@ export function checkModule(moduleDir, opts = {}) {
 // 工具只報告事實：結論為 READY 也只代表沒有找到阻擋項目，結案仍須 Human 在 Development Complete Gate 確認。
 export const GATE_STATES = {PASS: '通過', BLOCKED: '阻擋', HUMAN: '待確認', NOT_APPLICABLE: '不適用'};
 
-export function computeGate({manifest, defs, findings, coverage, read, hookGate = null, stdGate = null, pendingLinks = []}) {
+export function computeGate({manifest, defs, findings, coverage, read, hookGate = null, stdGate = null, pendingLinks = [], testReportGate = null}) {
   const gates = [];
   const gate = (id, name, state, reasons = []) => gates.push({id, name, state, reasons: reasons.filter(Boolean)});
   const m = manifest || {};
@@ -949,7 +959,7 @@ export function computeGate({manifest, defs, findings, coverage, read, hookGate 
   const done = v => DONE.includes(v);
 
   // G-01 檢查工具
-  const errors = findings.filter(f => f.level === 'ERROR' && !f.code.startsWith('H-')); // H-* 由 G-13 判定
+  const errors = findings.filter(f => f.level === 'ERROR' && !f.code.startsWith('H-') && !f.code.startsWith('T-')); // H-* 由 G-13 判定、T-* 由 G-14 判定
   const byCode = [...new Set(errors.map(f => f.code))];
   gate('G-01', '格式、manifest 與連結檢查', errors.length ? 'BLOCKED' : 'PASS',
     errors.length ? [`有 ${errors.length} 個錯誤（${byCode.join('、')}），請先修正`] : ['沒有錯誤']);
@@ -1096,6 +1106,10 @@ export function computeGate({manifest, defs, findings, coverage, read, hookGate 
   // G-13 專案自訂 Hook
   if (hookGate) gates.push(hookGate);
   else gate('G-13', '專案自訂 Hook', 'PASS', ['找不到專案根目錄，未檢查專案 Hook']);
+
+  // G-14 測試報告與 E2E 驗證
+  if (testReportGate) gates.push(testReportGate);
+  else gate('G-14', '測試報告與 E2E 驗證', 'PASS', ['未檢查測試報告']);
 
   const count = s => gates.filter(g => g.state === s).length;
   const verdict = count('BLOCKED') ? 'BLOCKED' : count('HUMAN') ? 'HUMAN_REQUIRED' : 'READY';

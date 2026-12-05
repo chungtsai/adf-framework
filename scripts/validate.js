@@ -87,6 +87,7 @@ if(fs.existsSync(path.join(root,'framework/templates'))||fs.existsSync(path.join
 if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/module-check.mjs'))) errors.push('Missing adf-project-install/scripts/module-check.mjs');
 if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/report.mjs'))) errors.push('Missing adf-project-install/scripts/report.mjs');
 if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/rule-inventory.mjs'))) errors.push('Missing adf-project-install/scripts/rule-inventory.mjs');
+if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/test-report.mjs'))) errors.push('Missing adf-project-install/scripts/test-report.mjs');
 // 開啟報表網頁有副作用（本機伺服器、瀏覽器），只由使用者輸入 /adf-report 觸發；adf-ask 只用 --json
 {
  const rep=fs.readFileSync(path.join(root,'skills/adf-report/SKILL.md'),'utf8').match(/^---\s*\n([\s\S]*?)\n---/)?.[1]||'';
@@ -136,6 +137,24 @@ for(const d of fs.readdirSync(path.join(root,'skills'))){
  const head=t=>{const i=tpl.indexOf(t);const l=i<0?null:tpl.slice(i).split('\n').find(x=>x.startsWith('|'));return l?l.split('|').slice(1,-1).map(x=>x.trim()):[];};
  if(!same(head('### Module Links'),LINK_FIELDS.map(f=>f.name))) errors.push('adf-development-design/assets/design.md 的 Module Links 表頭必須與 LINK_FIELDS 一致');
  if(!same(head('### Entry Points'),ENTRY_FIELDS.map(f=>f.name))) errors.push('adf-development-design/assets/design.md 的 Entry Points 表頭必須與 ENTRY_FIELDS 一致');
+}
+// 測試報告（core/module-format.md 第 12 節）：欄位表、檢查代碼表與 test-report.md 範本都以 test-report.mjs 為準
+{
+ const {REPORT_META_FIELDS,REPORT_RUN_FIELDS,REPORT_EVIDENCE_FIELDS,T_CODES}=await import('../skills/adf-project-install/scripts/test-report.mjs');
+ const fmt=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-module-format.md'),'utf8');
+ const sec=(a,b)=>{const i=fmt.indexOf(a);return i<0?'':fmt.slice(i,b&&fmt.indexOf(b,i)>0?fmt.indexOf(b,i):undefined);};
+ const names=t=>[...t.matchAll(/^\| `([^`]+)` \|/gm)].map(m=>m[1]);
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ if(!same(names(sec('### 12.2','### 12.3')),REPORT_META_FIELDS.map(f=>f.name))) errors.push(`core-module-format.md 12.2 的欄位表與 test-report.mjs REPORT_META_FIELDS 不一致：${names(sec('### 12.2','### 12.3')).join(',')}`);
+ if(!same(names(sec('### 12.3','### 12.4')),REPORT_RUN_FIELDS.map(f=>f.name))) errors.push(`core-module-format.md 12.3 的欄位表與 test-report.mjs REPORT_RUN_FIELDS 不一致：${names(sec('### 12.3','### 12.4')).join(',')}`);
+ if(!same(names(sec('### 12.4','### 12.5')),REPORT_EVIDENCE_FIELDS.map(f=>f.name))) errors.push(`core-module-format.md 12.4 的欄位表與 test-report.mjs REPORT_EVIDENCE_FIELDS 不一致：${names(sec('### 12.4','### 12.5')).join(',')}`);
+ if(!same(names(sec('### 12.5','### 12.6')),Object.keys(T_CODES))) errors.push(`core-module-format.md 12.5 的 T-* 代碼表與 test-report.mjs T_CODES 不一致：${names(sec('### 12.5','### 12.6')).join(',')}`);
+ const tpl=fs.readFileSync(path.join(root,'skills/adf-new-test/assets/test-report.md'),'utf8');
+ const tplMeta=[...tpl.slice(tpl.indexOf('## 1. 測試摘要'),tpl.indexOf('## 2. 測試執行紀錄')).matchAll(/^\| ([^|\n]+) \|/gm)].map(m=>m[1].trim()).filter(x=>x!=='項目'&&!/^:?-+:?$/.test(x));
+ if(!same(tplMeta,REPORT_META_FIELDS.map(f=>f.name))) errors.push(`adf-new-test/assets/test-report.md 的測試摘要項目必須與 REPORT_META_FIELDS 一致：${tplMeta.join(',')}`);
+ const headOf=heading=>{const idx=tpl.indexOf(heading);const l=idx<0?null:tpl.slice(idx).split('\n').find(x=>x.startsWith('|'));return l?l.split('|').slice(1,-1).map(x=>x.trim()):[];};
+ if(!same(headOf('## 2. 測試執行紀錄'),REPORT_RUN_FIELDS.map(f=>f.name))) errors.push('adf-new-test/assets/test-report.md 的測試執行紀錄表頭必須與 REPORT_RUN_FIELDS 一致');
+ if(!same(headOf('## 3. 證據檔案清單'),REPORT_EVIDENCE_FIELDS.map(f=>f.name))) errors.push('adf-new-test/assets/test-report.md 的證據檔案清單表頭必須與 REPORT_EVIDENCE_FIELDS 一致');
 }
 // adf-tech 開啟的本地教學網站：必須與 docs/workbench/（唯一來源）逐位元組一致，且不載入外部資源（離線可開、不連 GitHub）
 {

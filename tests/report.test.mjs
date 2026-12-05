@@ -26,6 +26,7 @@ function project(t) {
   write(root, 'modules/beta/manifest.yaml', manifest('beta', [['unresolved: 0', 'unresolved: 2'], ['total: 0', 'total: 2']]));
   write(root, 'modules/broken/manifest.yaml', 'a: &x 1\n');
   write(root, 'modules/alpha/spec/requirements.md', '# R\n\n| ID | 名稱 | Status |\n|---|---|---|\n| REQ-001 | <script>alert(1)</script> | DRAFT |\n');
+  write(root, 'modules/alpha/verification/test-report-alpha.md', '# 測試報告：alpha\n');
   return root;
 }
 
@@ -58,6 +59,7 @@ test('彙整多個 Module：壞掉的 manifest 不中斷整份報表', t => {
   assert.equal(alpha.progress.current, 'specification');
   assert.equal(alpha.ids.REQ.DRAFT, 1);
   assert.ok(alpha.files.find(f => f.file === 'modules/alpha/spec/requirements.md').exists);
+  assert.deepEqual(alpha.files.find(f => f.file === 'modules/alpha/verification/test-report-alpha.md'), {file: 'modules/alpha/verification/test-report-alpha.md', label: '測試報告 alpha', exists: true});
   assert.deepEqual(beta.next, {skill: 'adf-requirement-analysis', reason: 'adf-ask 依實際 Artifact 判斷', source: 'adf-ask'});
   assert.equal(r.format, 2);
   assert.equal(r.snapshot, null);

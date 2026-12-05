@@ -30,10 +30,10 @@ description: 依已核准的 design.md 與 BR/VAL/Q Rules 實作後端程式碼�
 ## 步驟
 1. **確認範圍**：從 `design.md` 的 `Backend`、`API`、`Database`、`Security`、`Validation and Error Handling` 章節，列出本次要實作的元件，以及每個元件對應的 `BR-*`、`VAL-*`、`Q-*`、`DEV-*`。設計沒有提到的元件不要動。
 2. **檢查缺口**：Design 與 Rule 之間有矛盾、或有實作必須的決定在 Design 中找不到時，不要自行決定。以 Evidence-Guided Q&A 提問，並暫停該元件的實作。
-3. **實作**：依 Design 實作；交易邊界、錯誤碼、權限檢查與 Null/Empty、日期處理要符合對應 Rule 與 Standard。
+3. **實作**：遵循 `core/invariants.md`「實作與開發原則」（能刪除就不要新增、撰寫容易閱讀的程式碼、最小必要變更），優先移除無用分支或重複邏輯而非疊加新層級，並依 Design 實作交易邊界、錯誤碼、權限檢查、Null/Empty 與日期處理。
    - CHANGE：只修改受影響範圍，保留 manifest `behavior.preserve` 列出的行為。
    - MIGRATION：保留 Legacy Business Semantics；只有已核准的 `MIG-*` 能改變表示方式。
-4. **自我檢查**：逐一對照第 1 步的清單，確認每個 `BR-*`、`VAL-*`、`Q-*` 都已實作；跑專案既有的編譯與單元測試。
+4. **自我檢查**：逐一對照第 1 步的清單，確認每個 `BR-*`、`VAL-*`、`Q-*` 都已實作；執行專案編譯與單元測試作為 Coding 自檢（此自檢不能取代 `adf-new-test` 的正式測試與測試報告）。
 5. **更新紀錄**：更新 `design.md` 的 `Traceability` 章節（元件 ↔ Rule ↔ 程式位置），把 manifest `status.development.backend` 改為 `done`。
 
 ## 輸出
@@ -44,11 +44,12 @@ description: 依已核准的 design.md 與 BR/VAL/Q Rules 實作後端程式碼�
 ## 完成條件
 - 第 1 步清單中的每個 `BR-*`、`VAL-*`、`Q-*` 都有對應的實作位置。
 - 沒有修改 Design 範圍以外的檔案；若有必要的連帶修改，已在回覆中列出原因。
-- 專案既有編譯與單元測試通過。
+- 專案既有編譯與單元測試作為 Coding 自檢已通過（正式 E2E／驗證測試須待 `adf-new-test` 完成）。
 - 沒有 `OPEN` 狀態的 HIGH Risk 問題。
 
 ## 禁止事項
 - 不得新增、刪除或改寫 Requirement、Rule、Design；需要變更時回到對應 Stage。
+- 不得將編譯成功當作產品功能或整合測試通過。
 - 不得順手重構、改格式或升級相依套件。
 - 不得為了讓測試通過而修改既有測試的 Expected Result。
 - Coding 過程不要每個檔案都詢問 Human 是否完成；只在第 2 步的缺口出現時提問。

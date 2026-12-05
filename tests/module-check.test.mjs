@@ -658,10 +658,41 @@ const ACCEPTANCE = `# 驗收清單：WI-001
 |---|---|---|---|
 | 王小明 | 2026-11-27 | 通過 | |
 `;
+const VALID_PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex');
+const TEST_REPORT = `# 測試報告：WI-001 帳號查詢
+
+## 1. 測試摘要
+
+| 項目 | 內容 |
+|---|---|
+| Module | account |
+| Work Item | WI-001 |
+| 測試時間 | 2026-11-27 10:00 |
+| 測試版本（Commit） | 無版控 |
+| 測試環境 | local Chrome 131 |
+| E2E 測試適用性 | 必要 |
+| E2E 不適用理由 | 不適用 |
+| 測試結論 | PASS |
+
+## 2. 測試執行紀錄
+
+| 紀錄 ID | 測試類型 | 對應 TC | 執行時間 | 測試環境 | 執行指令／方式 | 實際結果與證據 | 結果 |
+|---|---|---|---|---|---|---|---|
+| TR-001 | E2E | TC-001 | 2026-11-27 09:50 | local Chrome 131 | npx playwright test e2e/account.spec.ts | 1 passed (1/1)，頁面顯示 TEST001 | PASS |
+| TR-002 | UNIT | TC-002、TC-003 | 2026-11-27 09:55 | local Node 20 | node --test tests/account.test.mjs | 2 passed (2/2)，含匯出檔案驗證 | PASS |
+
+## 3. 證據檔案清單
+
+| 對應紀錄 | 類型 | 檔案路徑 | 檔案內容說明 |
+|---|---|---|---|
+| TR-001 | IMAGE | verification/evidence/WI-001/e2e-account.png | 帳號查詢 E2E 測試成功顯示 TEST001 查詢結果列之瀏覽器截圖 |
+`;
 const READY = {
   'manifest.yaml': READY_MANIFEST,
   'verification/traceability.md': FILES['verification/traceability.md'] + '| REQ-002 | | | 匯出 | | TC-003 | PASS |\n',
   'verification/acceptance-WI-001.md': ACCEPTANCE,
+  'verification/test-report-WI-001.md': TEST_REPORT,
+  'verification/evidence/WI-001/e2e-account.png': VALID_PNG,
   'spec/standards.md': '# Applicable Standards\n\n| Standard | 版本 | 適用 | 理由 |\n|---|---|---|---|\n',
 };
 const gateOf = (t, overrides = {}) => checkModule(moduleDir(t, {...READY, ...overrides}).dir, {gate: true}).gate;
@@ -680,9 +711,10 @@ test('結案預檢：各 Gate 的阻擋條件', t => {
       .replace('blockers: []\nreview:', 'blockers:\n  - 等待資安掃描\nreview:').replace('unresolved: 0', 'unresolved: 1').replace('total: 0', 'total: 1'),
     'spec/rules.md': FILES['spec/rules.md'].replace('| 顯示「請輸入帳號」 | REQ-001 | APPROVED |', '| 顯示「請輸入帳號」 | REQ-001 | REVIEW_REQUIRED |'),
     'verification/traceability.md': READY['verification/traceability.md'].replace('| TC-003 | PASS |', '| TC-003 | FAIL |'),
+    'verification/test-report-WI-001.md': TEST_REPORT.replace('npx playwright test e2e/account.spec.ts', 'mvn compile'),
     'spec/standards.md': '# Applicable Standards\n\n| Standard | 版本 | 適用 | 理由 |\n|---|---|---|---|\n| DEV-SQL-001 | 1.0 | CONFLICT | 與既有寫法衝突 |\n',
   }));
-  for (const id of ['G-02', 'G-03', 'G-04', 'G-05', 'G-06', 'G-11', 'G-12']) assert.equal(s[id], 'BLOCKED', id);
+  for (const id of ['G-02', 'G-03', 'G-04', 'G-05', 'G-06', 'G-11', 'G-12', 'G-14']) assert.equal(s[id], 'BLOCKED', id);
 });
 
 test('結案預檢：Traceability 未涵蓋、FS 缺測試、規格書不同步', t => {

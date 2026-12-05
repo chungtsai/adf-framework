@@ -292,8 +292,12 @@ function moduleReport(project, dir, opts) {
   const rel = toPosix(path.relative(project, dir));
   const files = ARTIFACT_FILES.map(([file, label]) => ({file: `${rel}/${file}`, label, exists: fs.existsSync(path.join(dir, file))}));
   const ver = path.join(dir, 'verification');
-  if (fs.existsSync(ver)) for (const f of fs.readdirSync(ver).filter(f => /^acceptance-.+\.md$/.test(f)).sort())
-    files.push({file: `${rel}/verification/${f}`, label: `驗收清單 ${f.slice(11, -3)}`, exists: true});
+  if (fs.existsSync(ver)) {
+    for (const f of fs.readdirSync(ver).filter(f => /^test-report-.+\.md$/.test(f)).sort())
+      files.push({file: `${rel}/verification/${f}`, label: `測試報告 ${f.slice(12, -3)}`, exists: true});
+    for (const f of fs.readdirSync(ver).filter(f => /^acceptance-.+\.md$/.test(f)).sort())
+      files.push({file: `${rel}/verification/${f}`, label: `驗收清單 ${f.slice(11, -3)}`, exists: true});
+  }
   const base = {id: path.basename(dir), path: rel, files, tables: moduleTables(dir)};
   let r;
   try { r = checkModule(dir, {project, git: opts.git, gate: true, rerunHooks: false}); }

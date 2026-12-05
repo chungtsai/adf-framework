@@ -17,7 +17,7 @@ description: 唯讀查看 ADF 專案進度、Blocker、Review Gate 與下一個�
 來源缺少或版本不相容時停止，不回退全域，不保留本地副本。
 
 ## 導航規則
-支援 Module Summary、`next`、`blockers`、`all`。執行唯讀診斷時，優先呼叫 `node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate --json`（規格見 `core/module-format.md`）取得客觀的錯誤、覆蓋率與 `G-01～G-13` 阻擋狀態，再回覆目前 Work Type、Stage、Completed/Pending、Blockers，並只給一個建議的下一支 ADF Skill 或 Human Review。`adf-ask` 為 READ ONLY，不得執行建議 Skill 或直接修改 Artifact。
+支援 Module Summary、`next`、`blockers`、`all`。執行唯讀診斷時，優先呼叫 `node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate --json`（規格見 `core/module-format.md`）取得客觀的錯誤、覆蓋率與 `G-01～G-14` 阻擋狀態，再回覆目前 Work Type、Stage、Completed/Pending、Blockers，並只給一個建議的下一支 ADF Skill 或 Human Review。`adf-ask` 為 READ ONLY，不得執行建議 Skill 或直接修改 Artifact。
 
 一次看多個 Module 或要「進度總覽」的數字時，執行 `node <skill-root>/scripts/report.mjs <project> [--module <id>] --json`（規格見 `core/module-format.md` 第 10 節，不寫檔）並以文字回覆。`adf-ask` **不得開啟報表網頁或啟動本機伺服器**（不執行不帶 `--json` 的 `report.mjs`）；使用者要看網頁、圖表、版本比較、趨勢或給團隊看時，回覆請輸入 `/adf-report` 開啟，並附上本次判斷的下一步供它以 `--next` 帶入。
 

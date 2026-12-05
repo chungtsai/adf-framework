@@ -96,6 +96,10 @@
       "skill": "adf-acceptance-checklist",
       "path": "assets/acceptance.md"
     },
+    "template/verification/test-report.md": {
+      "skill": "adf-new-test",
+      "path": "assets/test-report.md"
+    },
     "standard/development/date-time.md": {
       "skill": "adf-standard-authoring",
       "path": "assets/standards/development/date-time.md"

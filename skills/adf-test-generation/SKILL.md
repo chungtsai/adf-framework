@@ -24,7 +24,8 @@ NEW 依 Requirement/Rules；CHANGE 加 Change Test 與受影響 Regression；MIG
 2. Source 必須來自 Requirement、Rule、Approved Baseline 或其他可驗證 Evidence。
 3. Test Case 以 `Scenario` 欄位連結 `FS-*`。
 4. Traceability 必須能由 Source → Functional Scenario → Test → Result。
-5. 純 API、Backend、Security 等沒有使用者操作流程的技術測試，不強制建立 FS。
+5. 純 API、Backend、Security 等沒有使用者操作流程的技術測試，不強制建立 FS；若無 E2E 測試，須於設計與測試案例說明原因，供結案預檢（`G-14`）交 Human 確認。
+6. 產品功能測試應規劃對應的端對端（`E2E`）測試案例（連結 `FS-*`）；不得將編譯、建置、型別檢查或 Lint 列為 `TC-*` 的驗證方式。
 
 ### 資料異動 Scenario
 

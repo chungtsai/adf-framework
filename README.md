@@ -11,6 +11,7 @@ ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「
 - **報表「模組關聯」頁**：關聯圖（依類型著色、共用資料表以點線表示、斷鏈紅線、等待移轉虛線、目標本次變更橘點），點 Module 查看使用與被使用的關聯及 Entry Points；匯出 Excel 新增「模組關聯」「開放入口」。
 - **新增 `adf-tech`**：輸入 `/adf-tech` 以瀏覽器開啟 Skill 內附的本地教學網站（操作台、情境流程動畫），與已安裝的版本相同，不連 GitHub、內網或沒有網路也能開。
 - **規則自動化與標準盤點（`adf-rule-automation`、`rule-inventory.mjs`，Skill 增為 37 支）**：分析 `DEV-*`、`MIG-*` 或專案開發限制，依可自動化等級（L1 既有 Lint／SAST 包裝～L4 語意維持人工／流程型 Hook）轉為跨平台 CLI 檢查、ADF Hook（`DRAFT`／停用）與 CI `--gate` 防線；未指定方向時先以唯讀工具 `rule-inventory.mjs` 盤點規範覆蓋缺口、跨 Module 重複需求與既有工具，產出候選清單供 Human 勾選。
+- **開發實作原則、測試報告納管與 E2E／實體證據檔檢核（`test-report.mjs`、`G-14`）**：`core/invariants.md` 納入「實作與開發原則」（能刪除就不要新增、撰寫容易閱讀的程式碼、最小必要變更），並明訂不得將編譯／建置／Lint 成功當作測試通過、產品功能測試以 `E2E` 為必要測試。`adf-new-test` 完成測試後產出納管的 `verification/test-report-<work_item.id>.md`（含測試摘要、執行紀錄 `TR-*` 與「證據檔案清單」），由 `module-check.mjs --gate` 執行 `T-01～T-12` 與 `G-14` 結案阻擋檢核（攔截純編譯充數、缺少 E2E 實測，以及不存在／空檔／偽造格式／缺內容說明之 log 與截圖）。
 - 沒有填寫 Module Links 的專案與 v5.8.0 相同。由 v5.8 升級見 [v5.8 → v5.9 SOP](docs/upgrades/5.8-to-5.9.md)，版本說明見 [docs/releases/5.9.md](docs/releases/5.9.md)。
 
 ## v5.8.0 重點
@@ -195,7 +196,7 @@ Migration 不以「新系統能跑」為完成條件。ADF 先從 Legacy 建立�
 
 - **`adf-test-generation`** — 依 NEW/CHANGE/MIGRATION/REFACTOR/Adoption 情境產生適當測試；避免無意義的暴力組合。
 - **`adf-legacy-baseline`** — 執行/保存 Legacy Golden Baseline；Legacy 無法執行就 BLOCKED，不虛構 Expected Result。
-- **`adf-new-test`** — 執行 Target Test 與必要 Regression，保存 Raw Result。
+- **`adf-new-test`** — 執行 Target Test（產品功能含必要 E2E 測試）與必要 Regression，保存 Raw Result，並產出納管的測試報告紀錄 `verification/test-report-<work_item.id>.md` 與實體證據檔。
 - **`adf-result-normalization`** — 只依核准 MIG-* Rule 正規化合法表示差異，例如民國年與西元年。
 - **`adf-result-comparison`** — 以比對腳本逐欄比較 Legacy/Target Business Semantics，依固定順序分類 MIGRATION_DEFECT、SPEC_GAP、LEGACY_UNKNOWN、APPROVED_BEHAVIOR_CHANGE、TEST_DATA_PROBLEM、REVIEW_REQUIRED，並在 `verification/comparison.md` 回報 `LB-*` 涵蓋率。
 
@@ -222,7 +223,7 @@ node .claude/skills/adf-project-install/scripts/module-check.mjs modules/<module
   - manifest：結構與允許值；`work_item.changes` 與 `base_ref` 起的實際差異。
   - SQL 與 Secret：Verification SQL 只能用 `SELECT`；疑似金鑰或密碼。
   - 覆蓋率：只計已核准的測試，分子與分母都寫出來。
-- 結案預檢依 `adf-development-complete` 的 13 個 Gate（含 `G-13` 專案自訂 Hook）回報「通過／阻擋／待確認／不適用」，結論為 `READY`、`HUMAN_REQUIRED` 或 `BLOCKED`。**工具的結論不等於核准**，結案仍須 Human 確認。
+- 結案預檢依 `adf-development-complete` 的 14 個 Gate（含 `G-13` 專案自訂 Hook、`G-14` 測試報告與 E2E 驗證）回報「通過／阻擋／待確認／不適用」，結論為 `READY`、`HUMAN_REQUIRED` 或 `BLOCKED`。**工具的結論不等於核准**，結案仍須 Human確認。
 - exit code：
   - 一般檢查：`0` 沒有錯誤、`1` 有錯誤、`2` 工具無法執行。
   - `--gate`：`0` READY、`1` BLOCKED、`3` HUMAN_REQUIRED。
