@@ -219,7 +219,7 @@ function checkFileFormat(realPath, ext, expectedKind) {
 }
 
 /** 驗證證據檔案是否真實存在於專案／Module 邊界內、非空檔且格式正確。 */
-export function verifyEvidenceFile(rawPath, {dir, project = null, expectedKind = null} = {}) {
+export function verifyEvidenceFile(rawPath, {dir, project = null, expectedKind = null, track = null} = {}) {
   const raw = String(rawPath ?? '').trim().replace(/^`|`$/g, '');
   if (!raw) return {ok: false, code: 'T-11', reason: '證據檔案路徑不可空白'};
   if (path.isAbsolute(raw) || /^[A-Za-z]:[\\/]/.test(raw)) {
@@ -232,6 +232,7 @@ export function verifyEvidenceFile(rawPath, {dir, project = null, expectedKind =
   const roots = [dir, path.join(dir, 'verification'), ...(project ? [project] : [])];
   for (const base of roots) {
     const cand = path.resolve(base, raw);
+    track?.(cand); // 報表的增量重算記錄查看過的路徑（含不存在的），檔案出現或改變時重算
     let lst;
     try { lst = fs.lstatSync(cand); } catch { continue; }
     let real;
@@ -634,7 +635,7 @@ function resolveLatestResults(runs) {
   return {byTcType, byTcOverall, naByType};
 }
 
-function checkReportEvidenceFiles({dir, project, parsed, add}) {
+function checkReportEvidenceFiles({dir, project, parsed, add, track = null}) {
   const {runs, evidences, inlineLinks, evidenceSectionFound} = parsed;
   const runIdSet = new Set(runs.map(r => r.id).filter(Boolean));
   const verifiedByRealPath = new Map(); // realPath -> {kind, runIds}
@@ -645,7 +646,7 @@ function checkReportEvidenceFiles({dir, project, parsed, add}) {
       if (!runIdSet.has(rid)) add('ERROR', 'T-12', ev.line, rid, `「證據檔案清單」引用的紀錄 ${rid} 在「測試執行紀錄」中不存在`);
     }
     if (!ev.path || isPlaceholder(ev.path)) continue;
-    const vr = verifyEvidenceFile(ev.path, {dir, project, expectedKind: ev.kind});
+    const vr = verifyEvidenceFile(ev.path, {dir, project, expectedKind: ev.kind, track});
     if (!vr.ok) {
       add('ERROR', vr.code, ev.line, ev.runIds[0] || null, vr.reason);
       continue;
@@ -663,7 +664,7 @@ function checkReportEvidenceFiles({dir, project, parsed, add}) {
     const k = `${line}|${rawPath}`;
     if (seenInline.has(k)) return;
     seenInline.add(k);
-    const vr = verifyEvidenceFile(rawPath, {dir, project});
+    const vr = verifyEvidenceFile(rawPath, {dir, project, track});
     if (!vr.ok) {
       add('ERROR', vr.code, line, runId || null, vr.reason);
       return;
@@ -703,7 +704,7 @@ function checkReportEvidenceFiles({dir, project, parsed, add}) {
 /**
  * module-check 用：檢查本 Module 的測試報告與 E2E 驗證（T-01～T-12 與 G-14）。
  */
-export function testReportChecks({dir, project = null, manifest, defs, rowsBy, gate = false}) {
+export function testReportChecks({dir, project = null, manifest, defs, rowsBy, gate = false, track = null}) {
   const wiId = manifest?.work_item?.id ?? null;
   const rel = reportFileFor(wiId);
   const execStatus = manifest?.status?.verification?.execution;
@@ -823,7 +824,7 @@ export function testReportChecks({dir, project = null, manifest, defs, rowsBy, g
   }
 
   // T-11／T-12：證據檔案存在性、格式防偽裝與檔案內容說明
-  checkReportEvidenceFiles({dir, project, parsed, add});
+  checkReportEvidenceFiles({dir, project, parsed, add, track});
 
   if (!gate) return {findings, gate: null};
 

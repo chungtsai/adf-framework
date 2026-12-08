@@ -6,7 +6,7 @@
 // 數字一律來自 module-check.mjs（core/module-format.md 第 10 節）與 manifest.yaml；不修改任何 Artifact，
 // 只寫入 .adf/reports/（快照）與匯出檔；結案預檢不重新執行專案 Hook（G-13 依既有紀錄判斷）。
 // 用法：node report.mjs <project> [open|serve|snapshot|list|prune] [--module <id>] [--next <module>=<skill>]...
-//       [--label <文字>] [--keep <n>] [--out <file.html>] [--xlsx <file.xlsx>] [--json] [--no-git] [--no-open] [--port <n>] [--idle <分鐘>]
+//       [--label <文字>] [--keep <n>] [--out <file.html>] [--xlsx <file.xlsx>] [--json] [--no-git] [--full] [--no-open] [--port <n>] [--idle <分鐘>]
 // exit code：0 完成；2 工具無法執行（找不到專案、modules/ 或 Module，參數錯誤）
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,6 +18,7 @@ import {fileURLToPath} from 'node:url';
 import {checkModule, parseYaml, YamlError, GATE_STATES} from './module-check.mjs';
 import {readModuleLinks, DESIGN_FILE} from './module-links.mjs';
 import {createRunCache} from './run-cache.mjs';
+import {openReportCache, CACHE_DIR} from './report-cache.mjs';
 
 export const REPORT_FORMAT = 2;
 
@@ -301,13 +302,12 @@ function moduleReport(project, dir, opts) {
   }
   const base = {id: path.basename(dir), path: rel, files, tables: moduleTables(dir)};
   let r;
-  try { r = checkModule(dir, {project, git: opts.git, gate: true, rerunHooks: false, cache: opts.cache}); }
+  try { r = checkModule(dir, {project, git: opts.git, gate: true, rerunHooks: false, cache: opts.cache, track: opts.track}); }
   catch (e) { return {...base, links: moduleLinks(dir), fatal: e instanceof YamlError ? `manifest.yaml 超出支援的 YAML 範圍：${e.message}` : e.message}; }
   let manifest = null;
   try { manifest = parseYaml(fs.readFileSync(path.join(dir, 'manifest.yaml'), 'utf8').replace(/^﻿/, '')); } catch { /* 已由 findings 回報 */ }
   const progress = stageProgress(manifest);
   const m = manifest || {}, wi = m.work_item || {};
-  const override = opts.next?.[base.id];
   const nn = NOT_NEEDED[wi.type] || {files: [], coverage: []};
   for (const f of files) if (!f.exists && nn.files.some(x => f.file === `${rel}/${x}`)) f.not_needed = true;
   const coverage = {...r.coverage};
@@ -323,7 +323,7 @@ function moduleReport(project, dir, opts) {
     blockers: [...(Array.isArray(m.blockers) ? m.blockers : []), ...(Array.isArray(m.review?.blockers) ? m.review.blockers : [])].map(b => typeof b === 'object' ? JSON.stringify(b) : String(b)),
     progress, summary: r.summary, findings: r.findings, coverage, gate: r.gate, ids: idBreakdown(r.defs),
     trace: traceGraph(r.rowsBy),
-    next: override ? {skill: override, reason: 'adf-ask 依實際 Artifact 判斷', source: 'adf-ask'} : {...nextHint({manifest, progress, gate: r.gate}), source: 'tool'},
+    next: {...nextHint({manifest, progress, gate: r.gate}), source: 'tool'}, // adf-ask 的判斷（--next）由 buildReport 套用
   };
   Object.defineProperty(out, 'changed', {value: changed, enumerable: false}); // 供 buildReport 標示受影響的關聯，不輸出
   return out;
@@ -334,8 +334,8 @@ export function tree(project) {
   const walk = (abs, rel, depth) => {
     const out = [];
     for (const name of fs.readdirSync(abs).sort()) {
-      if (skip.has(name)) continue;
       const a = path.join(abs, name), r = rel ? `${rel}/${name}` : name;
+      if (skip.has(name) || r === CACHE_DIR) continue; // 報表的本機快取不列入網站地圖
       const st = fs.lstatSync(a);
       if (st.isSymbolicLink()) continue;
       if (st.isDirectory()) out.push({name, path: r, children: depth < 6 ? walk(a, r, depth + 1) : []});
@@ -352,7 +352,8 @@ export function buildReport(projectDir, opts = {}) {
   const modulesDir = path.join(project, 'modules');
   if (!fs.existsSync(project) || !fs.statSync(project).isDirectory()) throw new Error(`找不到專案資料夾：${projectDir}`);
   if (!fs.existsSync(modulesDir)) throw new Error(`專案沒有 modules/：${projectDir}`);
-  let ids = fs.readdirSync(modulesDir).filter(n => fs.existsSync(path.join(modulesDir, n, 'manifest.yaml'))).sort();
+  const allIds = fs.readdirSync(modulesDir).filter(n => fs.existsSync(path.join(modulesDir, n, 'manifest.yaml'))).sort();
+  let ids = allIds;
   if (opts.modules?.length) {
     const missing = opts.modules.filter(m => !ids.includes(m));
     if (missing.length) throw new Error(`找不到 Module：${missing.join('、')}`);
@@ -360,7 +361,21 @@ export function buildReport(projectDir, opts = {}) {
   }
   // 同一份報表共用 git 查詢與專案檔案的解析結果（不重新執行 Hook，執行期間不寫入專案）
   const cache = opts.cache || createRunCache();
-  const modules = ids.map(id => moduleReport(project, path.join(modulesDir, id), {...opts, cache}));
+  // reuse：輸入沒變的 Module 沿用上一次的結果（report-cache.mjs，core/module-format.md 10.9）；'read' 只讀快取、不寫回（匯出與 --json 不寫入專案）
+  const inc = opts.reuse ? openReportCache(project, {codeId: CODE_ID, git: opts.git !== false, allIds, runCache: cache}) : null;
+  const modules = ids.map(id => {
+    const hit = inc?.get(id);
+    if (hit) return hit;
+    const touched = new Set();
+    const m = moduleReport(project, path.join(modulesDir, id), {...opts, cache, track: p => touched.add(p)});
+    inc?.put(id, m, touched);
+    return m;
+  });
+  if (inc && opts.reuse !== 'read') inc.save();
+  for (const m of modules) {
+    const override = !m.fatal && opts.next?.[m.id];
+    if (override) m.next = {skill: override, reason: 'adf-ask 依實際 Artifact 判斷', source: 'adf-ask'};
+  }
   // 目標 Module 本次修改或刪除了關聯指向的功能（與 module-check 的 X-10 相同認定）
   const byId = new Map(modules.map(m => [m.id, m]));
   for (const m of modules) for (const l of m.links?.links || []) {
@@ -375,7 +390,7 @@ export function buildReport(projectDir, opts = {}) {
   const verdicts = {READY: 0, HUMAN_REQUIRED: 0, BLOCKED: 0, FATAL: modules.length - ok.length};
   for (const m of ok) verdicts[m.gate.verdict]++;
   const stagesDone = ok.reduce((s, m) => s + m.progress.done, 0), stagesTotal = ok.reduce((s, m) => s + m.progress.total, 0);
-  return {
+  const report = {
     tool: 'adf-report', format: REPORT_FORMAT, generated_at: (opts.now || new Date()).toISOString(),
     project: {name: path.basename(project), tool_version: toolVersion, skills_ref: refs},
     totals: {
@@ -387,6 +402,9 @@ export function buildReport(projectDir, opts = {}) {
     gate_states: GATE_STATES,
     snapshot: null, modules,
   };
+  // 這次重算與沿用的 Module 數（不輸出到資料）
+  Object.defineProperty(report, 'build', {value: {reused: inc?.stats.reused ?? 0, computed: inc ? inc.stats.computed : modules.length, reasons: inc?.stats.reasons ?? {}}, enumerable: false});
+  return report;
 }
 
 // ---------- 快照（.adf/reports/snapshots/<id>.json；以時間命名，檔案即目錄，不另存 index 以免多人提交時衝突） ----------
@@ -441,12 +459,13 @@ export function pruneSnapshots(project, keep = SNAPSHOT_KEEP) {
 }
 
 // 建立快照：一律涵蓋全部 Module、不含 --next；內容與最新一份相同且沒有標籤時不寫檔
-export function createSnapshot(projectDir, {label = null, trigger = 'cli', git = true, now = new Date(), keep = SNAPSHOT_KEEP} = {}) {
+// 輸入沒變的 Module 沿用上一次的結果（reuse）；有標籤的資料（例如「結案」）一律完整重算
+export function createSnapshot(projectDir, {label = null, trigger = 'cli', git = true, now = new Date(), keep = SNAPSHOT_KEEP, reuse = !label} = {}) {
   const project = path.resolve(projectDir);
-  const report = buildReport(project, {git, now});
+  const report = buildReport(project, {git, now, reuse: reuse && !label});
   const ok = listSnapshots(project).filter(s => !s.broken);
   const latest = ok.length ? readSnapshot(project, ok.at(-1).id) : null;
-  if (latest && !label && sameContent(latest, report)) return {created: false, id: latest.snapshot?.id ?? ok.at(-1).id, report: latest, pruned: []};
+  if (latest && !label && sameContent(latest, report)) return {created: false, id: latest.snapshot?.id ?? ok.at(-1).id, report: latest, pruned: [], build: report.build};
   const dir = snapshotsDir(project);
   fs.mkdirSync(dir, {recursive: true});
   const base = snapshotId(now);
@@ -456,7 +475,7 @@ export function createSnapshot(projectDir, {label = null, trigger = 'cli', git =
   const file = path.join(dir, `${id}.json`), tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(report, null, 1)}\n`);
   fs.renameSync(tmp, file);
-  return {created: true, id, report, pruned: pruneSnapshots(project, keep)};
+  return {created: true, id, report, pruned: pruneSnapshots(project, keep), build: report.build};
 }
 
 // ---------- 比較（自足函式：同時在 Node 測試與注入 viewer 使用，不可引用外部變數） ----------
@@ -695,13 +714,13 @@ export function renderViewer(boot) {
 }
 
 // 匯出離線單檔：內嵌所有快照；沒有快照時內嵌一份當下計算、未保存的資料
-export function exportHtml(projectDir, out, {git = true, next = {}, module = null, now = new Date()} = {}) {
+export function exportHtml(projectDir, out, {git = true, next = {}, module = null, now = new Date(), reuse = false} = {}) {
   const project = path.resolve(projectDir);
   const snapshots = {};
   let list = listSnapshots(project).filter(s => !s.broken);
   for (const s of list) snapshots[s.id] = readSnapshot(project, s.id);
   if (!list.length) {
-    const live = buildReport(project, {git, now});
+    const live = buildReport(project, {git, now, reuse});
     live.snapshot = {id: 'live', trigger: 'export', label: '未保存（匯出時計算）', git: git ? gitInfo(project) : null};
     snapshots.live = live;
     list = [summarize(live)];
@@ -737,7 +756,7 @@ export const CODE_ID = (() => {
 
 export const stateFile = project => path.join(os.tmpdir(), `adf-report-${crypto.createHash('sha1').update(path.resolve(project)).digest('hex').slice(0, 12)}.json`);
 
-export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, git = true, next = {}, module = null, writeState = false, onClose, checkMs = 30000} = {}) {
+export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, git = true, full = false, next = {}, module = null, writeState = false, onClose, checkMs = 30000} = {}) {
   const project = path.resolve(projectDir);
   if (!fs.existsSync(path.join(project, 'modules'))) return Promise.reject(new Error(`專案沒有 modules/：${projectDir}`));
   const realProject = fs.realpathSync(project);
@@ -787,8 +806,9 @@ export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, g
       if (post && p === '/api/shutdown') { send(res, 200, {ok: true}); setImmediate(close); return; }
       if (post && p === '/api/refresh') {
         const body = await readBody(req);
-        const r = createSnapshot(project, {trigger: 'web', git, label: typeof body.label === 'string' && body.label.trim() ? body.label : null});
-        return send(res, 200, {created: r.created, id: r.id, pruned: r.pruned, snapshot: {...summarize(r.report), id: r.id}});
+        const label = typeof body.label === 'string' && body.label.trim() ? body.label : null;
+        const r = createSnapshot(project, {trigger: 'web', git, label, reuse: !full && body.full !== true && !label});
+        return send(res, 200, {created: r.created, id: r.id, pruned: r.pruned, build: r.build, snapshot: {...summarize(r.report), id: r.id}});
       }
       if (post && p === '/api/next') {
         const body = await readBody(req);
@@ -890,7 +910,7 @@ export function openInBrowser(file, {platform = process.platform, spawnImpl = sp
 
 const isMain = () => { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
 const COMMANDS = ['open', 'serve', 'snapshot', 'list', 'prune'];
-const USAGE = '用法：node report.mjs <project> [open|serve|snapshot|list|prune] [--module <id>] [--next <module>=<skill>]... [--label <文字>] [--keep <n>] [--out <file.html>] [--xlsx <file.xlsx>] [--json] [--no-git] [--no-open] [--port <n>] [--idle <分鐘>]';
+const USAGE = '用法：node report.mjs <project> [open|serve|snapshot|list|prune] [--module <id>] [--next <module>=<skill>]... [--label <文字>] [--keep <n>] [--out <file.html>] [--xlsx <file.xlsx>] [--json] [--no-git] [--full] [--no-open] [--port <n>] [--idle <分鐘>]';
 const fmtTime = iso => { const t = new Date(iso); return Number.isNaN(t.getTime()) ? String(iso) : t.toLocaleString(); };
 const ageHours = iso => (Date.now() - new Date(iso).getTime()) / 3600000;
 
@@ -915,7 +935,8 @@ if (process.argv[1] && isMain()) {
   const [target, command = 'open'] = pos;
   if (!target || !COMMANDS.includes(command)) { console.error(USAGE); process.exit(2); }
   try {
-    const git = !argv.includes('--no-git');
+    const git = !argv.includes('--no-git'), reuse = !argv.includes('--full');
+    const readOnly = reuse && 'read'; // 匯出與 --json 不寫入專案：只讀快取
     const next = Object.fromEntries(opt('--next').map(s => [s.slice(0, s.indexOf('=')), s.slice(s.indexOf('=') + 1)]).filter(([k, v]) => k && v));
     const modules = opt('--module'), module = modules[0] ?? null;
     const project = path.resolve(target);
@@ -925,18 +946,20 @@ if (process.argv[1] && isMain()) {
     const missing = modules.filter(m => !fs.existsSync(path.join(project, 'modules', m, 'manifest.yaml')));
     if (missing.length) throw new Error(`找不到 Module：${missing.join('、')}`);
     if (argv.includes('--json')) {
-      console.log(JSON.stringify(buildReport(project, {modules, git, next}), null, 2));
+      console.log(JSON.stringify(buildReport(project, {modules, git, next, reuse: readOnly}), null, 2));
     } else if (opt('--xlsx').length) {
-      const out = exportXlsx(buildReport(project, {modules, git, next}), opt('--xlsx')[0]);
+      const out = exportXlsx(buildReport(project, {modules, git, next, reuse: readOnly}), opt('--xlsx')[0]);
       console.log(`已匯出 Excel（當下計算，不建立報表資料）：${out}`);
     } else if (opt('--out').length) {
-      const r = exportHtml(project, opt('--out')[0], {git, next, module});
+      const r = exportHtml(project, opt('--out')[0], {git, next, module, reuse: readOnly});
       console.log(`已匯出 ADF 進度報表（內嵌 ${r.count} 份資料，離線可開、無法更新）：${r.out}`);
       await maybeOpen(r.out, argv);
     } else if (command === 'snapshot') {
-      const r = createSnapshot(project, {label: opt('--label')[0] ?? null, git, trigger: 'cli'});
+      const label = opt('--label')[0] ?? null;
+      const r = createSnapshot(project, {label, git, trigger: 'cli', reuse: reuse && !label});
       const t = r.report.totals;
       console.log(r.created ? `已建立報表資料 ${r.id}：.adf/reports/snapshots/${r.id}.json` : `資料沒有變化，沿用 ${r.id}（未新增檔案）`);
+      console.log(r.build.reused ? `重新計算 ${r.build.computed} 個 Module，沿用 ${r.build.reused} 個沒有變化的計算結果（--full 完整重算）` : `重新計算全部 ${r.build.computed} 個 Module`);
       console.log(`Module ${t.modules} 個；Stage 完成 ${t.percent}%（${t.stages_done}／${t.stages_total}）；可進結案 Gate ${t.verdicts.READY}、待 Human 確認 ${t.verdicts.HUMAN_REQUIRED}、阻擋 ${t.verdicts.BLOCKED}、無法檢查 ${t.verdicts.FATAL}`);
       if (r.pruned.length) console.log(`已移除較舊的 ${r.pruned.length} 份（自動保留最新 ${SNAPSHOT_KEEP} 份沒有標籤的資料）：${r.pruned.join('、')}`);
     } else if (command === 'list') {
@@ -952,7 +975,7 @@ if (process.argv[1] && isMain()) {
       if (!Number.isFinite(idle) || idle < 1 || idle > 1440) throw new Error(`--idle 必須是 1～1440 分鐘：${opt('--idle')[0]}`);
       const hash = module ? `#m/${encodeURIComponent(module)}` : '';
       if (command === 'serve') {
-        const s = await startServer(project, {port, idleMinutes: idle, git, next, module, writeState: true, onClose: () => process.exit(0)});
+        const s = await startServer(project, {port, idleMinutes: idle, git, full: !reuse, next, module, writeState: true, onClose: () => process.exit(0)});
         console.log(`ADF 進度報表：${s.url}${hash}`);
         console.log(`本機伺服器只接受本機連線；閒置 ${idle} 分鐘或按 Ctrl+C 結束。`);
         console.log(latestLine(project));
@@ -970,7 +993,7 @@ if (process.argv[1] && isMain()) {
           await fetch(`http://127.0.0.1:${s.port}/api/next`, {method: 'POST', headers: {'X-ADF-Token': s.token, 'Content-Type': 'application/json'}, body: JSON.stringify({next, module})});
           console.log('沿用已在執行的報表伺服器。');
         } else {
-          const args = [fileURLToPath(import.meta.url), project, 'serve', '--no-open', '--idle', String(idle), ...(port ? ['--port', String(port)] : []), ...(git ? [] : ['--no-git']),
+          const args = [fileURLToPath(import.meta.url), project, 'serve', '--no-open', '--idle', String(idle), ...(port ? ['--port', String(port)] : []), ...(git ? [] : ['--no-git']), ...(reuse ? [] : ['--full']),
             ...(module ? ['--module', module] : []), ...Object.entries(next).flatMap(([k, v]) => ['--next', `${k}=${v}`])];
           fs.rmSync(stateFile(project), {force: true});
           const child = spawn(process.execPath, args, {detached: true, stdio: 'ignore', windowsHide: true});

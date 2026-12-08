@@ -326,7 +326,7 @@ node <skill-root>/scripts/standards-impact.mjs <project> --standard DEV-PAGE-001
 ```bash
 node <skill-root>/scripts/report.mjs <project> [--module <id>] [--next <module>=<skill>]...   # 開啟報表（背景啟動本機伺服器），不建立資料；只由 adf-report 或 Human 執行
 node <skill-root>/scripts/report.mjs <project> serve                  # 同上，但在前景執行（Ctrl+C 結束）
-node <skill-root>/scripts/report.mjs <project> snapshot [--label <文字>]   # 建立一份資料
+node <skill-root>/scripts/report.mjs <project> snapshot [--label <文字>] [--full]   # 建立一份資料（只重算有變的 Module，10.9；--full 完整重算）
 node <skill-root>/scripts/report.mjs <project> list                   # 列出資料
 node <skill-root>/scripts/report.mjs <project> prune --keep <n>       # 手動清理（只刪沒有標籤的舊資料）
 node <skill-root>/scripts/report.mjs <project> --out <file.html>      # 匯出離線單檔（內嵌所有資料，無法更新）
@@ -341,7 +341,7 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 - **一律涵蓋全部 Module**，且不含 `--next`（`adf-ask` 的建議由 `adf-report` 帶入，只在當次開啟的頁面、最新一份資料上顯示），不同版本才能比較。
 - **內容沒變不新增**：除 `generated_at`、`snapshot` 外與最新一份相同且沒有標籤時，不寫檔，沿用最新一份。有標籤時一律建立（里程碑）。
 - **保留**：每次建立後自動保留最新 **10** 份沒有標籤的資料，較舊的刪除；有標籤（例如「結案 <module-id>」）與無法讀取的檔案一律保留。`prune --keep <n>` 手動清理同樣只刪沒有標籤的資料。
-- 寫入範圍只有 `.adf/reports/` 與 `--out` 指定的檔案；不修改任何 Artifact。結案預檢**不重新執行**專案 Hook，`G-13` 依既有紀錄判斷；正式結案仍以 `module-check.mjs --gate` 為準。
+- 寫入範圍只有 `.adf/reports/`（含本機快取 `.adf/reports/cache/`，10.9）與 `--out` 指定的檔案；不修改任何 Artifact。結案預檢**不重新執行**專案 Hook，`G-13` 依既有紀錄判斷；正式結案仍以 `module-check.mjs --gate` 為準。
 
 ### 10.2 本機伺服器
 
@@ -432,6 +432,20 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 - **操作**：點 Module 標示它使用與被使用的關聯，並列出「使用的 Module」「被哪些 Module 使用」與它的 Entry Points（含實際使用的 Module）；篩選類型、有錯誤、等待移轉、目標本次變更與關鍵字；滑過連線顯示觸發、目標功能、參數與過渡處理。
 - **關聯清單**：每個 Module Links 列的類型、觸發、目標、參數、說明（連到檔案行號）與狀態（`X-*` 問題、等待移轉、目標本次變更）。
 - 只讀設計文件，不掃描程式碼；實際呼叫是否一致由 Code Review 與測試確認。舊的報表資料沒有 `links`，按「更新資料」後才會顯示。
+
+### 10.9 產生速度：共用查詢與只重算有變的 Module（v5.9.0 起）
+
+Module 多時，產生資料的時間主要花在每個 Module 重複執行 `git`。報表以兩層方式縮短，**資料內容與完整重算完全相同**（測試逐位元組比對）：
+
+- **共用查詢**（`run-cache.mjs`，一律啟用）：同一份報表內，相同的 `git` 查詢只執行一次（同一 repo 的 top、`HEAD`、`git status`、`base_ref` 是否存在與檔案清單），`manifest.yaml` 的歷史版本與 `base_ref` 時的檔案以一次 `git cat-file --batch` 讀取；規範（`standards/`）、Module Links 與其他 Module 的 ID 只解析一次。只用於不寫入專案的流程；`module-check.mjs --gate` 會重新執行 Hook，不使用。
+- **只重算有變的 Module**（`report-cache.mjs`）：每個 Module 的計算結果連同「輸入的特徵」存在本機快取 `.adf/reports/cache/modules.json`（自帶 `.gitignore`，不提交；特徵含檔案時間，只在同一台電腦有效）。下次輸入都相同時沿用，否則重算該 Module。輸入包括：
+  - **全域**（任一項改變全部重算）：工具程式（`CODE_ID`）、`resources.json` 版本、`skills-lock.json`、是否檢查版控、Module 清單、`standards/` 全部檔案。
+  - **Module 自己**：資料夾內全部檔案的路徑、大小與修改時間（新增、刪除、修改都會偵測）。
+  - **關聯**：Module Links 目標 Module 的資料夾、其他 Module 指向自己的 Module Links（`X-*` 依這些判斷）。
+  - **證據檔**：測試報告引用、位於 Module 外的專案檔案（`module-check` 實際查看過的路徑，含當時不存在的）。
+  - **版控**（有檢查版控時）：`HEAD` 時 Module 資料夾的 tree（commit 後有變才重算）、`base_ref` 是否存在。專案 Hook 生效（`standards/hooks.md` 為 `APPROVED`）時另加 `HEAD`、`git status` 與 `base_ref` 起的異動檔案，工作目錄新增或刪除任何檔案（包括新的報表資料）都會全部重算；Hook 生效但不在版控內時不沿用。
+- **誰沿用**：網頁「更新資料」與 `snapshot` 預設沿用並寫回快取；**有標籤的資料（例如「結案 <module-id>」）一律完整重算**；`--json`、`--xlsx`、`--out` 只讀快取、不寫入專案；`--full` 完整重算（`serve`／開啟網頁時加上，該伺服器的「更新資料」都完整重算）。`snapshot` 會顯示重新計算與沿用的 Module 數，網頁 `POST /api/refresh` 回傳 `build: {reused, computed, reasons}`。
+- **限制**：只改寫 git 歷史（rebase、amend）而 Module 內容不變時，`M-09` 依的 `manifest.yaml` 歷史可能已不同，請以 `--full` 重算或刪除 `.adf/reports/cache/`。快取損壞或格式不符時視為沒有快取。
 
 ## 11. 模組關聯（v5.9.0 起）
 

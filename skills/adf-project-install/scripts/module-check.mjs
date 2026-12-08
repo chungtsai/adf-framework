@@ -907,7 +907,7 @@ export function checkModule(moduleDir, opts = {}) {
   // T-*：測試報告與 E2E 驗證（core/module-format.md 第 12 節）
   let testReportGate = null;
   if (manifest && opts.testReport !== false) {
-    const trc = testReportChecks({dir, project: project ? fs.realpathSync(project) : null, manifest, defs, rowsBy, gate: !!opts.gate});
+    const trc = testReportChecks({dir, project: project ? fs.realpathSync(project) : null, manifest, defs, rowsBy, gate: !!opts.gate, track: opts.track});
     findings.push(...trc.findings);
     testReportGate = trc.gate;
   }
