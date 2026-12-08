@@ -17,6 +17,7 @@ import {readStandards, standardsChecks} from './standards-impact.mjs';
 import {linkChecks, readModuleLinks} from './module-links.mjs';
 import {git, memo, prefetchShow, createRunCache} from './run-cache.mjs';
 import {testReportChecks} from './test-report.mjs';
+import {almChecks} from './alm-mapping.mjs';
 
 export const FORMAT = 1;
 
@@ -897,7 +898,7 @@ export function checkModule(moduleDir, opts = {}) {
   // X-*：模組關聯（core/module-format.md 第 11 節）；其他 Module 的 ID 以不含關聯、Hook、規範與版控的檢查取得（避免遞迴）
   let pendingLinks = [];
   if (manifest && opts.links !== false) {
-    const defsOf = d => memo(cache, 'defs', d, () => checkModule(d, {project: project || undefined, links: false, git: false, hooks: false, standards: false, manifest: false, testReport: false, cache}).defs);
+    const defsOf = d => memo(cache, 'defs', d, () => checkModule(d, {project: project || undefined, links: false, git: false, hooks: false, standards: false, manifest: false, testReport: false, alm: false, cache}).defs);
     const readLinks = d => memo(cache, 'links', d, () => readModuleLinks(d));
     const lc = linkChecks({dir, defs, manifest, defsOf, readLinks});
     findings.push(...lc.findings);
@@ -911,6 +912,9 @@ export function checkModule(moduleDir, opts = {}) {
     findings.push(...trc.findings);
     testReportGate = trc.gate;
   }
+
+  // A-*：ALM 對照表（core/module-format.md 第 11 節）；沒有 verification/alm-mapping.md 時不檢查，不阻擋結案
+  if (opts.alm !== false) findings.push(...almChecks({dir, read, manifest, defs, rows, gitEnabled: opts.git !== false, cache}));
 
   // R-08：規格書（Read Model）
   const spec = read('specification.md');
@@ -1140,6 +1144,32 @@ export function formatGate(g) {
 // ---------- 版控檢查 ----------
 const KIND_LABEL = {added: '新增', modified: '修改', removed: '刪除'};
 
+// 指定 commit 時的 Module（只取 .md／.yaml，不做 git、Secret、manifest、Hook 檢查）：R-05 與 ALM 對照表（A-03）共用
+// top：git 根目錄；rel：Module 相對 top 的路徑（posix）；opts：另外傳給 checkModule 的選項（cache 也用於讀 git）
+export function moduleAt(top, rel, commit, opts = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'adf-base-'));
+  try {
+    const listed = lsTree(top, commit, rel, opts.cache);
+    prefetchShow(top, listed.filter(f => /\.(md|ya?ml)$/i.test(f)).map(f => `${commit}:${f}`), opts.cache);
+    for (const f of listed) {
+      if (!/\.(md|ya?ml)$/i.test(f)) continue;
+      const content = git(top, ['show', `${commit}:${f}`], opts.cache);
+      if (content === null) continue;
+      const target = path.join(tmp, rel ? path.relative(rel, f) : f);
+      fs.mkdirSync(path.dirname(target), {recursive: true});
+      fs.writeFileSync(target, content);
+    }
+    return checkModule(tmp, {git: false, secrets: false, manifest: false, project: tmp, hooks: false, alm: false, ...opts, cache: undefined});
+  } finally { fs.rmSync(tmp, {recursive: true, force: true}); }
+}
+
+// git 根目錄與 Module 相對它的路徑（posix）；不在版控內時回傳 null
+export function gitLocation(dir, cache) {
+  const top = git(dir, ['rev-parse', '--show-toplevel'], cache)?.trim();
+  if (!top) return null;
+  return {top, rel: path.relative(fs.realpathSync(top), fs.realpathSync(dir)).split(path.sep).join('/')};
+}
+
 function gitChecks({dir, manifest, defs, add, cache}) {
   const F = 'manifest.yaml';
   const wi = manifest.work_item || {};
@@ -1184,24 +1214,11 @@ function gitChecks({dir, manifest, defs, add, cache}) {
   if (base === null || base === undefined || base === '') { add('INFO', 'R-05', F, null, null, 'work_item.base_ref 為 null（專案沒有版控基準），略過實際差異比對'); return; }
   if (git(top, ['cat-file', '-e', `${base}^{commit}`], cache) === null) { add('WARN', 'M-09', F, null, null, `找不到 base_ref 指向的 commit ${base}（可能是 shallow clone 或尚未 fetch），無法比對實際差異`); return; }
   if (!isObj(ch)) return;
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'adf-base-'));
   let baseDefs;
-  try {
-    const listed = lsTree(top, base, rel, cache);
-    prefetchShow(top, listed.filter(f => /\.(md|ya?ml)$/i.test(f)).map(f => `${base}:${f}`), cache);
-    for (const f of listed) {
-      if (!/\.(md|ya?ml)$/i.test(f)) continue;
-      const content = git(top, ['show', `${base}:${f}`], cache);
-      if (content === null) continue;
-      const target = path.join(tmp, rel ? path.relative(rel, f) : f);
-      fs.mkdirSync(path.dirname(target), {recursive: true});
-      fs.writeFileSync(target, content);
-    }
-    baseDefs = checkModule(tmp, {git: false, secrets: false, manifest: false, project: tmp, hooks: false}).defs;
-  } catch (e) {
+  try { baseDefs = moduleAt(top, rel, base, {cache}).defs; } catch (e) {
     add('WARN', 'R-05', F, null, null, `無法解析 base_ref（${String(base).slice(0, 12)}）時的 Module，略過實際差異比對：${e.message}`);
     return;
-  } finally { fs.rmSync(tmp, {recursive: true, force: true}); }
+  }
 
   const actual = new Map();
   for (const [id, d] of defs) {

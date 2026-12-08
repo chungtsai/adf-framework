@@ -79,6 +79,13 @@ for(const p of packs) {
  const at=fmt.indexOf('### 9.3'),sec=at<0?'':fmt.slice(at,fmt.indexOf('\n### ',at+5)>0?fmt.indexOf('\n### ',at+5):undefined);
  const documented=[...sec.matchAll(/^\| `(S-\d\d)` \|/gm)].map(m=>m[1]);
  if(JSON.stringify(documented)!==JSON.stringify(Object.keys(S_CODES))) errors.push(`core-module-format.md 9.3 的 S-* 代碼表與 standards-impact.mjs S_CODES 不一致：${documented.join(',')}`);
+ // core/module-format.md 13.4 的 A-* 代碼表與 alm-mapping.mjs A_CODES 一致
+ {
+  const {A_CODES}=await import('../skills/adf-project-install/scripts/alm-mapping.mjs');
+  const at=fmt.indexOf('### 13.4'),sec=at<0?'':fmt.slice(at,fmt.indexOf('\n## ',at)>0?fmt.indexOf('\n## ',at):undefined);
+  const documented=[...sec.matchAll(/^\| `(A-\d\d)` \|/gm)].map(m=>m[1]);
+  if(JSON.stringify(documented)!==JSON.stringify(Object.keys(A_CODES))) errors.push(`core-module-format.md 13.4 的 A-* 代碼表與 alm-mapping.mjs A_CODES 不一致：${documented.join(',')}`);
+ }
  const cmp=fs.readFileSync(path.join(root,'skills/adf-result-comparison/assets/comparison.md'),'utf8');
  if(!/^## 套用的 Migration Rule\n\n\| MIG \| 版本 \|/m.test(cmp)) errors.push('comparison.md 範本缺少「套用的 Migration Rule」表格（MIG、版本）');
  if(!/^\| TC \| LB \|.*\| 分類 \| 依據 \|/m.test(cmp)) errors.push('comparison.md 範本的差異清單缺少「依據」欄');

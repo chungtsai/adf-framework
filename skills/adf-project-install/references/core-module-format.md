@@ -109,6 +109,7 @@ node <skill-root>/scripts/standards-impact.mjs <project> [--standard <ID>]   # �
 - **連結（`R-01～R-09`）**：ID 不存在、TC↔FS 不一致、孤兒 REQ/Rule/TC、`changes` 定義矛盾、`changes` 與 `base_ref` 實際差異不一致（`REVIEW_REQUIRED`）、引用未核准規範、狀態矛盾、`specification.md` 失效引用、有效列引用 `REMOVED`。
 - **專案自訂 Hook（`H-01～H-12`）**：見第 8 節；專案沒有 `standards/hooks.md` 或不是 `APPROVED` 時不檢查。
 - **規範漂移與版本落差（`S-01～S-09`）**：見第 9 節；找不到專案 `standards/` 時不檢查。
+- **ALM 對照表（`A-01～A-06`）**：見第 13 節；Module 沒有 `verification/alm-mapping.md` 時不檢查，全部不阻擋結案。
 - **模組關聯（`X-01～X-11`）**：見第 11 節；`design/design.md` 沒有 `### Module Links`／`### Entry Points` 時只檢查其他 Module 是否在等待或使用本 Module 本次變更的功能。
 - **測試報告與 E2E（`T-01～T-12`）**：見第 12 節；檢查 `verification/test-report-<work_item.id>.md` 的存在性、格式、有效證據、禁止編譯充數、產品 E2E 必要測試、證據檔案（log／圖片／報告）實體存在與內容說明，以及 `TC-*`／`traceability.md` 一致性。
 - **覆蓋率**：計算 Requirement、Rule（BR/VAL/Q/UI）、Scenario、本次變更、Legacy 行為、驗收、執行結果；只計已核准（`APPROVED`/`VERIFIED`）TC；分母為 0 寫「不適用」，百分比無條件捨去。
@@ -627,3 +628,48 @@ Module 之間的操作（例如 A 的清單點擊後開啟 B 的明細畫面、�
 - **`BLOCKED`**：有任何 `T-*` 的 `ERROR`（含缺少報告、格式或佔位字錯誤、以編譯充當測試通過、產品測試缺少有效 `E2E PASS`、未重測通過或 `TC-*`／`traceability.md` 覆蓋矛盾）。
 - **`HUMAN`**：無 `ERROR`，且純技術／非 UI 模組依規定標示 `E2E 測試適用性: 不適用` 並填寫具體理由（`T-08` `WARN`），結案時交 Human 確認。
 - **`PASS`**：所有 `T-*` 檢查無誤且無未解決項目（產品功能模組含有效 `E2E PASS` 紀錄）。
+
+## 13. ALM 對照表（v5.9.0 起，選用）
+
+Module 上傳到外部測試管理系統（HP ALM 等）時，由上傳工具（例如 ALM-Desktop）維護 `verification/alm-mapping.md`：記錄 ADF ID 與 ALM ID 的對照、上傳時的 git commit 與內容摘要。這份檔案**不是核准 Artifact**：不需要 Status、不經 Human Gate，ADF Skill 不建立也不修改它；沒有這份檔案時一切照常。工具：`adf-project-install/scripts/alm-mapping.mjs`（由 `module-check.mjs` 匯入，檢查代碼 `A-01～A-06`，只讀取、不連線 ALM）。
+
+### 13.1 原則
+
+- **ADF 是來源、ALM 是副本**：需求、測試、步驟只在 ADF 修改，再上傳到 ALM；ALM 上直接修改的內容下次上傳會被覆蓋。上傳只新增與修改、不刪除；ADF 刪除（`REMOVED`）的項目由人在 ALM 處理（`A-02`）。
+- **依 git 判斷是否過期**：每列記錄上傳時的 commit。`module-check` 取出該 commit 時的 Module，與目前內容比對（不含 Status，與 `R-05` 相同的內容摘要）；TC 一併比對其 `Scenario` 的 FS。有差異即為「上傳後已修改」（`A-03`）。上傳時有未提交的修改時 commit 加 `+dirty`，比對結果可能不準（`A-06`）。
+- **只上傳核准的項目**：需求與測試只上傳 `APPROVED`／`VERIFIED`（上傳工具可讓使用者選擇試匯入 `DRAFT`）；`REVIEW_REQUIRED`、`UNKNOWN`、`CONFLICT`、`REMOVED` 一律不上傳。
+- **執行紀錄來自既有結果，不另建 ADF 文件**：TC 的執行結果依 13.3 的規則取自本次 Work Item 的測試報告（第 12 節），沒有時取自 `traceability.md`；`NOT_RUN` 不上傳。
+
+### 13.2 欄位
+
+| 欄位 | 內容 |
+|---|---|
+| `ADF ID` | `需求`為 `REQ-*`、`測試`與`執行紀錄`為 `TC-*`；`測試集`為上傳工具自訂的代號（例如 `SET-<work_item.id>`） |
+| `ALM 類型` | `需求`、`測試`、`測試集`、`執行紀錄` 擇一；同一個 ADF ID 與 ALM 類型只能有一列（執行紀錄只保留最近一次上傳） |
+| `ALM ID` | ALM 的項目 ID（數字）；執行紀錄為 Run ID |
+| `名稱` | ALM 上的名稱；`執行紀錄`填上傳時的 ADF 結果（`PASS`、`FAIL`、`BLOCKED`） |
+| `Commit` | 上傳時 Module 所在的 git commit（7～40 位十六進位，有未提交的修改加 `+dirty`）；沒有版控時空白 |
+| `摘要` | 上傳工具自訂的內容摘要（ADF 不解讀，供上傳工具判斷內容是否改變） |
+| `上傳時間` | `YYYY-MM-DD HH:mm` |
+
+舊格式（只有 `ADF ID`、`ALM 類型`、`ALM ID`、`名稱`）照常讀取，沒有 `Commit` 的列不做 `A-03` 比對（`A-06`）。
+
+### 13.3 TC 的執行結果
+
+上傳執行紀錄與 `A-05` 使用同一條規則（`alm-mapping.mjs` 的 `testResults`）：
+
+1. 本次 Work Item 的測試報告（`verification/test-report-<work_item.id>.md`）有執行紀錄時以它為準：同一個 TC、同一種測試類型以**最後一列** `TR-*` 為準，再取各類型中最差的結果（`FAIL` ＞ `BLOCKED` ＞ `NOT_RUN` ＞ `PASS`）；只做編譯／建置的紀錄（`T-06`）不算。執行紀錄的說明與附件來自採用的 `TR-*` 與其證據檔案。
+2. 沒有時以 `traceability.md`：同一個 TC 的多列取最差的 `Result`。
+
+### 13.4 檢查代碼
+
+| 代碼 | 條件 | 等級 |
+|---|---|---|
+| `A-01` | 對照表格式錯誤：缺 `ALM 類型`／`ALM ID` 欄、類型不在允許值、ADF ID 前綴與類型不符、ALM ID 不是數字、Commit 格式錯誤、同一個 ADF ID 與類型重複 | `WARN` |
+| `A-02` | 對照的 `REQ`／`TC` 在 Module 中不存在或已標 `REMOVED`（ALM 上的項目要由人處理） | `WARN` |
+| `A-03` | 依該列的 Commit 比對，上傳後 ADF 內容已修改（TC 含所屬 FS），ALM 需要重新上傳 | `INFO` |
+| `A-04` | 已核准（`APPROVED`／`VERIFIED`）的 `REQ`／`TC` 尚未上傳 | `INFO` |
+| `A-05` | TC 目前的執行結果與上傳的執行紀錄不同，或已上傳的 TC 有結果卻沒有執行紀錄 | `INFO` |
+| `A-06` | 無法依 git 比對：不在版控內、`--no-git`、Commit 空白、`+dirty` 或找不到 commit | `INFO` |
+
+`A-*` 不併入任何結案預檢（`G-01` 只計 `ERROR`）：ALM 是否同步不影響 Module 能否結案。

@@ -12,6 +12,7 @@ ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「
 - **新增 `adf-tech`**：輸入 `/adf-tech` 以瀏覽器開啟 Skill 內附的本地教學網站（操作台、情境流程動畫），與已安裝的版本相同，不連 GitHub、內網或沒有網路也能開。
 - **規則自動化與標準盤點（`adf-rule-automation`、`rule-inventory.mjs`，Skill 增為 37 支）**：分析 `DEV-*`、`MIG-*` 或專案開發限制，依可自動化等級（L1 既有 Lint／SAST 包裝～L4 語意維持人工／流程型 Hook）轉為跨平台 CLI 檢查、ADF Hook（`DRAFT`／停用）與 CI `--gate` 防線；未指定方向時先以唯讀工具 `rule-inventory.mjs` 盤點規範覆蓋缺口、跨 Module 重複需求與既有工具，產出候選清單供 Human 勾選。
 - **開發實作原則、測試報告納管與 E2E／實體證據檔檢核（`test-report.mjs`、`G-14`）**：`core/invariants.md` 納入「實作與開發原則」（能刪除就不要新增、撰寫容易閱讀的程式碼、最小必要變更），並明訂不得將編譯／建置／Lint 成功當作測試通過、產品功能測試以 `E2E` 為必要測試。`adf-new-test` 完成測試後產出納管的 `verification/test-report-<work_item.id>.md`（含測試摘要、執行紀錄 `TR-*` 與「證據檔案清單」），由 `module-check.mjs --gate` 執行 `T-01～T-12` 與 `G-14` 結案阻擋檢核（攔截純編譯充數、缺少 E2E 實測，以及不存在／空檔／偽造格式／缺內容說明之 log 與截圖）。
+- **ALM 對照表（選用，`alm-mapping.mjs`、`A-01～A-06`）**：上傳到 HP ALM 等測試管理系統的 Module，由上傳工具在 `verification/alm-mapping.md` 記錄 ADF ID ↔ ALM ID、上傳時的 git commit 與摘要；`module-check.mjs` 依各列的 commit 比對上傳後是否修改（TC 含所屬 FS）、已核准卻未上傳、對照到已刪除的 ID，以及執行結果與上傳的執行紀錄不同（結果取自本次測試報告的 `TR-*`，沒有時取自 `traceability.md`）。不是核准 Artifact、不阻擋結案，沒有這份檔案時不檢查（`core/module-format.md` 第 13 節）。
 - 沒有填寫 Module Links 的專案與 v5.8.0 相同。由 v5.8 升級見 [v5.8 → v5.9 SOP](docs/upgrades/5.8-to-5.9.md)，版本說明見 [docs/releases/5.9.md](docs/releases/5.9.md)。
 
 ## v5.8.0 重點
