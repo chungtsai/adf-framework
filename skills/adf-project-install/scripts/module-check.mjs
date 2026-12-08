@@ -5,7 +5,7 @@
 // 專案規範的漂移與版本落差（S-*）由 standards-impact.mjs 的 standardsChecks 檢查，結果併入 G-12／G-08。
 // 模組關聯（X-*：design/design.md 的 Module Links／Entry Points）由 module-links.mjs 的 linkChecks 檢查，ERROR 併入 G-01。
 // 測試報告與 E2E（T-*：verification/test-report-<work_item.id>.md）由 test-report.mjs 的 testReportChecks 檢查，併入 G-14。
-// 用法：node module-check.mjs <module-dir> [--project <專案根目錄>] [--json] [--no-git] [--gate]
+// 用法：node module-check.mjs <module-dir> [--project <專案根目錄>] [--json] [--no-git] [--gate] [--no-rerun-hooks]
 // exit code：0 沒有 ERROR；1 有 ERROR；2 工具無法執行（找不到 Module、manifest 超出 YAML 子集等）
 // --gate（結案預檢）：0 READY；1 BLOCKED；3 HUMAN_REQUIRED；2 工具無法執行
 import fs from 'node:fs';
@@ -15,7 +15,7 @@ import {fileURLToPath} from 'node:url';
 import {hookChecks} from './hooks.mjs';
 import {readStandards, standardsChecks} from './standards-impact.mjs';
 import {linkChecks, readModuleLinks} from './module-links.mjs';
-import {git, memo, prefetchShow} from './run-cache.mjs';
+import {git, memo, prefetchShow, createRunCache} from './run-cache.mjs';
 import {testReportChecks} from './test-report.mjs';
 
 export const FORMAT = 1;
@@ -1376,13 +1376,15 @@ export function formatText(result) {
 const isMain = () => { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
 if (process.argv[1] && isMain()) {
   const argv = process.argv.slice(2);
-  const json = argv.includes('--json'), noGit = argv.includes('--no-git'), gate = argv.includes('--gate');
+  const json = argv.includes('--json'), noGit = argv.includes('--no-git'), gate = argv.includes('--gate'), noRerun = argv.includes('--no-rerun-hooks');
   const pi = argv.indexOf('--project');
   const project = pi >= 0 ? argv[pi + 1] : undefined;
   const target = argv.filter((a, i) => !a.startsWith('--') && (pi < 0 || i !== pi + 1))[0];
-  if (!target) { console.error('用法：node module-check.mjs <module-dir> [--project <專案根目錄>] [--json] [--no-git] [--gate]'); process.exit(2); }
+  if (!target) { console.error('用法：node module-check.mjs <module-dir> [--project <專案根目錄>] [--json] [--no-git] [--gate] [--no-rerun-hooks]'); process.exit(2); }
   try {
-    const result = checkModule(target, {project, git: !noGit, gate});
+    // --no-rerun-hooks：唯讀預檢（adf-ask），G-13 依既有紀錄判斷；不重新執行 Hook 時才使用共用快取
+    const rerun = gate && !noRerun;
+    const result = checkModule(target, {project, git: !noGit, gate, rerunHooks: rerun, cache: rerun ? undefined : createRunCache()});
     console.log(json ? JSON.stringify(result, null, 2) : formatText(result));
     if (gate) process.exit({READY: 0, BLOCKED: 1, HUMAN_REQUIRED: 3}[result.gate.verdict]);
     process.exit(result.summary.error ? 1 : 0);

@@ -363,3 +363,21 @@ test('module-check：DRAFT 範例不影響既有結案預檢', t => {
   // validate 檢查的條件：範例 hooks.md 本身可解析且沒有格式問題
   assert.deepEqual(parseHooks(read(repo, 'skills/adf-project-install/assets/hooks/standards/hooks.md')).problems, []);
 });
+
+test('module-check CLI --gate --no-rerun-hooks：唯讀預檢不執行 Hook、不寫紀錄，G-13 依既有紀錄（adf-ask 使用）', t => {
+  const root = project(t, {m: {status: {'development.backend': 'done', 'development.frontend': 'not_applicable'}}, rows: [
+    row('HK-CMD-01', 'after:development.backend', {cmd: 'tools/check.mjs fail'}),
+  ]});
+  const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), '../skills/adf-project-install/scripts/module-check.mjs');
+  const rec = path.join(root, 'modules/a/verification/hooks.md');
+  const before = fs.existsSync(rec) ? fs.readFileSync(rec, 'utf8') : null;
+  const res = spawnSync(process.execPath, [cli, path.join(root, 'modules/a'), '--project', root, '--gate', '--no-rerun-hooks', '--json'], {encoding: 'utf8', windowsHide: true});
+  const out = JSON.parse(res.stdout);
+  const g = out.gate.gates.find(x => x.id === 'G-13');
+  assert.ok(!g.reasons.some(x => /已重新執行/.test(x)), g.reasons.join('；'));
+  assert.equal(fs.existsSync(rec) ? fs.readFileSync(rec, 'utf8') : null, before);
+  assert.ok(!fs.existsSync(path.join(root, '.adf/hook-logs')));
+  // 不加 --no-rerun-hooks 時照常重新執行
+  const full = JSON.parse(spawnSync(process.execPath, [cli, path.join(root, 'modules/a'), '--project', root, '--gate', '--json'], {encoding: 'utf8', windowsHide: true}).stdout);
+  assert.ok(full.gate.gates.find(x => x.id === 'G-13').reasons.some(x => /HK-CMD-01 已重新執行：FAIL/.test(x)));
+});

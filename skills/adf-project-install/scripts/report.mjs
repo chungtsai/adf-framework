@@ -361,10 +361,11 @@ export function buildReport(projectDir, opts = {}) {
   }
   // 同一份報表共用 git 查詢與專案檔案的解析結果（不重新執行 Hook，執行期間不寫入專案）
   const cache = opts.cache || createRunCache();
-  // reuse：輸入沒變的 Module 沿用上一次的結果（report-cache.mjs，core/module-format.md 10.9）；'read' 只讀快取、不寫回（匯出與 --json 不寫入專案）
+  // reuse：輸入沒變的 Module 沿用上一次的結果（report-cache.mjs，core/module-format.md 10.9）；'read' 只讀快取、不寫回（匯出與 --json 不寫入專案）；
+  // 'refresh' 全部重算並寫回快取（完整重算、有標籤的資料）
   const inc = opts.reuse ? openReportCache(project, {codeId: CODE_ID, git: opts.git !== false, allIds, runCache: cache}) : null;
   const modules = ids.map(id => {
-    const hit = inc?.get(id);
+    const hit = opts.reuse === 'refresh' ? inc.skip(id) : inc?.get(id);
     if (hit) return hit;
     const touched = new Set();
     const m = moduleReport(project, path.join(modulesDir, id), {...opts, cache, track: p => touched.add(p)});
@@ -462,7 +463,7 @@ export function pruneSnapshots(project, keep = SNAPSHOT_KEEP) {
 // 輸入沒變的 Module 沿用上一次的結果（reuse）；有標籤的資料（例如「結案」）一律完整重算
 export function createSnapshot(projectDir, {label = null, trigger = 'cli', git = true, now = new Date(), keep = SNAPSHOT_KEEP, reuse = !label} = {}) {
   const project = path.resolve(projectDir);
-  const report = buildReport(project, {git, now, reuse: reuse && !label});
+  const report = buildReport(project, {git, now, reuse: reuse && !label ? true : 'refresh'});
   const ok = listSnapshots(project).filter(s => !s.broken);
   const latest = ok.length ? readSnapshot(project, ok.at(-1).id) : null;
   if (latest && !label && sameContent(latest, report)) return {created: false, id: latest.snapshot?.id ?? ok.at(-1).id, report: latest, pruned: [], build: report.build};

@@ -140,6 +140,8 @@ export function openReportCache(project, {codeId, git: gitEnabled = true, allIds
 
   return {
     stats,
+    /** 完整重算：不沿用，計算後照常寫回 */
+    skip(id) { return miss(id, 'full'); },
     get(id) {
       if (!usable) return miss(id, 'hooks-without-git');
       const e = old?.modules?.[id];

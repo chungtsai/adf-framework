@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {buildReport, createSnapshot} from '../skills/adf-project-install/scripts/report.mjs';
+import {buildReport, createSnapshot, startServer} from '../skills/adf-project-install/scripts/report.mjs';
 import {CACHE_DIR, dirSig} from '../skills/adf-project-install/scripts/report-cache.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -151,4 +151,14 @@ test('專案 Hook 生效時：沒有版控不沿用；有版控時 git status �
   write(root, 'docs/new.md', '# 新檔\n'); // Module 外新增檔案：Hook 檢查依 git status 判斷，全部重算
   assert.equal(same(root, o).computed, 3);
   assert.equal(same(root, o).reused, 3);
+});
+
+test('網頁「完整重算」（POST /api/refresh {full: true}）不沿用但寫回快取，之後的「更新資料」可沿用', async t => {
+  const root = project(t);
+  const s = await startServer(root, {git: false});
+  t.after(() => s.close());
+  const post = body => fetch(`http://127.0.0.1:${s.port}/api/refresh`, {method: 'POST', headers: {'X-ADF-Token': s.token, 'Content-Type': 'application/json'}, body: JSON.stringify(body)}).then(r => r.json());
+  assert.deepEqual((await post({})).build, {reused: 0, computed: 3, reasons: {new: 3}});
+  assert.deepEqual((await post({full: true})).build, {reused: 0, computed: 3, reasons: {full: 3}});
+  assert.equal((await post({})).build.reused, 3);
 });

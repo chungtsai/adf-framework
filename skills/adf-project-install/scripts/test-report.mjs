@@ -165,6 +165,7 @@ export const claimsFileEvidence = text => CLAIMS_FILE_RE.test(String(text ?? '')
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg']);
 const TEXT_EVIDENCE_EXTS = new Set(['.log', '.txt', '.json', '.xml', '.csv', '.html', '.htm', '.md', '.tap', '.ndjson']);
 
+const HEAD_BUF = Buffer.allocUnsafe(65536);
 function checkFileFormat(realPath, ext, expectedKind) {
   if (expectedKind === 'IMAGE' && !IMAGE_EXTS.has(ext)) {
     return {ok: false, code: 'T-12', reason: `類型標示為 IMAGE，但「${path.basename(realPath)}」不是圖片副檔名`};
@@ -174,7 +175,7 @@ function checkFileFormat(realPath, ext, expectedKind) {
   }
   const fd = fs.openSync(realPath, 'r');
   try {
-    const buf = Buffer.alloc(65536);
+    const buf = HEAD_BUF; // 同步讀取，共用一份緩衝區（只使用實際讀到的 n 位元組）
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
     const head = buf.subarray(0, n);
     if (ext === '.png') {
@@ -218,8 +219,32 @@ function checkFileFormat(realPath, ext, expectedKind) {
   }
 }
 
-/** 驗證證據檔案是否真實存在於專案／Module 邊界內、非空檔且格式正確。 */
-export function verifyEvidenceFile(rawPath, {dir, project = null, expectedKind = null, track = null} = {}) {
+/**
+ * 同一份測試報告的檢查期間共用的檔案查詢（realpath、lstat、格式檢查）。同一檔案常被證據清單與執行紀錄重複引用，
+ * 而 realpathSync 每個路徑層級都要 lstat 一次；檢查期間不寫檔，結果可沿用。
+ */
+export function evidenceFsCache() {
+  const m = new Map();
+  const once = (k, fn) => {
+    if (!m.has(k)) { try { m.set(k, {v: fn()}); } catch (e) { m.set(k, {e}); } }
+    const r = m.get(k);
+    if (r.e) throw r.e;
+    return r.v;
+  };
+  return {
+    realpath: p => once(`r\0${p}`, () => fs.realpathSync(p)),
+    lstat: p => once(`l\0${p}`, () => lstatOrNone(p)),
+    stat: p => once(`s\0${p}`, () => fs.statSync(p)),
+    format: (real, ext, kind) => once(`f\0${real}\0${ext}\0${kind}`, () => checkFileFormat(real, ext, kind)),
+  };
+}
+// 不存在時回傳 undefined、不建立例外物件（候選路徑多數不存在，例外的成本遠高於 lstat 本身）
+const lstatOrNone = p => fs.lstatSync(p, {throwIfNoEntry: false});
+const DIRECT_FS = {realpath: p => fs.realpathSync(p), lstat: lstatOrNone, stat: p => fs.statSync(p), format: checkFileFormat};
+
+/** 驗證證據檔案是否真實存在於專案／Module 邊界內、非空檔且格式正確。fsCache：evidenceFsCache() 的結果（選填）。 */
+export function verifyEvidenceFile(rawPath, {dir, project = null, expectedKind = null, track = null, fsCache = null} = {}) {
+  const F = fsCache || DIRECT_FS;
   const raw = String(rawPath ?? '').trim().replace(/^`|`$/g, '');
   if (!raw) return {ok: false, code: 'T-11', reason: '證據檔案路徑不可空白'};
   if (path.isAbsolute(raw) || /^[A-Za-z]:[\\/]/.test(raw)) {
@@ -228,20 +253,22 @@ export function verifyEvidenceFile(rawPath, {dir, project = null, expectedKind =
   if (raw.split(/[\\/]/).includes('..')) {
     return {ok: false, code: 'T-11', reason: `證據檔案路徑不可包含「..」（${raw}）`};
   }
-  const boundary = fs.realpathSync(project || dir);
+  const boundary = F.realpath(project || dir);
   const roots = [dir, path.join(dir, 'verification'), ...(project ? [project] : [])];
   for (const base of roots) {
     const cand = path.resolve(base, raw);
     track?.(cand); // 報表的增量重算記錄查看過的路徑（含不存在的），檔案出現或改變時重算
     let lst;
-    try { lst = fs.lstatSync(cand); } catch { continue; }
+    try { lst = F.lstat(cand); } catch { continue; }
+    if (!lst) continue;
     let real;
-    try { real = fs.realpathSync(cand); }
+    // 檔案本身不是 symlink 時，實際路徑＝上層資料夾的實際路徑＋檔名（上層資料夾的結果可共用）
+    try { real = lst.isSymbolicLink() ? F.realpath(cand) : path.join(F.realpath(path.dirname(cand)), path.basename(cand)); }
     catch { return {ok: false, code: 'T-11', reason: `證據檔案「${raw}」是失效的 symlink`}; }
     if (real !== boundary && !real.startsWith(boundary + path.sep)) {
       return {ok: false, code: 'T-11', reason: `證據檔案「${raw}」經過 symlink 指向專案外，已拒絕`};
     }
-    const st = lst.isSymbolicLink() ? fs.statSync(real) : lst;
+    const st = lst.isSymbolicLink() ? F.stat(real) : lst;
     if (!st.isFile()) {
       return {ok: false, code: 'T-11', reason: `證據路徑「${raw}」不是一般檔案`};
     }
@@ -249,7 +276,7 @@ export function verifyEvidenceFile(rawPath, {dir, project = null, expectedKind =
       return {ok: false, code: 'T-11', reason: `證據檔案「${raw}」為空檔（0 bytes），不得充當證據`};
     }
     const ext = path.extname(real).toLowerCase();
-    const fmtErr = checkFileFormat(real, ext, expectedKind);
+    const fmtErr = F.format(real, ext, expectedKind);
     if (fmtErr) return fmtErr;
     return {ok: true, realPath: real, ext};
   }
@@ -637,6 +664,7 @@ function resolveLatestResults(runs) {
 
 function checkReportEvidenceFiles({dir, project, parsed, add, track = null}) {
   const {runs, evidences, inlineLinks, evidenceSectionFound} = parsed;
+  const fsCache = evidenceFsCache();
   const runIdSet = new Set(runs.map(r => r.id).filter(Boolean));
   const verifiedByRealPath = new Map(); // realPath -> {kind, runIds}
   const verifiedKindsByRun = new Map(); // runId -> Set<kind>
@@ -646,7 +674,7 @@ function checkReportEvidenceFiles({dir, project, parsed, add, track = null}) {
       if (!runIdSet.has(rid)) add('ERROR', 'T-12', ev.line, rid, `「證據檔案清單」引用的紀錄 ${rid} 在「測試執行紀錄」中不存在`);
     }
     if (!ev.path || isPlaceholder(ev.path)) continue;
-    const vr = verifyEvidenceFile(ev.path, {dir, project, expectedKind: ev.kind, track});
+    const vr = verifyEvidenceFile(ev.path, {dir, project, expectedKind: ev.kind, track, fsCache});
     if (!vr.ok) {
       add('ERROR', vr.code, ev.line, ev.runIds[0] || null, vr.reason);
       continue;
@@ -664,7 +692,7 @@ function checkReportEvidenceFiles({dir, project, parsed, add, track = null}) {
     const k = `${line}|${rawPath}`;
     if (seenInline.has(k)) return;
     seenInline.add(k);
-    const vr = verifyEvidenceFile(rawPath, {dir, project, track});
+    const vr = verifyEvidenceFile(rawPath, {dir, project, track, fsCache});
     if (!vr.ok) {
       add('ERROR', vr.code, line, runId || null, vr.reason);
       return;
