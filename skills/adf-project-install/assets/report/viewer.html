@@ -75,7 +75,7 @@ header .top{display:flex;justify-content:space-between;align-items:center;gap:8p
 </head>
 <body>
 <header><div class="top"><h1>ADF 進度報表：<span id="pname"></span></h1>
-<div class="tools"><label class="small muted" id="verbox">版本 <select id="ver" aria-label="檢視的資料版本"></select></label><button id="xlsx" data-act="xlsx" title="把目前檢視的版本匯出成 Excel（在瀏覽器產生，不寫入專案）">⬇ 匯出 Excel</button><button id="refresh" class="primary" data-act="refresh">⟳ 更新資料</button></div></div>
+<div class="tools"><label class="small muted" id="verbox">版本 <select id="ver" aria-label="檢視的資料版本"></select></label><button id="xlsx" data-act="xlsx" title="把目前檢視的版本匯出成 Excel（在瀏覽器產生，不寫入專案）">⬇ 匯出 Excel</button><button id="rebuild" data-act="rebuild" title="不沿用任何計算結果，重新計算所有 Module">完整重算</button><button id="refresh" class="primary" data-act="refresh">⟳ 更新資料</button></div></div>
 <div class="meta" id="meta"></div><div class="notice" id="notice" role="status" aria-live="polite"></div><nav id="nav"></nav></header>
 <main id="app"></main>
 <div id="tip" role="tooltip"></div>
@@ -141,7 +141,8 @@ function header(route,snap){$('pname').textContent=INFO.project||'';
   $('verbox').style.display=single&&l.length?'':'none';$('xlsx').style.display=l.length?'':'none';
   sel.innerHTML=l.slice().reverse().map(function(s){return '<option value="'+e(s.id)+'"'+(s.id===snap?' selected':'')+'>'+e(verLabel(s))+'</option>';}).join('');
   var btn=$('refresh');btn.disabled=!SERVE||!ALIVE||BUSY;btn.textContent=BUSY?'更新中…':'⟳ 更新資料';
-  btn.title=!SERVE?'匯出的報表無法更新；請在 Agent 輸入 /adf-report 或執行 node <Skill 目錄>/adf-project-install/scripts/report.mjs <專案> 開啟':!ALIVE?'報表伺服器已結束，請重新開啟':'重新計算所有 Module 並存成新的一份資料（.adf/reports/snapshots/）';
+  var rb=$('rebuild');rb.style.display=SERVE&&l.length?'':'none';rb.disabled=!ALIVE||BUSY;
+  btn.title=!SERVE?'匯出的報表無法更新；請在 Agent 輸入 /adf-report 或執行 node <Skill 目錄>/adf-project-install/scripts/report.mjs <專案> 開啟':!ALIVE?'報表伺服器已結束，請重新開啟':'重新計算有變化的 Module（沒有變化的沿用上次結果）並存成新的一份資料（.adf/reports/snapshots/）；資料對不上時按「完整重算」';
   var m=$('meta'),s=snap&&entry(snap);
   if(!l.length){m.textContent='還沒有報表資料';return;}
   if(route.indexOf('compare')===0){m.textContent='比較兩個版本的數據；改善標綠、退步標紅';return;}
@@ -513,13 +514,15 @@ function exportExcel(){var pr=parse(),route=pr.route,L=latestId(),id=route==='tr
   .catch(function(err){if(isDown(err))down();notice('匯出失敗：'+err.message,'warn');});}
 function isDown(err){return err instanceof TypeError||err.status===403;}
 function down(){if(!ALIVE)return;ALIVE=false;notice('報表伺服器已結束（閒置超過 '+INFO.idle_minutes+' 分鐘或已關閉），無法更新資料；已載入的畫面仍可瀏覽。請在 Agent 輸入 /adf-report 或重新執行 report.mjs 開啟。','warn');header(parse().route,null);render();}
-function refresh(){if(!SERVE||!ALIVE||BUSY)return;BUSY=true;var prev=latestId();header(parse().route,null);notice('正在重新計算所有 Module…','');
-  api('/api/refresh',{method:'POST',body:{}}).then(function(r){return loadList().then(function(){
-    var s=r.snapshot;notice(r.created?'已新增一份資料（'+fmt(s.generated_at)+'）'+(r.pruned.length?'；已移除較舊的 '+r.pruned.length+' 份（自動保留最新 '+INFO.keep+' 份沒有標籤的資料）':''):'資料沒有變化，沿用 '+fmt(s.generated_at)+' 的版本。','ok');
+function buildText(b){if(!b)return '';return b.reused?'（重新計算 '+b.computed+' 個 Module，沿用 '+b.reused+' 個沒有變化的）':'（重新計算全部 '+b.computed+' 個 Module）';}
+function refresh(full){if(!SERVE||!ALIVE||BUSY)return;BUSY=true;var prev=latestId();header(parse().route,null);notice(full?'正在完整重算所有 Module…':'正在重新計算有變化的 Module…','');
+  api('/api/refresh',{method:'POST',body:full?{full:true}:{}}).then(function(r){return loadList().then(function(){
+    var s=r.snapshot;notice((r.created?'已新增一份資料（'+fmt(s.generated_at)+'）'+(r.pruned.length?'；已移除較舊的 '+r.pruned.length+' 份（自動保留最新 '+INFO.keep+' 份沒有標籤的資料）':''):'資料沒有變化，沿用 '+fmt(s.generated_at)+' 的版本。')+buildText(r.build),'ok');
     BUSY=false;var route=parse().route;if(route.indexOf('compare')===0)go('compare/'+(r.created&&prev?prev:(prevOf(r.id)||r.id))+'/'+r.id);else go(route);});})
   .catch(function(err){BUSY=false;if(isDown(err))down();else{notice('更新失敗：'+err.message,'warn');render();}});}
 document.addEventListener('click',function(ev){var t=ev.target.closest('[data-act],[data-go],[data-id],[data-vf],[data-lv],[data-cf],[data-tm],[data-ts],[data-to],[data-tn],[data-tf],[data-tv],[data-trm],[data-pick-tab],[data-pick-mod],[data-lm],[data-lk],[data-lf],[data-golinks]');if(!t)return;var d=t.dataset;
-  if(d.act==='refresh')return refresh();
+  if(d.act==='refresh')return refresh(false);
+  if(d.act==='rebuild')return refresh(true);
   if(d.act==='xlsx')return exportExcel();
   if(d.act==='tunsel'){sset('tsel','');return render();}
   if(d.act==='tclear'){['tmod','ttab','ts','to'].forEach(function(k){sset(k,'ALL');});sset('tq','');return render();}

@@ -221,11 +221,11 @@ const live = l => l.status !== 'REMOVED';
  * defs：本 Module 已解析的 ID（Map id → {removed}）；manifest：本 Module 的 manifest；
  * defsOf(dir)：取得其他 Module 的 ID（由 module-check 提供，避免循環匯入）；modulesDir：預設為本 Module 的上一層。
  */
-export function linkChecks({dir, defs, manifest, defsOf, modulesDir = path.dirname(dir)}) {
+export function linkChecks({dir, defs, manifest, defsOf, modulesDir = path.dirname(dir), readLinks = readModuleLinks}) {
   const findings = [], pending = [];
   const add = (level, code, line, id, message) => findings.push({level, code, file: DESIGN_FILE, line: line ?? null, id: id ?? null, message});
   const self = path.basename(dir);
-  const mine = readModuleLinks(dir);
+  const mine = readLinks(dir);
   if (mine) for (const p of mine.problems) add(p.level, p.code, p.line, p.id, p.message);
   const isDef = (map, id) => { const d = map?.get(id); return !d ? 'missing' : d.removed ? 'removed' : 'ok'; };
   const exists = name => MODULE_RE.test(name) && name !== '.' && name !== '..' && fs.existsSync(path.join(modulesDir, name, 'manifest.yaml'));
@@ -235,7 +235,7 @@ export function linkChecks({dir, defs, manifest, defsOf, modulesDir = path.dirna
       const d = path.join(modulesDir, name);
       let ids = null;
       try { ids = defsOf ? defsOf(d) : null; } catch { ids = null; }
-      cache.set(name, {ids, links: readModuleLinks(d)});
+      cache.set(name, {ids, links: readLinks(d)});
     }
     return cache.get(name);
   };
@@ -302,7 +302,7 @@ export function linkChecks({dir, defs, manifest, defsOf, modulesDir = path.dirna
   if (fs.existsSync(modulesDir)) {
     for (const name of fs.readdirSync(modulesDir).sort()) {
       if (name === self || !exists(name)) continue;
-      const ls = readModuleLinks(path.join(modulesDir, name));
+      const ls = readLinks(path.join(modulesDir, name));
       for (const l of (ls?.links || []).filter(live)) {
         if (l.target !== self) continue;
         if (l.status === 'PENDING') {

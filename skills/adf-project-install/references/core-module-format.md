@@ -7,7 +7,7 @@
 閘門檢查由程式化的 `adf-project-install/scripts/module-check.mjs` 執行，確保同一 Module 的格式、ID 連結、覆蓋率與結案預檢結果一致且可重現。本規範只規範**程式需要讀取的部分**；表格以外的說明文字與補充章節不受限制。
 
 1. **向下相容**：既有 Module 範本表格原樣有效，不自動撤銷已核准狀態。
-2. **工具只報告事實**：`module-check.mjs` 不改寫任何 Artifact，也不將任何項目標記為 `APPROVED`。唯一例外是 `--gate` 會依專案 `standards/hooks.md` 重新執行必要的指令型 Hook，並把結果寫入 `verification/hooks.md`（第 8 節）。
+2. **工具只報告事實**：`module-check.mjs` 不改寫任何 Artifact，也不將任何項目標記為 `APPROVED`。唯一例外是 `--gate` 會依專案 `standards/hooks.md` 重新執行必要的指令型 Hook，並把結果寫入 `verification/hooks.md`（第 8 節）；加 `--no-rerun-hooks` 時不執行、不寫檔，`G-13` 依既有紀錄判斷（`adf-ask` 等唯讀診斷使用）。
 3. **單一解析器**：框架檢查工具與外部整合工具應依本規範或 `module-check.mjs --json`（format 1）解析。
 
 ## 1. 通用規則
@@ -100,6 +100,7 @@
 ```bash
 node <skill-root>/scripts/module-check.mjs modules/<module-id>          # 產出階段自檢與覆蓋率
 node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate   # 結案預檢（G-01～G-14）
+node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate --no-rerun-hooks   # 唯讀預檢：不重新執行 Hook、不寫檔（adf-ask）
 node <skill-root>/scripts/module-check.mjs modules/<module-id> --json   # 機器可讀 JSON（format 1）
 node <skill-root>/scripts/standards-impact.mjs <project> [--standard <ID>]   # 規範對所有 Module 的影響（第 9 節）
 ```
@@ -326,7 +327,7 @@ node <skill-root>/scripts/standards-impact.mjs <project> --standard DEV-PAGE-001
 ```bash
 node <skill-root>/scripts/report.mjs <project> [--module <id>] [--next <module>=<skill>]...   # 開啟報表（背景啟動本機伺服器），不建立資料；只由 adf-report 或 Human 執行
 node <skill-root>/scripts/report.mjs <project> serve                  # 同上，但在前景執行（Ctrl+C 結束）
-node <skill-root>/scripts/report.mjs <project> snapshot [--label <文字>]   # 建立一份資料
+node <skill-root>/scripts/report.mjs <project> snapshot [--label <文字>] [--full]   # 建立一份資料（只重算有變的 Module，10.9；--full 完整重算）
 node <skill-root>/scripts/report.mjs <project> list                   # 列出資料
 node <skill-root>/scripts/report.mjs <project> prune --keep <n>       # 手動清理（只刪沒有標籤的舊資料）
 node <skill-root>/scripts/report.mjs <project> --out <file.html>      # 匯出離線單檔（內嵌所有資料，無法更新）
@@ -341,13 +342,13 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 - **一律涵蓋全部 Module**，且不含 `--next`（`adf-ask` 的建議由 `adf-report` 帶入，只在當次開啟的頁面、最新一份資料上顯示），不同版本才能比較。
 - **內容沒變不新增**：除 `generated_at`、`snapshot` 外與最新一份相同且沒有標籤時，不寫檔，沿用最新一份。有標籤時一律建立（里程碑）。
 - **保留**：每次建立後自動保留最新 **10** 份沒有標籤的資料，較舊的刪除；有標籤（例如「結案 <module-id>」）與無法讀取的檔案一律保留。`prune --keep <n>` 手動清理同樣只刪沒有標籤的資料。
-- 寫入範圍只有 `.adf/reports/` 與 `--out` 指定的檔案；不修改任何 Artifact。結案預檢**不重新執行**專案 Hook，`G-13` 依既有紀錄判斷；正式結案仍以 `module-check.mjs --gate` 為準。
+- 寫入範圍只有 `.adf/reports/`（含本機快取 `.adf/reports/cache/`，10.9）與 `--out` 指定的檔案；不修改任何 Artifact。結案預檢**不重新執行**專案 Hook，`G-13` 依既有紀錄判斷；正式結案仍以 `module-check.mjs --gate` 為準。
 
 ### 10.2 本機伺服器
 
 - 只綁 `127.0.0.1`；不指定 `--port` 時由作業系統配置隨機高位埠，**不使用常用服務埠**（80、443、3000、5000、5173、8000、8080、8443、8888、9000 等）；`--port` 指定 1024 以下或常用服務埠時拒絕。
 - 啟動時產生一次性 token 放在網址；所有請求都要帶 token（`POST` 只接受 `X-ADF-Token` header），並檢查 `Host`（防 DNS rebinding）與 `Origin`。頁面加上 CSP，不載入外部資源。
-- 路由：`/`（畫面）、`/api/info`、`/api/snapshots`、`/api/snapshots/<id>`、`/api/sitemap`、`POST /api/refresh`（建立資料，`trigger: web`）、`POST /api/ping`、`POST /api/next`、`POST /api/shutdown`（結束伺服器）、`/files/<path>`（以純文字顯示 `modules/`、`standards/`、`.adf/` 內的檔案；拒絕 `..` 與 symlink 逃逸，上限 5MB）。
+- 路由：`/`（畫面）、`/api/info`、`/api/snapshots`、`/api/snapshots/<id>`、`/api/sitemap`、`POST /api/refresh`（建立資料，`trigger: web`；body `{full: true}` 為完整重算，10.9）、`POST /api/ping`、`POST /api/next`、`POST /api/shutdown`（結束伺服器）、`/files/<path>`（以純文字顯示 `modules/`、`standards/`、`.adf/` 內的檔案；拒絕 `..` 與 symlink 逃逸，上限 5MB）。
 - **閒置 30 分鐘**（沒有任何請求；頁面開著時每 60 秒送 ping）自動結束，可用 `--idle <分鐘>` 調整；前景模式也可 Ctrl+C。同一專案已有伺服器在跑時直接沿用（狀態檔在系統暫存資料夾，不在專案內），並更新 `--next`／`--module`；但伺服器的程式識別（`/api/info` 的 `code`：`scripts/*.mjs` 與 `viewer.html` 的雜湊，各測試版版號相同所以不比版號）與目前安裝的不同、或沒有回報 `code`（`v5.8.0-beta.8` 以前）時，視為更新前的程式：先以 `/api/shutdown` 結束（舊版沒有時結束其程序），再啟動新的伺服器，避免「更新資料」用舊程式計算（例如資料沒有 `trace`）。
 - **誰可以開啟**：開啟網頁與啟動伺服器只由 `adf-report`（使用者輸入 `/adf-report`，不由模型自行觸發）或 Human 直接執行；`adf-ask` 只用 `--json`。
 - 開啟網頁以系統預設程式執行（Windows `explorer.exe`、macOS `open`、Linux `xdg-open`，不經 shell 字串）；`--no-open`、`ADF_NO_OPEN=1` 時只印出網址。環境變數 `CI` 存在時不啟動伺服器（改用 `snapshot`、`--out` 或 `--json`）。
@@ -355,7 +356,7 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 
 ### 10.3 畫面
 
-- **頁首**：資料時間與相對時間（超過 24 小時標示「可能已過時」）、標籤、來源、git commit；版本選單（切換後整個畫面換成該版本，記在網址 `#view@<id>`）；「更新資料」按鈕（只在伺服器模式可用）；「匯出 Excel」按鈕（10.7）。
+- **頁首**：資料時間與相對時間（超過 24 小時標示「可能已過時」）、標籤、來源、git commit；版本選單（切換後整個畫面換成該版本，記在網址 `#view@<id>`）；「更新資料」按鈕（只在伺服器模式可用，只重算有變化的 Module）與「完整重算」按鈕（有資料後顯示，10.9）；「匯出 Excel」按鈕（10.7）。
 - **總覽／Module 進度／Module 詳細／網站地圖**：沿用 v5.8.0 的內容（Stage 流程、Review、Blockers、覆蓋率、測試執行、`G-01～G-14`、ID 狀態分布、檢查發現、檔案清單）。Module 詳細另有「資料表（Table Usage）」與「追溯圖」連結。Work Type 不需要的檔案不存在時，檔案清單標示「<Work Type> 不需要」而不是「尚未建立」，覆蓋率分母為 0 時同樣標示（`report.mjs` 的 `NOT_NEEDED`：MIGRATION 不需要 `spec/requirements.md` 與 Requirement 覆蓋率；NEW／CHANGE 不需要 `analysis/legacy-behavior.md`、`verification/comparison.md`）；檔案已存在時照常列出。
 - **追溯圖**：需求與測試的連結圖，見 10.6。
 - **模組關聯**：Module 之間的關聯圖與「被誰使用」，見 10.8；Module 詳細另有「模組關聯」區塊。
@@ -432,6 +433,22 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 - **操作**：點 Module 標示它使用與被使用的關聯，並列出「使用的 Module」「被哪些 Module 使用」與它的 Entry Points（含實際使用的 Module）；篩選類型、有錯誤、等待移轉、目標本次變更與關鍵字；滑過連線顯示觸發、目標功能、參數與過渡處理。
 - **關聯清單**：每個 Module Links 列的類型、觸發、目標、參數、說明（連到檔案行號）與狀態（`X-*` 問題、等待移轉、目標本次變更）。
 - 只讀設計文件，不掃描程式碼；實際呼叫是否一致由 Code Review 與測試確認。舊的報表資料沒有 `links`，按「更新資料」後才會顯示。
+
+### 10.9 產生速度：共用查詢與只重算有變的 Module（v5.9.0 起）
+
+Module 多時，產生資料的時間主要花在每個 Module 重複執行 `git`。報表以兩層方式縮短，**資料內容與完整重算完全相同**（測試逐位元組比對）：
+
+- **共用查詢**（`run-cache.mjs`，一律啟用）：同一份報表內，相同的 `git` 查詢只執行一次（同一 repo 的 top、`HEAD`、`git status`、`base_ref` 是否存在與檔案清單），`manifest.yaml` 的歷史版本與 `base_ref` 時的檔案以一次 `git cat-file --batch` 讀取；規範（`standards/`）、Module Links 與其他 Module 的 ID 只解析一次。只用於不寫入專案的流程；`module-check.mjs --gate` 會重新執行 Hook，不使用。
+- **只重算有變的 Module**（`report-cache.mjs`）：每個 Module 的計算結果連同「輸入的特徵」存在本機快取 `.adf/reports/cache/modules.json`（自帶 `.gitignore`，不提交；特徵含檔案時間，只在同一台電腦有效）。下次輸入都相同時沿用，否則重算該 Module。輸入包括：
+  - **全域**（任一項改變全部重算）：工具程式（`CODE_ID`）、`resources.json` 版本、`skills-lock.json`、是否檢查版控、Module 清單、`standards/` 全部檔案。
+  - **Module 自己**：資料夾內全部檔案的路徑、大小與修改時間（新增、刪除、修改都會偵測）。
+  - **關聯**：Module Links 目標 Module 的資料夾、其他 Module 指向自己的 Module Links（`X-*` 依這些判斷）。
+  - **證據檔**：測試報告引用、位於 Module 外的專案檔案（`module-check` 實際查看過的路徑，含當時不存在的）。
+  - **版控**（有檢查版控時）：`HEAD` 時 Module 資料夾的 tree（commit 後有變才重算）、`base_ref` 是否存在。專案 Hook 生效（`standards/hooks.md` 為 `APPROVED`）時另加 `HEAD`、`git status` 與 `base_ref` 起的異動檔案，工作目錄新增或刪除任何檔案（包括新的報表資料）都會全部重算；Hook 生效但不在版控內時不沿用。
+- **誰沿用**：網頁「更新資料」與 `snapshot` 預設沿用並寫回快取；網頁「完整重算」按鈕、`--full` 與**有標籤的資料（例如「結案 <module-id>」）**全部重算，並以結果更新快取；`--json`、`--xlsx`、`--out` 只讀快取、不寫入專案；`--full` 完整重算（`serve`／開啟網頁時加上，該伺服器的「更新資料」都完整重算）。`snapshot` 與網頁的完成訊息顯示重新計算與沿用的 Module 數（`POST /api/refresh` 回傳 `build: {reused, computed, reasons}`）。
+- **單一 Module 的檢查**：`module-check.mjs` 不帶 `--gate`，或帶 `--gate --no-rerun-hooks`（`adf-ask` 的唯讀預檢）時，同樣使用共用查詢；`--gate` 會重新執行 Hook，不使用。
+- **測試報告（`G-14`）**：同一份測試報告的證據檔檢查共用 `realpath`、`lstat` 與檔案格式判斷（證據清單與執行紀錄常引用同一檔案），只讀每個檔案開頭 64KB；結果與逐一檢查相同。
+- **限制**：只改寫 git 歷史（rebase、amend）而 Module 內容不變時，`M-09` 依的 `manifest.yaml` 歷史可能已不同，請以 `--full` 重算或刪除 `.adf/reports/cache/`。快取損壞或格式不符時視為沒有快取。
 
 ## 11. 模組關聯（v5.9.0 起）
 

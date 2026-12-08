@@ -231,7 +231,7 @@ node .claude/skills/adf-project-install/scripts/module-check.mjs modules/<module
 
   ```bash
   node .claude/skills/adf-project-install/scripts/report.mjs .                     # 開啟報表網頁（本機伺服器，閒置 30 分鐘自動結束；在 Agent 中輸入 /adf-report 相同）
-  node .claude/skills/adf-project-install/scripts/report.mjs . snapshot --label 週會  # 建立一份資料（網頁上的「更新資料」也會建立）
+  node .claude/skills/adf-project-install/scripts/report.mjs . snapshot --label 週會  # 建立一份資料（網頁上的「更新資料」也會建立；沒有標籤時只重算有變的 Module，--full 完整重算）
   node .claude/skills/adf-project-install/scripts/report.mjs . --out report.html   # 匯出離線單檔（內嵌所有資料）
   node .claude/skills/adf-project-install/scripts/report.mjs . --json              # 機器可讀，不寫檔
   node .claude/skills/adf-project-install/scripts/report.mjs . --xlsx report.xlsx  # 匯出 Excel（網頁頁首的「匯出 Excel」相同）
