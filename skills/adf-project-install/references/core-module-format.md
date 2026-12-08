@@ -637,14 +637,14 @@ Module 上傳到外部測試管理系統（HP ALM 等）時，由上傳工具（
 
 - **ADF 是來源、ALM 是副本**：需求、測試、步驟只在 ADF 修改，再上傳到 ALM；ALM 上直接修改的內容下次上傳會被覆蓋。上傳只新增與修改、不刪除；ADF 刪除（`REMOVED`）的項目由人在 ALM 處理（`A-02`）。
 - **依 git 判斷是否過期**：每列記錄上傳時的 commit。`module-check` 取出該 commit 時的 Module，與目前內容比對（不含 Status，與 `R-05` 相同的內容摘要）；TC 一併比對其 `Scenario` 的 FS。有差異即為「上傳後已修改」（`A-03`）。上傳時有未提交的修改時 commit 加 `+dirty`，比對結果可能不準（`A-06`）。
-- **只上傳核准的項目**：需求與測試只上傳 `APPROVED`／`VERIFIED`（上傳工具可讓使用者選擇試匯入 `DRAFT`）；`REVIEW_REQUIRED`、`UNKNOWN`、`CONFLICT`、`REMOVED` 一律不上傳。
+- **只上傳核准的項目**：需求（含當作需求上傳的規則）與測試只上傳 `APPROVED`／`VERIFIED`（上傳工具可讓使用者選擇試匯入 `DRAFT`）；`REVIEW_REQUIRED`、`UNKNOWN`、`CONFLICT`、`REMOVED` 一律不上傳。
 - **執行紀錄來自既有結果，不另建 ADF 文件**：TC 的執行結果依 13.3 的規則取自本次 Work Item 的測試報告（第 12 節），沒有時取自 `traceability.md`；`NOT_RUN` 不上傳。
 
 ### 13.2 欄位
 
 | 欄位 | 內容 |
 |---|---|
-| `ADF ID` | `需求`為 `REQ-*`、`測試`與`執行紀錄`為 `TC-*`；`測試集`為上傳工具自訂的代號（例如 `SET-<work_item.id>`） |
+| `ADF ID` | `需求`為 `REQ-*`，或把規則當作需求上傳時的 `BR-*`／`VAL-*`／`Q-*`／`UI-*`（沒有 REQ 的 MIGRATION Module；`MIG-*` 不上傳）；`測試`與`執行紀錄`為 `TC-*`；`測試集`為上傳工具自訂的代號（例如 `SET-<work_item.id>`） |
 | `ALM 類型` | `需求`、`測試`、`測試集`、`執行紀錄` 擇一；同一個 ADF ID 與 ALM 類型只能有一列（執行紀錄只保留最近一次上傳） |
 | `ALM ID` | ALM 的項目 ID（數字）；執行紀錄為 Run ID |
 | `名稱` | ALM 上的名稱；`執行紀錄`填上傳時的 ADF 結果（`PASS`、`FAIL`、`BLOCKED`） |
@@ -668,7 +668,7 @@ Module 上傳到外部測試管理系統（HP ALM 等）時，由上傳工具（
 | `A-01` | 對照表格式錯誤：缺 `ALM 類型`／`ALM ID` 欄、類型不在允許值、ADF ID 前綴與類型不符、ALM ID 不是數字、Commit 格式錯誤、同一個 ADF ID 與類型重複 | `WARN` |
 | `A-02` | 對照的 `REQ`／`TC` 在 Module 中不存在或已標 `REMOVED`（ALM 上的項目要由人處理） | `WARN` |
 | `A-03` | 依該列的 Commit 比對，上傳後 ADF 內容已修改（TC 含所屬 FS），ALM 需要重新上傳 | `INFO` |
-| `A-04` | 已核准（`APPROVED`／`VERIFIED`）的 `REQ`／`TC` 尚未上傳 | `INFO` |
+| `A-04` | 已核准（`APPROVED`／`VERIFIED`）的 `REQ`／`TC` 尚未上傳（對照表有規則時，`BR`／`VAL`／`Q`／`UI` 也算） | `INFO` |
 | `A-05` | TC 目前的執行結果與上傳的執行紀錄不同，或已上傳的 TC 有結果卻沒有執行紀錄 | `INFO` |
 | `A-06` | 無法依 git 比對：不在版控內、`--no-git`、Commit 空白、`+dirty` 或找不到 commit | `INFO` |
 

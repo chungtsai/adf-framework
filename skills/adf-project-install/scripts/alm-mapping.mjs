@@ -20,7 +20,9 @@ export const A_CODES = {
 };
 export const MAPPING_FILE = 'verification/alm-mapping.md';
 export const ALM_TYPES = ['需求', '測試', '測試集', '執行紀錄'];
-const ID_TYPES = {'需求': ['REQ'], '測試': ['TC'], '執行紀錄': ['TC']};
+// 需求可為 REQ，或把規則當作需求上傳（沒有 REQ 的 MIGRATION Module）；MIG 是轉換規則，不上傳
+const RULE_REQ = ['BR', 'VAL', 'Q', 'UI'];
+const ID_TYPES = {'需求': ['REQ', ...RULE_REQ], '測試': ['TC'], '執行紀錄': ['TC']};
 const COMMIT = /^([0-9a-f]{7,40})(\+dirty)?$/i;
 const GOOD = ['APPROVED', 'VERIFIED'];
 const COLS = {adf: ['adfid', 'adf'], type: ['alm類型', '類型', 'type'], alm: ['almid'], name: ['名稱', 'name'],
@@ -114,9 +116,10 @@ export function almChecks({dir, read, manifest, defs, rows, gitEnabled = true, c
     if (!d || d.removed) add('WARN', 'A-02', e.line, e.adf, `${e.adf} ${d ? '已標 REMOVED' : '在 Module 中不存在'}，ALM 的${e.type} ID ${e.alm} 不會自動刪除，請在 ALM 確認是否刪除或移出測試集`);
   }
 
-  // A-04 已核准卻沒有上傳的 REQ／TC
+  // A-04 已核准卻沒有上傳的 REQ／TC（對照表有規則時，規則也算）
   const uploaded = new Set(valid.filter(e => e.type === '需求' || e.type === '測試').map(e => e.adf));
-  const missing = [...defs].filter(([id, d]) => ['REQ', 'TC'].includes(prefixOf(id)) && !d.removed && GOOD.includes(d.status) && !uploaded.has(id)).map(([id]) => id);
+  const kinds = ['REQ', 'TC', ...([...uploaded].some(id => RULE_REQ.includes(prefixOf(id))) ? RULE_REQ : [])];
+  const missing = [...defs].filter(([id, d]) => kinds.includes(prefixOf(id)) && !d.removed && GOOD.includes(d.status) && !uploaded.has(id)).map(([id]) => id);
   if (missing.length) add('INFO', 'A-04', null, null, `已核准但沒有上傳到 ALM：${list(missing)}`);
 
   // A-05 執行結果與上傳的執行紀錄不同

@@ -845,6 +845,20 @@ test('A-*：沒有對照表時不檢查；格式、不存在的 ID、未上傳�
   assert.ok(!g.gates.find(x => x.id === 'G-01').reasons.join().includes('A-'));
 });
 
+test('A-*：規則當作需求上傳（BR／VAL／Q／UI 可為需求，MIG 不行；有規則時 A-04 也檢查規則）', t => {
+  const rules = FILES['spec/rules.md'] + '| VAL-009 | 只是格式 | | 無 | REQ-001 | APPROVED |\n';
+  const map = MAP_HEAD + mapRow('BR-001', '需求', '11', 'BR-001 停用帳號不顯示') + mapRow('MIG-001', '需求', '12');
+  const r = checkModule(moduleDir(t, {'spec/rules.md': rules, 'verification/alm-mapping.md': map}).dir, {git: false});
+  assert.deepEqual(only(r, 'A-01').map(f => f.id), ['MIG-001']);
+  assert.match(only(r, 'A-01')[0].message, /必須是 REQ／BR／VAL／Q／UI/);
+  const missing = only(r, 'A-04')[0].message;
+  assert.match(missing, /VAL-009/);
+  assert.doesNotMatch(missing, /BR-001/);
+  // 對照表沒有規則時，未上傳的規則不列入 A-04
+  const r2 = checkModule(moduleDir(t, {'spec/rules.md': rules, 'verification/alm-mapping.md': MAP_HEAD + mapRow('REQ-001', '需求', '11')}).dir, {git: false});
+  assert.doesNotMatch(only(r2, 'A-04')[0].message, /VAL-009/);
+});
+
 test('A-03／A-06：依對照表的 Commit 比對上傳後的修改（TC 含所屬 FS，Status 不算）', {skip: skipGit}, t => {
   const {root, dir} = moduleDir(t);
   gitRun(root, 'init', '-q');
