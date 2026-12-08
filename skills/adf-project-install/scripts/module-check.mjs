@@ -11,11 +11,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {hookChecks} from './hooks.mjs';
 import {readStandards, standardsChecks} from './standards-impact.mjs';
-import {linkChecks} from './module-links.mjs';
+import {linkChecks, readModuleLinks} from './module-links.mjs';
+import {git, memo, prefetchShow} from './run-cache.mjs';
 import {testReportChecks} from './test-report.mjs';
 
 export const FORMAT = 1;
@@ -97,12 +97,13 @@ function leaves(o, prefix = '', out = []) {
   return out;
 }
 
-// ---------- git（M-09、R-05） ----------
-function git(cwd, args) {
-  try {
-    const r = spawnSync('git', args, {cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true});
-    return r.status === 0 ? r.stdout : null;
-  } catch { return null; }
+// ---------- git（M-09、R-05）：run-cache.mjs 的 git()，opts.cache 存在時同一查詢只執行一次 ----------
+// base 時 Module 資料夾內的檔案；有快取時以上一層資料夾列一次（同一 base 的其他 Module 共用），再依路徑篩選
+function lsTree(top, base, rel, cache) {
+  const list = (r, c) => (git(top, ['ls-tree', '-r', '--name-only', base, '--', r || '.'], c) || '').split('\n').filter(Boolean);
+  const parent = rel ? path.posix.dirname(rel) : '';
+  if (!cache || !rel || parent === '.') return list(rel, cache);
+  return list(parent, cache).filter(f => f.startsWith(`${rel}/`));
 }
 
 // ---------- Markdown（草案 1.2） ----------
@@ -764,7 +765,8 @@ export function checkModule(moduleDir, opts = {}) {
 
   // 專案 standards
   const project =opts.project ? path.resolve(opts.project) : findProject(dir);
-  const std = readStandards(project);
+  const cache = opts.cache;
+  const std = project ? memo(cache, 'standards', project, () => readStandards(project)) : readStandards(project);
   const standards = std?.map ?? null;
   let stdSkipped = false;
   const stdLookup = id => {
@@ -810,7 +812,7 @@ export function checkModule(moduleDir, opts = {}) {
   }
 
   // S-01～S-09：專案規範的漂移、版本落差與比對報告（standards-impact.mjs）
-  const sc = standardsChecks({root: project, manifest, defs, rowsBy, read, std: manifest && opts.standards !== false ? std : null, gitEnabled: opts.git !== false});
+  const sc = standardsChecks({root: project, manifest, defs, rowsBy, read, std: manifest && opts.standards !== false ? std : null, gitEnabled: opts.git !== false, cache});
   findings.push(...sc.findings);
 
   // R-02：TC.Scenario ↔ FS.Related Test
@@ -881,12 +883,13 @@ export function checkModule(moduleDir, opts = {}) {
   }
 
   // M-09／R-05：版控
-  if (manifest && opts.git !== false) gitChecks({dir, manifest, defs, add});
+  if (manifest && opts.git !== false) gitChecks({dir, manifest, defs, add, cache});
 
   // H-*：專案自訂 Hook（core/module-format.md 第 8 節）；--gate 時先重新執行必要的指令型 Hook
   let hookGate = null;
   if (manifest && opts.hooks !== false && project) {
-    const hc = hookChecks({root: fs.realpathSync(project), moduleDir: dir, manifest, gate: !!opts.gate, rerun: !!opts.gate && opts.rerunHooks !== false, gitEnabled: opts.git !== false, platform: opts.platform});
+    const hc = hookChecks({root: fs.realpathSync(project), moduleDir: dir, manifest, gate: !!opts.gate, rerun: !!opts.gate && opts.rerunHooks !== false, gitEnabled: opts.git !== false, platform: opts.platform,
+      cache: opts.gate && opts.rerunHooks !== false ? undefined : cache}); // 重新執行 Hook 會寫檔，不使用快取
     findings.push(...hc.findings);
     hookGate = hc.gate;
   }
@@ -894,8 +897,9 @@ export function checkModule(moduleDir, opts = {}) {
   // X-*：模組關聯（core/module-format.md 第 11 節）；其他 Module 的 ID 以不含關聯、Hook、規範與版控的檢查取得（避免遞迴）
   let pendingLinks = [];
   if (manifest && opts.links !== false) {
-    const defsOf = d => checkModule(d, {project: project || undefined, links: false, git: false, hooks: false, standards: false, manifest: false, testReport: false}).defs;
-    const lc = linkChecks({dir, defs, manifest, defsOf});
+    const defsOf = d => memo(cache, 'defs', d, () => checkModule(d, {project: project || undefined, links: false, git: false, hooks: false, standards: false, manifest: false, testReport: false, cache}).defs);
+    const readLinks = d => memo(cache, 'links', d, () => readModuleLinks(d));
+    const lc = linkChecks({dir, defs, manifest, defsOf, readLinks});
     findings.push(...lc.findings);
     pendingLinks = lc.pending;
   }
@@ -1136,11 +1140,11 @@ export function formatGate(g) {
 // ---------- 版控檢查 ----------
 const KIND_LABEL = {added: '新增', modified: '修改', removed: '刪除'};
 
-function gitChecks({dir, manifest, defs, add}) {
+function gitChecks({dir, manifest, defs, add, cache}) {
   const F = 'manifest.yaml';
   const wi = manifest.work_item || {};
   if (!('base_ref' in wi)) return; // 5.5.0 之前：M-01 已提示
-  const top = git(dir, ['rev-parse', '--show-toplevel'])?.trim();
+  const top = git(dir, ['rev-parse', '--show-toplevel'], cache)?.trim();
   if (!top) {
     // 沒有版控時 base_ref 本來就是 null，不必提示
     if (wi.base_ref !== null && wi.base_ref !== undefined) add('INFO', 'R-05', F, null, null, '不在 git 版控內（或沒有安裝 git），略過 base_ref 檢查（M-09）與實際差異比對（R-05）');
@@ -1152,11 +1156,18 @@ function gitChecks({dir, manifest, defs, add}) {
   // M-09：base_ref 和這個 Work Item 第一次記錄的值相同。
   // 例外：建立時沒有版控（null），之後導入 git 再補上 commit，允許一次 null → commit；補上之後同樣不得改寫，也不可改回 null。
   const empty = v => v === null || v === undefined || v === '';
-  const commits = (git(top, ['log', '--format=%H', '--', relFile('manifest.yaml')]) || '').split('\n').filter(Boolean).reverse();
+  const commits = (git(top, ['log', '--format=%H', '--', relFile('manifest.yaml')], cache) || '').split('\n').filter(Boolean).reverse();
+  // 有快取時，manifest 歷史與 R-05 要用的 base 檔案以同一次 git cat-file --batch 讀取
+  const baseFiles = () => {
+    const b = wi.base_ref;
+    if (!cache || empty(b) || !isObj(wi.changes) || git(top, ['cat-file', '-e', `${b}^{commit}`], cache) === null) return [];
+    return lsTree(top, b, rel, cache).filter(f => /\.(md|ya?ml)$/i.test(f)).map(f => `${b}:${f}`);
+  };
+  prefetchShow(top, [...commits.map(c => `${c}:${relFile('manifest.yaml')}`), ...baseFiles()], cache);
   let first = null;
   for (const c of commits) {
     let old;
-    try { old = parseYaml(git(top, ['show', `${c}:${relFile('manifest.yaml')}`]) || ''); } catch { continue; }
+    try { old = parseYaml(git(top, ['show', `${c}:${relFile('manifest.yaml')}`], cache) || ''); } catch { continue; }
     const ow = isObj(old) ? old.work_item : null;
     if (!isObj(ow) || ow.id !== wi.id || !('base_ref' in ow)) continue;
     if (!first) first = {commit: c, value: ow.base_ref};
@@ -1171,15 +1182,16 @@ function gitChecks({dir, manifest, defs, add}) {
   const base = wi.base_ref;
   const ch = wi.changes;
   if (base === null || base === undefined || base === '') { add('INFO', 'R-05', F, null, null, 'work_item.base_ref 為 null（專案沒有版控基準），略過實際差異比對'); return; }
-  if (git(top, ['cat-file', '-e', `${base}^{commit}`]) === null) { add('WARN', 'M-09', F, null, null, `找不到 base_ref 指向的 commit ${base}（可能是 shallow clone 或尚未 fetch），無法比對實際差異`); return; }
+  if (git(top, ['cat-file', '-e', `${base}^{commit}`], cache) === null) { add('WARN', 'M-09', F, null, null, `找不到 base_ref 指向的 commit ${base}（可能是 shallow clone 或尚未 fetch），無法比對實際差異`); return; }
   if (!isObj(ch)) return;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'adf-base-'));
   let baseDefs;
   try {
-    const listed = (git(top, ['ls-tree', '-r', '--name-only', base, '--', rel || '.']) || '').split('\n').filter(Boolean);
+    const listed = lsTree(top, base, rel, cache);
+    prefetchShow(top, listed.filter(f => /\.(md|ya?ml)$/i.test(f)).map(f => `${base}:${f}`), cache);
     for (const f of listed) {
       if (!/\.(md|ya?ml)$/i.test(f)) continue;
-      const content = git(top, ['show', `${base}:${f}`]);
+      const content = git(top, ['show', `${base}:${f}`], cache);
       if (content === null) continue;
       const target = path.join(tmp, rel ? path.relative(rel, f) : f);
       fs.mkdirSync(path.dirname(target), {recursive: true});

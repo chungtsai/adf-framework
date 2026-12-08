@@ -17,6 +17,7 @@ import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {checkModule, parseYaml, YamlError, GATE_STATES} from './module-check.mjs';
 import {readModuleLinks, DESIGN_FILE} from './module-links.mjs';
+import {createRunCache} from './run-cache.mjs';
 
 export const REPORT_FORMAT = 2;
 
@@ -300,7 +301,7 @@ function moduleReport(project, dir, opts) {
   }
   const base = {id: path.basename(dir), path: rel, files, tables: moduleTables(dir)};
   let r;
-  try { r = checkModule(dir, {project, git: opts.git, gate: true, rerunHooks: false}); }
+  try { r = checkModule(dir, {project, git: opts.git, gate: true, rerunHooks: false, cache: opts.cache}); }
   catch (e) { return {...base, links: moduleLinks(dir), fatal: e instanceof YamlError ? `manifest.yaml 超出支援的 YAML 範圍：${e.message}` : e.message}; }
   let manifest = null;
   try { manifest = parseYaml(fs.readFileSync(path.join(dir, 'manifest.yaml'), 'utf8').replace(/^﻿/, '')); } catch { /* 已由 findings 回報 */ }
@@ -357,7 +358,9 @@ export function buildReport(projectDir, opts = {}) {
     if (missing.length) throw new Error(`找不到 Module：${missing.join('、')}`);
     ids = opts.modules;
   }
-  const modules = ids.map(id => moduleReport(project, path.join(modulesDir, id), opts));
+  // 同一份報表共用 git 查詢與專案檔案的解析結果（不重新執行 Hook，執行期間不寫入專案）
+  const cache = opts.cache || createRunCache();
+  const modules = ids.map(id => moduleReport(project, path.join(modulesDir, id), {...opts, cache}));
   // 目標 Module 本次修改或刪除了關聯指向的功能（與 module-check 的 X-10 相同認定）
   const byId = new Map(modules.map(m => [m.id, m]));
   for (const m of modules) for (const l of m.links?.links || []) {
