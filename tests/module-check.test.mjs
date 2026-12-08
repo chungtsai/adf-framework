@@ -812,3 +812,102 @@ test('新版無範例列官方範本零誤報且 R-07 偵測各階段狀態矛�
   const r2 = checkModule(moduleDir(t, {...READY, 'spec/requirements.md': reqOpen}).dir);
   assert.ok(only(r2, 'R-07').some(f => /status\.analysis/.test(f.message)));
 });
+
+// ---------- ALM 對照表（A-*，core/module-format.md 第 11 節） ----------
+const MAP_HEAD = '# ALM 對照表\n\n| ADF ID | ALM 類型 | ALM ID | 名稱 | Commit | 摘要 | 上傳時間 |\n|---|---|---|---|---|---|---|\n';
+const mapRow = (adf, type, alm, name = '', commit = '', digest = '', time = '') => `| ${adf} | ${type} | ${alm} | ${name} | ${commit} | ${digest} | ${time} |\n`;
+
+test('A-*：沒有對照表時不檢查；格式、不存在的 ID、未上傳與執行結果', t => {
+  assert.deepEqual(codes(checkModule(moduleDir(t).dir)).filter(c => c.startsWith('A-')), []);
+  const map = MAP_HEAD
+    + mapRow('REQ-001', '需求', '11', 'REQ-001 帳號查詢')
+    + mapRow('TC-001', '測試', '21', 'TC-001')
+    + mapRow('TC-002', '測試', '22', 'TC-002')
+    + mapRow('TC-009', '測試', '29', 'TC-009')
+    + mapRow('SET-WI-001', '測試集', '31', 'WI-001')
+    + mapRow('TC-001', '執行紀錄', '41', 'FAIL')
+    + mapRow('TC-001', '執行紀錄', '42', 'PASS')
+    + mapRow('REQ-002', '測試', 'x12', '', 'zz');
+  const r = checkModule(moduleDir(t, {'verification/alm-mapping.md': map}).dir, {git: false});
+  assert.deepEqual(only(r, 'A-01').map(f => f.id), ['TC-001', 'REQ-002']);
+  assert.match(only(r, 'A-01')[1].message, /必須是 TC.*不是數字.*不是 git commit/);
+  assert.deepEqual(only(r, 'A-02').map(f => f.id), ['TC-009']);
+  // 已核准但沒有上傳：REQ-002、TC-003（REQ-002 那一列格式錯誤不算）
+  assert.match(only(r, 'A-04')[0].message, /REQ-002、TC-003$/);
+  // TC-001 上傳 FAIL，traceability 目前 PASS；TC-002 有結果但沒有執行紀錄
+  assert.deepEqual(only(r, 'A-05').map(f => f.id), [null, 'TC-001']);
+  assert.match(only(r, 'A-05')[0].message, /TC-002$/);
+  assert.match(only(r, 'A-05')[1].message, /上傳的執行結果為 FAIL（Run 41），verification\/traceability.md 目前為 PASS/);
+  assert.match(only(r, 'A-06')[0].message, /--no-git/);
+  assert.ok(only(r, 'A-').every(f => f.level !== 'ERROR'));
+  // 不阻擋結案：G-01 只計 ERROR
+  const g = checkModule(moduleDir(t, {'verification/alm-mapping.md': map}).dir, {git: false, gate: true}).gate;
+  assert.ok(!g.gates.find(x => x.id === 'G-01').reasons.join().includes('A-'));
+});
+
+test('A-*：規則當作需求上傳（BR／VAL／Q／UI 可為需求，MIG 不行；有規則時 A-04 也檢查規則）', t => {
+  const rules = FILES['spec/rules.md'] + '| VAL-009 | 只是格式 | | 無 | REQ-001 | APPROVED |\n';
+  const map = MAP_HEAD + mapRow('BR-001', '需求', '11', 'BR-001 停用帳號不顯示') + mapRow('MIG-001', '需求', '12');
+  const r = checkModule(moduleDir(t, {'spec/rules.md': rules, 'verification/alm-mapping.md': map}).dir, {git: false});
+  assert.deepEqual(only(r, 'A-01').map(f => f.id), ['MIG-001']);
+  assert.match(only(r, 'A-01')[0].message, /必須是 REQ／BR／VAL／Q／UI/);
+  const missing = only(r, 'A-04')[0].message;
+  assert.match(missing, /VAL-009/);
+  assert.doesNotMatch(missing, /BR-001/);
+  // 對照表沒有規則時，未上傳的規則不列入 A-04
+  const r2 = checkModule(moduleDir(t, {'spec/rules.md': rules, 'verification/alm-mapping.md': MAP_HEAD + mapRow('REQ-001', '需求', '11')}).dir, {git: false});
+  assert.doesNotMatch(only(r2, 'A-04')[0].message, /VAL-009/);
+});
+
+test('A-03／A-06：依對照表的 Commit 比對上傳後的修改（TC 含所屬 FS，Status 不算）', {skip: skipGit}, t => {
+  const {root, dir} = moduleDir(t);
+  gitRun(root, 'init', '-q');
+  gitRun(root, 'add', '-A');
+  gitRun(root, 'commit', '-q', '-m', 'upload');
+  const c = gitRun(root, 'rev-parse', 'HEAD');
+  write(dir, 'verification/alm-mapping.md', MAP_HEAD
+    + mapRow('REQ-001', '需求', '11', '', c.slice(0, 7))
+    + mapRow('REQ-002', '需求', '12', '', c)
+    + mapRow('TC-001', '測試', '21', '', c)
+    + mapRow('TC-002', '測試', '22', '', `${c}+dirty`)
+    + mapRow('TC-003', '測試', '23', '', '')
+    + mapRow('REQ-003', '需求', '13', '', 'deadbeef'));
+  write(dir, 'spec/requirements.md', FILES['spec/requirements.md'].replace('| 匯出 Excel | APPROVED |', '| 匯出 Excel | DRAFT |') + '| REQ-003 | 帳號列印 | 列印清單 | APPROVED |\n');
+  let r = checkModule(dir);
+  assert.deepEqual(only(r, 'A-03'), [], JSON.stringify(only(r, 'A-03')));
+  assert.equal(only(r, 'A-06').length, 3);
+  assert.match(only(r, 'A-06').map(f => f.message).join('\n'), /Commit 空白.*TC-003[\s\S]*未提交.*TC-002[\s\S]*找不到 Commit.*REQ-003（deadbee）/);
+
+  // REQ-001 改描述；FS-001 改 UI Expected（影響 TC-001）
+  write(dir, 'spec/requirements.md', FILES['spec/requirements.md'].replace('可依帳號查詢', '可依帳號或姓名查詢') + '| REQ-003 | 帳號列印 | 列印清單 | APPROVED |\n');
+  write(dir, 'verification/functional-scenarios.md', FILES['verification/functional-scenarios.md'].replace('顯示 1 筆', '顯示 1 筆與筆數'));
+  r = checkModule(dir);
+  assert.deepEqual(only(r, 'A-03').map(f => f.id), ['REQ-001', 'TC-001']);
+  assert.match(only(r, 'A-03')[1].message, /（FS-001），ALM 的測試 ID 21 需要重新上傳/);
+});
+
+test('A-05：有本次 Work Item 的測試報告時以 TR-* 為準（同 TC 同類型取最後一列、各類型取最差，編譯紀錄不算）', t => {
+  const report = `# 測試報告
+
+## 1. 測試摘要
+
+| 項目 | 內容 |
+|---|---|
+| 測試結論 | FAIL |
+
+## 2. 測試執行紀錄
+
+| 紀錄 ID | 測試類型 | 對應 TC | 執行時間 | 測試環境 | 執行指令／方式 | 實際結果與證據 | 結果 |
+|---|---|---|---|---|---|---|---|
+| TR-001 | E2E | TC-001 | 2026-12-01 | staging | 手動操作 | 顯示 1 筆 | FAIL |
+| TR-002 | E2E | TC-001 | 2026-12-02 | staging | 手動操作 | 顯示 1 筆 | PASS |
+| TR-003 | API | TC-001、TC-002 | 2026-12-02 | staging | curl 查詢 | HTTP 200，回傳 1 筆 | BLOCKED |
+| TR-004 | UNIT | TC-003 | 2026-12-02 | local | mvn compile | 編譯成功 | PASS |
+`;
+  const map = MAP_HEAD + mapRow('TC-001', '測試', '21') + mapRow('TC-002', '測試', '22') + mapRow('TC-003', '測試', '23')
+    + mapRow('TC-001', '執行紀錄', '41', 'PASS');
+  const r = checkModule(moduleDir(t, {'verification/alm-mapping.md': map, 'verification/test-report-WI-001.md': report}).dir, {git: false});
+  const a5 = only(r, 'A-05');
+  assert.match(a5.find(f => f.id === 'TC-001').message, /上傳的執行結果為 PASS（Run 41），verification\/test-report-WI-001.md 目前為 BLOCKED/);
+  assert.match(a5.find(f => f.id === null).message, /沒有上傳執行紀錄：TC-002$/);
+});
