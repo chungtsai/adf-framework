@@ -6,9 +6,6 @@
 <meta name="description" content="ADF 情境流程動畫：以請假系統為範例，互動播放全新功能、舊功能移轉、已開發完成導入 ADF 等情境的 Stage、Human Gate、產出說明與檔案內容。">
 <title>ADF 情境流程動畫</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
 <style>
 /* 版面概念：沿用 ADF 操作台的深色儀表風格；左側是 Work Item 走過的 Stage 管線，右側是目前 Stage、檔案內容與 Artifact 架 */
 :root{
@@ -274,7 +271,7 @@ footer{color:#88a8b7;font-size:13px}
     </div>
   </section>
 
-  <footer>內容依 ADF v5.8.0 的 SKILL.md、官方範本與 <code>core/invariants.md</code>、<code>core/module-format.md</code> 整理；此頁是互動導覽，不執行 Skill，也不會寫入任何專案檔案。範例案例、ID 與數值皆為示意。Stage 與 Gate 位置為示意，實際以 <code>adf-develop</code> 與 <code>module-check.mjs --gate</code> 依 Artifact 與 Review 狀態判斷的結果為準。</footer>
+  <footer>內容依 ADF v5.9.0 的 SKILL.md、官方範本與 <code>core/invariants.md</code>、<code>core/module-format.md</code> 整理；此頁是互動導覽，不執行 Skill，也不會寫入任何專案檔案。範例案例、ID 與數值皆為示意。Stage 與 Gate 位置為示意，實際以 <code>adf-develop</code> 與 <code>module-check.mjs --gate</code> 依 Artifact 與 Review 狀態判斷的結果為準。</footer>
 </div>
 
 <script>
@@ -314,7 +311,7 @@ const STAGE_MCHECK={sk:'module-check.mjs --gate',t:'強制結案預檢（G-01～
 const DEFAULT_MCHECK=`# module-check.mjs --gate 結案預檢報告（唯讀示意）
 | 檢查項目 | 結果 | 說明 |
 |---|---|---|
-| 格式與安全（L-01～L-14） | PASS | 0 錯誤，Verification SQL 皆為 SELECT，無疑似 Secret |
+| 格式與安全（L-01～L-16） | PASS | 0 錯誤，Verification SQL 皆為 SELECT，無疑似 Secret |
 | manifest（M-01～M-09） | PASS | 欄位完整、狀態一致、base_ref 未改寫 |
 | 跨檔連結（R-01～R-09） | PASS | ID 無斷鏈、TC↔FS 一致、changes 與版控相符 |
 | 覆蓋率 | 100% | REQ／Rule／FS／本次變更皆有已核准 TC 且全部 PASS |
@@ -1097,7 +1094,7 @@ change_policy: REQUIRED
  mf:['node <skill-root>/scripts/module-check.mjs <module> --gate','只讀不改檔 · 工具結論不等於核准','exit 0 READY / 1 BLOCKED / 3 HUMAN / 2 工具錯'],
  caution:'L-08（非 SELECT SQL）、L-09（Secret）與 G-02／G-05／G-06（未核准／測試失敗）一律不得豁免；嚴禁刪列洗綠報告或把舊列 Result 複製給多個 TC。',
  stages:[
-  {sk:'module-check.mjs',t:'格式與安全掃描（L-01～L-14）',d:'檢查表格欄數、必要欄位、ID 語法與重複、狀態值、章節前綴、Verification SQL 限 SELECT（L-08）與疑似 Secret（L-09）。',p:[],
+  {sk:'module-check.mjs',t:'格式與安全掃描（L-01～L-16）',d:'檢查表格欄數、必要欄位、ID 語法與重複、狀態值、章節前綴、Verification SQL 限 SELECT（L-08）、疑似 Secret（L-09），以及 TC 的名稱（L-15）與操作步驟（L-16，只警告）。',p:[],
    out:'格式與安全問題清單（含檔名、行號與代碼，Secret 不輸出內容）。',ex:'L-01 欄數錯位、L-10 舊寫法一列多 Test、L-08 出現 DELETE FROM'},
   {sk:'module-check.mjs',t:'manifest 與跨檔連結、版控比對（M-* · R-*）',d:'比對 manifest 範本與狀態一致性（M-01～M-09），檢查 ID 斷鏈、TC↔FS 雙向一致與 work_item.changes vs base_ref 差異（R-01～R-09）。',p:[],
    out:'manifest 與跨檔連結問題清單；R-05 只回報 REVIEW_REQUIRED，不自動修改 changes。',ex:'R-01 TC-005 引用不存在的 BR-009；R-05 VAL-002 有異動未登記'},

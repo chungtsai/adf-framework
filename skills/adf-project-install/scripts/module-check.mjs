@@ -1,18 +1,23 @@
 #!/usr/bin/env node
-// ADF Module 檢查工具：格式與 SQL／Secret（L-*）、manifest 結構（M-*）、連結與版控差異（R-*）、專案自訂 Hook（H-*）檢查，以及覆蓋率與結案預檢。
+// ADF Module 檢查工具：格式與 SQL／Secret（L-*）、manifest 結構（M-*）、連結與版控差異（R-*）、專案自訂 Hook（H-*）、測試報告與 E2E（T-*）檢查，以及覆蓋率與結案預檢。
 // 規則依共用規範 core/module-format.md；不修改任何 Artifact，也不判定核准。
 // 例外：--gate 時依專案 standards/hooks.md 重新執行必要的指令型 Hook（hooks.mjs），結果寫入 verification/hooks.md。
 // 專案規範的漂移與版本落差（S-*）由 standards-impact.mjs 的 standardsChecks 檢查，結果併入 G-12／G-08。
-// 用法：node module-check.mjs <module-dir> [--project <專案根目錄>] [--json] [--no-git] [--gate]
+// 模組關聯（X-*：design/design.md 的 Module Links／Entry Points）由 module-links.mjs 的 linkChecks 檢查，ERROR 併入 G-01。
+// 測試報告與 E2E（T-*：verification/test-report-<work_item.id>.md）由 test-report.mjs 的 testReportChecks 檢查，併入 G-14。
+// 用法：node module-check.mjs <module-dir> [--project <專案根目錄>] [--json] [--no-git] [--gate] [--no-rerun-hooks]
 // exit code：0 沒有 ERROR；1 有 ERROR；2 工具無法執行（找不到 Module、manifest 超出 YAML 子集等）
 // --gate（結案預檢）：0 READY；1 BLOCKED；3 HUMAN_REQUIRED；2 工具無法執行
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {hookChecks} from './hooks.mjs';
 import {readStandards, standardsChecks} from './standards-impact.mjs';
+import {linkChecks, readModuleLinks} from './module-links.mjs';
+import {git, memo, prefetchShow, createRunCache} from './run-cache.mjs';
+import {testReportChecks} from './test-report.mjs';
+import {almChecks} from './alm-mapping.mjs';
 
 export const FORMAT = 1;
 
@@ -93,12 +98,13 @@ function leaves(o, prefix = '', out = []) {
   return out;
 }
 
-// ---------- git（M-09、R-05） ----------
-function git(cwd, args) {
-  try {
-    const r = spawnSync('git', args, {cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024});
-    return r.status === 0 ? r.stdout : null;
-  } catch { return null; }
+// ---------- git（M-09、R-05）：run-cache.mjs 的 git()，opts.cache 存在時同一查詢只執行一次 ----------
+// base 時 Module 資料夾內的檔案；有快取時以上一層資料夾列一次（同一 base 的其他 Module 共用），再依路徑篩選
+function lsTree(top, base, rel, cache) {
+  const list = (r, c) => (git(top, ['ls-tree', '-r', '--name-only', base, '--', r || '.'], c) || '').split('\n').filter(Boolean);
+  const parent = rel ? path.posix.dirname(rel) : '';
+  if (!cache || !rel || parent === '.') return list(rel, cache);
+  return list(parent, cache).filter(f => f.startsWith(`${rel}/`));
 }
 
 // ---------- Markdown（草案 1.2） ----------
@@ -307,6 +313,9 @@ const STATUS = C(['Status', '狀態'], {req: true, enum: ART_STATUS});
 // ID 欄過半是 MIG-* 的表格視為 Migration Rule 表
 const migTable = (p, t) => { const n = t.rows.filter(r => /^MIG-/.test(r.cells[p.id] || '')).length; return n > 0 && n * 2 >= t.rows.length; };
 
+// Test Case 的名稱欄（ALM-Desktop 的 adf_alm.py 以相同別名讀取測試名稱，改別名時兩邊同步）
+export const TC_NAME_COLS = ['名稱', 'Title', 'Name', '測試名稱', '標題'];
+
 const ARTIFACTS = [
   {file: 'spec/requirements.md', tables: [{
     name: 'Requirement',
@@ -379,8 +388,11 @@ const ARTIFACTS = [
     define: {col: 'id', prefixes: ['TC']},
     cols: {
       id: C(['ID', '編號', 'TC']),
+      // 名稱與 Steps 是上傳 ALM 等測試管理系統時的測試名稱與設計步驟；舊表格沒有這兩欄照常讀取，缺少時回報 L-15／L-16（WARN）
+      name: C(TC_NAME_COLS),
       source: C(['Source', '來源'], {req: true, emptyCode: 'R-03', ...REF(['REQ', ...RULE_PREFIXES, 'LB'], {baseline: true})}),
       scenario: C(['Scenario', '情境'], REF(['FS'])),
+      steps: C(['Steps', '步驟', '操作步驟']),
       expected: C(['Expected Result', '預期結果', 'Target Expected'], {req: true}),
       verification: C(['Verification', 'Verification SQL / Method', 'Verification SQL', 'Verification Method'], {sql: true}),
       status: STATUS,
@@ -760,7 +772,8 @@ export function checkModule(moduleDir, opts = {}) {
 
   // 專案 standards
   const project =opts.project ? path.resolve(opts.project) : findProject(dir);
-  const std = readStandards(project);
+  const cache = opts.cache;
+  const std = project ? memo(cache, 'standards', project, () => readStandards(project)) : readStandards(project);
   const standards = std?.map ?? null;
   let stdSkipped = false;
   const stdLookup = id => {
@@ -806,7 +819,7 @@ export function checkModule(moduleDir, opts = {}) {
   }
 
   // S-01～S-09：專案規範的漂移、版本落差與比對報告（standards-impact.mjs）
-  const sc = standardsChecks({root: project, manifest, defs, rowsBy, read, std: manifest && opts.standards !== false ? std : null, gitEnabled: opts.git !== false});
+  const sc = standardsChecks({root: project, manifest, defs, rowsBy, read, std: manifest && opts.standards !== false ? std : null, gitEnabled: opts.git !== false, cache});
   findings.push(...sc.findings);
 
   // R-02：TC.Scenario ↔ FS.Related Test
@@ -820,6 +833,25 @@ export function checkModule(moduleDir, opts = {}) {
     const tc = tcById.get(t);
     if (tc && !(tc.vals.scenario || []).includes(f.id)) add('ERROR', 'R-02', f.file, f.line, f.id, `${f.id} 的 Related Test 有 ${t}，但 ${t} 的 Scenario 沒有填 ${f.id}`);
   }
+
+  // L-15／L-16：TC 的名稱與操作步驟（上傳 ALM 等測試管理系統時的測試名稱與設計步驟；只提示、不阻擋結案）
+  const listIds = list => list.slice(0, 10).map(r => r.id).join('、') + (list.length > 10 ? ` 等 ${list.length} 個` : '');
+  const byFile = list => list.reduce((m, r) => m.set(r.file, [...(m.get(r.file) || []), r]), new Map());
+  const text = v => (Array.isArray(v) ? '' : String(v ?? '').trim());
+  const nameOf = tc => text(tc.vals.name).replace(new RegExp(`^${tc.id.replace(/[-]/g, '\\-')}(?![A-Za-z0-9-])[\\s:：、,，-]*`), '');
+  for (const [file, list] of byFile([...tcById.values()].filter(tc => !nameOf(tc))))
+    add('WARN', 'L-15', file, list[0].line, null, `${list.length} 個 TC 沒有「名稱」（${listIds(list)}）：請在 ID 後加「名稱」欄，寫這個測試要驗證什麼；上傳 ALM 等測試管理系統時名稱只會是 ID`);
+  const named = new Map();
+  for (const tc of tcById.values()) {
+    const n = nameOf(tc).replace(/\s+/g, ' ');
+    if (!n) continue;
+    const first = named.get(n);
+    if (first) add('WARN', 'L-15', tc.file, tc.line, tc.id, `${tc.id} 的名稱與 ${first.id} 相同（${n}）：名稱要能區分各個測試的目的`);
+    else named.set(n, tc);
+  }
+  const noSteps = [...tcById.values()].filter(tc => !text(tc.vals.steps) && !(tc.vals.scenario || []).some(fs => text(fsById.get(fs)?.vals.flow)));
+  for (const [file, list] of byFile(noSteps))
+    add('WARN', 'L-16', file, list[0].line, null, `${list.length} 個 TC 沒有操作步驟（${listIds(list)}）：「Steps」空白，Scenario 的 FS 也沒有 User Flow；請以「1. 2. 3.」寫出步驟，上傳 ALM 等測試管理系統時才有設計步驟`);
 
   // R-03：孤兒（沒有任何有效 TC 驗證的 REQ 與 Rule）
   const covered = new Set();
@@ -877,15 +909,37 @@ export function checkModule(moduleDir, opts = {}) {
   }
 
   // M-09／R-05：版控
-  if (manifest && opts.git !== false) gitChecks({dir, manifest, defs, add});
+  if (manifest && opts.git !== false) gitChecks({dir, manifest, defs, add, cache});
 
   // H-*：專案自訂 Hook（core/module-format.md 第 8 節）；--gate 時先重新執行必要的指令型 Hook
   let hookGate = null;
   if (manifest && opts.hooks !== false && project) {
-    const hc = hookChecks({root: fs.realpathSync(project), moduleDir: dir, manifest, gate: !!opts.gate, rerun: !!opts.gate && opts.rerunHooks !== false, gitEnabled: opts.git !== false, platform: opts.platform});
+    const hc = hookChecks({root: fs.realpathSync(project), moduleDir: dir, manifest, gate: !!opts.gate, rerun: !!opts.gate && opts.rerunHooks !== false, gitEnabled: opts.git !== false, platform: opts.platform,
+      cache: opts.gate && opts.rerunHooks !== false ? undefined : cache}); // 重新執行 Hook 會寫檔，不使用快取
     findings.push(...hc.findings);
     hookGate = hc.gate;
   }
+
+  // X-*：模組關聯（core/module-format.md 第 11 節）；其他 Module 的 ID 以不含關聯、Hook、規範與版控的檢查取得（避免遞迴）
+  let pendingLinks = [];
+  if (manifest && opts.links !== false) {
+    const defsOf = d => memo(cache, 'defs', d, () => checkModule(d, {project: project || undefined, links: false, git: false, hooks: false, standards: false, manifest: false, testReport: false, alm: false, cache}).defs);
+    const readLinks = d => memo(cache, 'links', d, () => readModuleLinks(d));
+    const lc = linkChecks({dir, defs, manifest, defsOf, readLinks});
+    findings.push(...lc.findings);
+    pendingLinks = lc.pending;
+  }
+
+  // T-*：測試報告與 E2E 驗證（core/module-format.md 第 12 節）
+  let testReportGate = null;
+  if (manifest && opts.testReport !== false) {
+    const trc = testReportChecks({dir, project: project ? fs.realpathSync(project) : null, manifest, defs, rowsBy, gate: !!opts.gate, track: opts.track});
+    findings.push(...trc.findings);
+    testReportGate = trc.gate;
+  }
+
+  // A-*：ALM 對照表（core/module-format.md 第 11 節）；沒有 verification/alm-mapping.md 時不檢查，不阻擋結案
+  if (opts.alm !== false) findings.push(...almChecks({dir, read, manifest, defs, rows, gitEnabled: opts.git !== false, cache}));
 
   // R-08：規格書（Read Model）
   const spec = read('specification.md');
@@ -915,7 +969,7 @@ export function checkModule(moduleDir, opts = {}) {
     coverage: computeCoverage({defs, rowsBy, manifest}),
     standards: sc.items,
   };
-  if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read, hookGate, stdGate: sc});
+  if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read, hookGate, stdGate: sc, pendingLinks, testReportGate});
   Object.defineProperty(result, 'defs', {value: defs, enumerable: false}); // 供 R-05 讀 base_ref 版本用，不輸出
   Object.defineProperty(result, 'rowsBy', {value: rowsBy, enumerable: false}); // 供進度報表的追溯圖用，不輸出
   Object.defineProperty(result, 'standardsContext', {value: sc.context, enumerable: false}); // 供影響分析用，不輸出
@@ -927,7 +981,7 @@ export function checkModule(moduleDir, opts = {}) {
 // 工具只報告事實：結論為 READY 也只代表沒有找到阻擋項目，結案仍須 Human 在 Development Complete Gate 確認。
 export const GATE_STATES = {PASS: '通過', BLOCKED: '阻擋', HUMAN: '待確認', NOT_APPLICABLE: '不適用'};
 
-export function computeGate({manifest, defs, findings, coverage, read, hookGate = null, stdGate = null}) {
+export function computeGate({manifest, defs, findings, coverage, read, hookGate = null, stdGate = null, pendingLinks = [], testReportGate = null}) {
   const gates = [];
   const gate = (id, name, state, reasons = []) => gates.push({id, name, state, reasons: reasons.filter(Boolean)});
   const m = manifest || {};
@@ -938,7 +992,7 @@ export function computeGate({manifest, defs, findings, coverage, read, hookGate 
   const done = v => DONE.includes(v);
 
   // G-01 檢查工具
-  const errors = findings.filter(f => f.level === 'ERROR' && !f.code.startsWith('H-')); // H-* 由 G-13 判定
+  const errors = findings.filter(f => f.level === 'ERROR' && !f.code.startsWith('H-') && !f.code.startsWith('T-')); // H-* 由 G-13 判定、T-* 由 G-14 判定
   const byCode = [...new Set(errors.map(f => f.code))];
   gate('G-01', '格式、manifest 與連結檢查', errors.length ? 'BLOCKED' : 'PASS',
     errors.length ? [`有 ${errors.length} 個錯誤（${byCode.join('、')}），請先修正`] : ['沒有錯誤']);
@@ -979,7 +1033,11 @@ export function computeGate({manifest, defs, findings, coverage, read, hookGate 
 
   // G-05 未定案項目
   const open = [...defs].filter(([, d]) => OPEN_STATUS.includes(d.status)).map(([id, d]) => `${id}（${d.status}）`);
-  gate('G-05', '未定案項目（REVIEW_REQUIRED／UNKNOWN／CONFLICT）', open.length ? 'BLOCKED' : 'PASS', open.length ? [list(open)] : ['沒有未定案項目']);
+  // 等待目標移轉的模組關聯（PENDING）不阻擋，由 Human 確認過渡處理（core/module-format.md 11.5）
+  const pend = pendingLinks.map(p => `${p.target} ${p.feature || '待定'}（${p.interim || '過渡處理未填'}，design/design.md:${p.line}）`);
+  gate('G-05', '未定案項目（REVIEW_REQUIRED／UNKNOWN／CONFLICT、等待移轉的模組關聯）', open.length ? 'BLOCKED' : pend.length ? 'HUMAN' : 'PASS',
+    open.length ? [list(open), ...(pend.length ? [`等待目標移轉的模組關聯：${list(pend)}`] : [])]
+      : pend.length ? [`等待目標移轉的模組關聯（PENDING）：${list(pend)}；請 Human 確認過渡處理已寫入 UI Rule 並有測試，且目標移轉後會開 CHANGE 改為正式關聯`] : ['沒有未定案項目']);
 
   // G-06 測試與執行結果
   const tcs = [...defs].filter(([id, d]) => prefixOf(id) === 'TC' && !d.removed);
@@ -1082,6 +1140,10 @@ export function computeGate({manifest, defs, findings, coverage, read, hookGate 
   if (hookGate) gates.push(hookGate);
   else gate('G-13', '專案自訂 Hook', 'PASS', ['找不到專案根目錄，未檢查專案 Hook']);
 
+  // G-14 測試報告與 E2E 驗證
+  if (testReportGate) gates.push(testReportGate);
+  else gate('G-14', '測試報告與 E2E 驗證', 'PASS', ['未檢查測試報告']);
+
   const count = s => gates.filter(g => g.state === s).length;
   const verdict = count('BLOCKED') ? 'BLOCKED' : count('HUMAN') ? 'HUMAN_REQUIRED' : 'READY';
   return {verdict, blocked: count('BLOCKED'), human: count('HUMAN'), gates};
@@ -1107,11 +1169,37 @@ export function formatGate(g) {
 // ---------- 版控檢查 ----------
 const KIND_LABEL = {added: '新增', modified: '修改', removed: '刪除'};
 
-function gitChecks({dir, manifest, defs, add}) {
+// 指定 commit 時的 Module（只取 .md／.yaml，不做 git、Secret、manifest、Hook 檢查）：R-05 與 ALM 對照表（A-03）共用
+// top：git 根目錄；rel：Module 相對 top 的路徑（posix）；opts：另外傳給 checkModule 的選項（cache 也用於讀 git）
+export function moduleAt(top, rel, commit, opts = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'adf-base-'));
+  try {
+    const listed = lsTree(top, commit, rel, opts.cache);
+    prefetchShow(top, listed.filter(f => /\.(md|ya?ml)$/i.test(f)).map(f => `${commit}:${f}`), opts.cache);
+    for (const f of listed) {
+      if (!/\.(md|ya?ml)$/i.test(f)) continue;
+      const content = git(top, ['show', `${commit}:${f}`], opts.cache);
+      if (content === null) continue;
+      const target = path.join(tmp, rel ? path.relative(rel, f) : f);
+      fs.mkdirSync(path.dirname(target), {recursive: true});
+      fs.writeFileSync(target, content);
+    }
+    return checkModule(tmp, {git: false, secrets: false, manifest: false, project: tmp, hooks: false, alm: false, ...opts, cache: undefined});
+  } finally { fs.rmSync(tmp, {recursive: true, force: true}); }
+}
+
+// git 根目錄與 Module 相對它的路徑（posix）；不在版控內時回傳 null
+export function gitLocation(dir, cache) {
+  const top = git(dir, ['rev-parse', '--show-toplevel'], cache)?.trim();
+  if (!top) return null;
+  return {top, rel: path.relative(fs.realpathSync(top), fs.realpathSync(dir)).split(path.sep).join('/')};
+}
+
+function gitChecks({dir, manifest, defs, add, cache}) {
   const F = 'manifest.yaml';
   const wi = manifest.work_item || {};
   if (!('base_ref' in wi)) return; // 5.5.0 之前：M-01 已提示
-  const top = git(dir, ['rev-parse', '--show-toplevel'])?.trim();
+  const top = git(dir, ['rev-parse', '--show-toplevel'], cache)?.trim();
   if (!top) {
     // 沒有版控時 base_ref 本來就是 null，不必提示
     if (wi.base_ref !== null && wi.base_ref !== undefined) add('INFO', 'R-05', F, null, null, '不在 git 版控內（或沒有安裝 git），略過 base_ref 檢查（M-09）與實際差異比對（R-05）');
@@ -1123,11 +1211,18 @@ function gitChecks({dir, manifest, defs, add}) {
   // M-09：base_ref 和這個 Work Item 第一次記錄的值相同。
   // 例外：建立時沒有版控（null），之後導入 git 再補上 commit，允許一次 null → commit；補上之後同樣不得改寫，也不可改回 null。
   const empty = v => v === null || v === undefined || v === '';
-  const commits = (git(top, ['log', '--format=%H', '--', relFile('manifest.yaml')]) || '').split('\n').filter(Boolean).reverse();
+  const commits = (git(top, ['log', '--format=%H', '--', relFile('manifest.yaml')], cache) || '').split('\n').filter(Boolean).reverse();
+  // 有快取時，manifest 歷史與 R-05 要用的 base 檔案以同一次 git cat-file --batch 讀取
+  const baseFiles = () => {
+    const b = wi.base_ref;
+    if (!cache || empty(b) || !isObj(wi.changes) || git(top, ['cat-file', '-e', `${b}^{commit}`], cache) === null) return [];
+    return lsTree(top, b, rel, cache).filter(f => /\.(md|ya?ml)$/i.test(f)).map(f => `${b}:${f}`);
+  };
+  prefetchShow(top, [...commits.map(c => `${c}:${relFile('manifest.yaml')}`), ...baseFiles()], cache);
   let first = null;
   for (const c of commits) {
     let old;
-    try { old = parseYaml(git(top, ['show', `${c}:${relFile('manifest.yaml')}`]) || ''); } catch { continue; }
+    try { old = parseYaml(git(top, ['show', `${c}:${relFile('manifest.yaml')}`], cache) || ''); } catch { continue; }
     const ow = isObj(old) ? old.work_item : null;
     if (!isObj(ow) || ow.id !== wi.id || !('base_ref' in ow)) continue;
     if (!first) first = {commit: c, value: ow.base_ref};
@@ -1142,25 +1237,13 @@ function gitChecks({dir, manifest, defs, add}) {
   const base = wi.base_ref;
   const ch = wi.changes;
   if (base === null || base === undefined || base === '') { add('INFO', 'R-05', F, null, null, 'work_item.base_ref 為 null（專案沒有版控基準），略過實際差異比對'); return; }
-  if (git(top, ['cat-file', '-e', `${base}^{commit}`]) === null) { add('WARN', 'M-09', F, null, null, `找不到 base_ref 指向的 commit ${base}（可能是 shallow clone 或尚未 fetch），無法比對實際差異`); return; }
+  if (git(top, ['cat-file', '-e', `${base}^{commit}`], cache) === null) { add('WARN', 'M-09', F, null, null, `找不到 base_ref 指向的 commit ${base}（可能是 shallow clone 或尚未 fetch），無法比對實際差異`); return; }
   if (!isObj(ch)) return;
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'adf-base-'));
   let baseDefs;
-  try {
-    const listed = (git(top, ['ls-tree', '-r', '--name-only', base, '--', rel || '.']) || '').split('\n').filter(Boolean);
-    for (const f of listed) {
-      if (!/\.(md|ya?ml)$/i.test(f)) continue;
-      const content = git(top, ['show', `${base}:${f}`]);
-      if (content === null) continue;
-      const target = path.join(tmp, rel ? path.relative(rel, f) : f);
-      fs.mkdirSync(path.dirname(target), {recursive: true});
-      fs.writeFileSync(target, content);
-    }
-    baseDefs = checkModule(tmp, {git: false, secrets: false, manifest: false, project: tmp, hooks: false}).defs;
-  } catch (e) {
+  try { baseDefs = moduleAt(top, rel, base, {cache}).defs; } catch (e) {
     add('WARN', 'R-05', F, null, null, `無法解析 base_ref（${String(base).slice(0, 12)}）時的 Module，略過實際差異比對：${e.message}`);
     return;
-  } finally { fs.rmSync(tmp, {recursive: true, force: true}); }
+  }
 
   const actual = new Map();
   for (const [id, d] of defs) {
@@ -1335,13 +1418,15 @@ export function formatText(result) {
 const isMain = () => { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
 if (process.argv[1] && isMain()) {
   const argv = process.argv.slice(2);
-  const json = argv.includes('--json'), noGit = argv.includes('--no-git'), gate = argv.includes('--gate');
+  const json = argv.includes('--json'), noGit = argv.includes('--no-git'), gate = argv.includes('--gate'), noRerun = argv.includes('--no-rerun-hooks');
   const pi = argv.indexOf('--project');
   const project = pi >= 0 ? argv[pi + 1] : undefined;
   const target = argv.filter((a, i) => !a.startsWith('--') && (pi < 0 || i !== pi + 1))[0];
-  if (!target) { console.error('用法：node module-check.mjs <module-dir> [--project <專案根目錄>] [--json] [--no-git] [--gate]'); process.exit(2); }
+  if (!target) { console.error('用法：node module-check.mjs <module-dir> [--project <專案根目錄>] [--json] [--no-git] [--gate] [--no-rerun-hooks]'); process.exit(2); }
   try {
-    const result = checkModule(target, {project, git: !noGit, gate});
+    // --no-rerun-hooks：唯讀預檢（adf-ask），G-13 依既有紀錄判斷；不重新執行 Hook 時才使用共用快取
+    const rerun = gate && !noRerun;
+    const result = checkModule(target, {project, git: !noGit, gate, rerunHooks: rerun, cache: rerun ? undefined : createRunCache()});
     console.log(json ? JSON.stringify(result, null, 2) : formatText(result));
     if (gate) process.exit({READY: 0, BLOCKED: 1, HUMAN_REQUIRED: 3}[result.gate.verdict]);
     process.exit(result.summary.error ? 1 : 0);

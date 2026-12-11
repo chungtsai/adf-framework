@@ -1,8 +1,12 @@
 # ADF Skill 情境操作台
 
-依據 ADF v5.8.0 正式 tag 的靜態操作指引；支援情境選擇、一鍵安裝與更新步驟、專案規範安裝（建議項目排除、選填項目加入）、日常工作提示詞範例與提示詞產生器、驗收清單提示詞、Module 強制結案預檢與文件調整指引、規範漂移與影響分析（S-*、standards-impact.mjs）、進度報表（report.mjs：更新資料、版本比較與趨勢圖、需求與測試追溯圖、資料表雙向查詢、匯出 Excel）、QA 檢核、驗證圖解、規則提問、文件搜尋與移轉說明。網站不執行 Skill，也不寫入專案或保存團隊測試結果。
+依據 ADF v5.9.0 正式 tag 的靜態操作指引；支援情境選擇、一鍵安裝與更新步驟、專案規範安裝（建議項目排除、選填項目加入）、日常工作提示詞範例與提示詞產生器、驗收清單提示詞、Module 強制結案預檢與文件調整指引（含 `G-14` 測試報告、`T-01～T-12` 與 E2E／實體證據檔檢核 `test-report.mjs`）、規範漂移與影響分析（S-*、standards-impact.mjs）、規則自動化與標準盤點（adf-rule-automation、rule-inventory.mjs）、進度報表（report.mjs：更新資料、版本比較與趨勢圖、需求與測試追溯圖、模組關聯圖、資料表雙向查詢、匯出 Excel）、模組關聯（Module Links、X-*、目標尚未移轉的 PENDING）、QA 檢核、驗證圖解、規則提問、文件搜尋與移轉說明。網站不執行 Skill，也不寫入專案或保存團隊測試結果。
 
 另有 `flows.html`（情境流程動畫）：以「公司請假系統」為範例案例，依全新功能、修改既有功能、舊功能移轉、已移轉補驗證、已開發完成導入 ADF、BUGFIX／SECURITY_FIX／REFACTOR、規範變更、不知道下一步與「結案預檢與文件健檢」等 11 個情境，以動畫播放 Stage、強制結案預檢（`module-check.mjs --gate`）與 Human Gate；每個 Stage 附產出說明與範例，產生的 Artifact 依 ADF 範本格式顯示簡化內容，可互動核准或退回。由操作台側欄連結，同樣是單檔、不需建置；範例內容皆為示意。
+
+## 本地副本（`/adf-tech`）
+
+`adf-tech` Skill 內附本網站的副本（`skills/adf-tech/assets/site/`），使用者輸入 `/adf-tech` 即以瀏覽器開啟本地檔案，不連 GitHub。修改本目錄的 `index.html` 或 `flows.html` 後執行 `npm run sync-site`；`npm run validate` 檢查兩邊逐位元組一致，且網頁不得載入外部資源（字型、CDN、圖片網址）。
 
 ## GitHub Pages 發布
 

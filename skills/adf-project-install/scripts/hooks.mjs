@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {git} from './run-cache.mjs';
 import {fileURLToPath} from 'node:url';
 import {tables, parseYaml} from './module-check.mjs';
 import {skillHash} from './project.mjs';
@@ -212,29 +213,26 @@ export function appendRecord(moduleDir, rec) {
 }
 export const lastRecord = (records, wi, hook) => [...records].reverse().find(r => r.wi === wi && r.hook === hook) || null;
 
-// ---------- git ----------
-function git(cwd, args) {
-  try { const r = spawnSync('git', args, {cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024}); return r.status === 0 ? r.stdout : null; } catch { return null; }
-}
+// ---------- git：run-cache.mjs 的 git()；cache 只在不會寫檔的檢查（hookChecks 不重新執行時）傳入 ----------
 /** HEAD 與工作目錄是否有未提交修改（不計 Hook 紀錄與 log） */
-export function gitState(root, moduleDir) {
-  const top = git(root, ['rev-parse', '--show-toplevel'])?.trim();
+export function gitState(root, moduleDir, cache) {
+  const top = git(root, ['rev-parse', '--show-toplevel'], cache)?.trim();
   if (!top) return null;
   const realTop = fs.realpathSync(top);
-  const head = git(top, ['rev-parse', 'HEAD'])?.trim() || null;
+  const head = git(top, ['rev-parse', 'HEAD'], cache)?.trim() || null;
   const ignore = [toPosix(path.relative(realTop, path.join(fs.realpathSync(moduleDir), RECORD_FILE))), toPosix(path.relative(realTop, path.join(fs.realpathSync(root), LOG_DIR))) + '/'];
-  const dirty = (git(top, ['status', '--porcelain', '--untracked-files=all']) || '').split('\n').filter(Boolean)
+  const dirty = (git(top, ['status', '--porcelain', '--untracked-files=all'], cache) || '').split('\n').filter(Boolean)
     .map(l => l.slice(3).replace(/^"|"$/g, '').split(' -> ').pop())
     .some(p => !ignore.some(x => p === x || (x.endsWith('/') && p.startsWith(x))));
   return {top: realTop, head, dirty, commit: head ? head + (dirty ? '+dirty' : '') : null};
 }
 /** base_ref 到工作目錄的異動檔案（相對於專案根目錄）；沒有版控或 base_ref 時為 null */
-export function changedFiles(root, base) {
+export function changedFiles(root, base, cache) {
   if (!base) return null;
-  const top = git(root, ['rev-parse', '--show-toplevel'])?.trim();
-  if (!top || git(top, ['cat-file', '-e', `${base}^{commit}`]) === null) return null;
+  const top = git(root, ['rev-parse', '--show-toplevel'], cache)?.trim();
+  if (!top || git(top, ['cat-file', '-e', `${base}^{commit}`], cache) === null) return null;
   const realTop = fs.realpathSync(top), realRoot = fs.realpathSync(root);
-  const list = [...(git(top, ['diff', '--name-only', base]) || '').split('\n'), ...(git(top, ['ls-files', '--others', '--exclude-standard']) || '').split('\n')].filter(Boolean);
+  const list = [...(git(top, ['diff', '--name-only', base], cache) || '').split('\n'), ...(git(top, ['ls-files', '--others', '--exclude-standard'], cache) || '').split('\n')].filter(Boolean);
   const out = new Set();
   for (const f of list) {
     const rel = path.relative(realRoot, path.join(realTop, f));
@@ -243,13 +241,13 @@ export function changedFiles(root, base) {
   return [...out].sort();
 }
 /** base_ref 時的檔案內容（相對於專案根目錄）；不存在時為 null */
-export function fileAtBase(root, base, rel) {
+export function fileAtBase(root, base, rel, cache) {
   if (!base) return undefined;
-  const top = git(root, ['rev-parse', '--show-toplevel'])?.trim();
+  const top = git(root, ['rev-parse', '--show-toplevel'], cache)?.trim();
   if (!top) return undefined;
   const p = toPosix(path.relative(fs.realpathSync(top), path.join(fs.realpathSync(root), rel)));
-  if (git(top, ['cat-file', '-e', `${base}^{commit}`]) === null) return undefined;
-  return git(top, ['show', `${base}:${p}`]);
+  if (git(top, ['cat-file', '-e', `${base}^{commit}`], cache) === null) return undefined;
+  return git(top, ['show', `${base}:${p}`], cache);
 }
 
 // ---------- 執行指令 ----------
@@ -420,12 +418,12 @@ export function toolIntegrity(root) {
  * 依專案 Hook 設定檢查 Module：回傳 findings（level、code、file、line、id、message）與 G-13 結論。
  * opts.gate：結案預檢（before:completion 也視為已到達；先重新執行必要的指令型 Hook）。
  */
-export function hookChecks({root, moduleDir, manifest, gate = false, gitEnabled = true, platform, rerun = gate}) {
+export function hookChecks({root, moduleDir, manifest, gate = false, gitEnabled = true, platform, rerun = gate, cache}) {
   const findings = [], reasons = [];
   const add = (level, code, file, line, id, message) => findings.push({level, code, file, line: line ?? null, id: id ?? null, message});
   const wi = manifest?.work_item?.id ?? null, type = manifest?.work_item?.type ?? null, base = gitEnabled ? manifest?.work_item?.base_ref ?? null : null;
   const cfg = loadHooks(root);
-  const baseText = gitEnabled ? fileAtBase(root, base, HOOKS_FILE) : undefined;
+  const baseText = gitEnabled ? fileAtBase(root, base, HOOKS_FILE, cache) : undefined;
   const baseCfg = typeof baseText === 'string' ? parseHooks(baseText) : null;
   const baseActive = baseCfg?.status === 'APPROVED';
   let rerunResult = null;
@@ -468,7 +466,7 @@ export function hookChecks({root, moduleDir, manifest, gate = false, gitEnabled 
   }
 
   const records = readRecords(moduleDir);
-  const gs = gitEnabled ? gitState(root, moduleDir) : null;
+  const gs = gitEnabled ? gitState(root, moduleDir, cache) : null;
   const relRec = RECORD_FILE;
   const human = [];
 
@@ -511,7 +509,7 @@ export function hookChecks({root, moduleDir, manifest, gate = false, gitEnabled 
   }
 
   // H-07：本次範圍內修改了登記檔、流程檔或 Hook 腳本
-  const changed = gitEnabled ? changedFiles(root, base) : null;
+  const changed = gitEnabled ? changedFiles(root, base, cache) : null;
   if (changed) {
     const watch = new Set([HOOKS_FILE]);
     for (const h of [...cfg.hooks, ...(baseCfg?.hooks || [])]) {

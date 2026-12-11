@@ -20,12 +20,12 @@ description: 只有所有適用 Gate、Test、Traceability 與 Blocker 都完成
 
 - 進入任何結案判斷前，必須先執行 `node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate`，並依 `core/module-format.md` 處置結果：
   - `exit 2`（工具無法執行或 YAML 超出子集）：立即停止，修正路徑或 `manifest.yaml` 語法後重跑。
-  - `exit 1`（`BLOCKED`）：強制阻擋結案，逐項列出 `G-01～G-13` 阻擋原因、問題分類（A 類純格式／B 類追溯未對齊／C 類實質缺漏）與建議回退 Skill；AI 不得自行繞過。
+  - `exit 1`（`BLOCKED`）：強制阻擋結案，逐項列出 `G-01～G-14` 阻擋原因、問題分類（A 類純格式／B 類追溯未對齊／C 類實質缺漏）與建議回退 Skill；AI 不得自行繞過。
   - `exit 3`（`HUMAN_REQUIRED`）：列出所有 `HUMAN` 項目，交由 Human 逐項確認適用性或補做決策。
   - `exit 0`（`READY`）：呈現覆蓋率與預檢摘要後，進入最終 Human Completion Gate。
 - `--gate` 會重新執行專案 `standards/hooks.md` 登記的必要指令型 Hook（`G-13`，見 `core/module-format.md` 第 8 節）；`before:completion` 的流程型 Hook 需先依流程檔執行並記錄。
 - 呈現給 Human Completion Gate 前，以 `node <skill-root>/scripts/report.mjs <project> snapshot --label "結案 <module-id>"` 建立一份有標籤的報表資料（`core/module-format.md` 第 10 節，存於 `.adf/reports/snapshots/`，不會被自動清理），作為簽核證據與日後比較的基準點；需要附件時以 `--out <file.html>` 匯出離線單檔。報表不重新執行 Hook，結案判斷仍以上面的 `--gate` 結果為準。
-- 工具結論不等於核准；`L-08`（非 SELECT SQL）、`L-09`（Secret）、`G-02`/`G-05`/`G-06`（未核准／未定案／測試失敗）一律不得豁免。
+- 工具結論不等於核准；`L-08`（非 SELECT SQL）、`L-09`（Secret）、`G-02`/`G-05`/`G-06`/`G-14`（未核准／未定案／測試失敗／測試報告與 E2E 未通過）一律不得豁免。
 - `G-12` 會比對專案規範的現行版本：其他人在本 Work Item 期間新增或升版的規範（`S-03`／`S-04`／`S-06`）依 `change_policy` 阻擋或交 Human；MIGRATION 的 `G-08` 另檢查比對依據的 `MIG-*` 版本（`S-07`／`S-08`）。阻擋時依 `core/module-format.md` 9.5 回到最早受影響 Stage，不得只改版本欄。
 
 ## Functional Scenario Gate
@@ -49,3 +49,10 @@ description: 只有所有適用 Gate、Test、Traceability 與 Blocker 都完成
 - `in_review` 或 `failed` 時不得結案；`有條件通過` 只有在 Human 明確核准例外、且條件已寫入 `blockers` 與後續 Work Item 時才能結案。
 - 只有 Human 可以把此 Gate 標示為 `not_applicable`（例如純技術變更且沒有任何可操作或可觀察的行為），理由寫入 manifest。
 - manifest 沒有 `status.verification.acceptance`（5.5.0 之前建立的 Work Item）時，提醒可執行 `adf-acceptance-checklist`，由 Human 決定是否補做；未補做時不得宣稱已完成驗收。
+
+## Test Report & E2E Gate
+
+- Completion 前確認 `verification/test-report-<work_item.id>.md` 存在，並通過 `module-check.mjs --gate` 的 `G-14` 檢核（無 `T-01～T-12` 錯誤）。
+- 不得以編譯、建置、Lint 或跳過測試參數的結果宣稱測試通過（`T-06`）；產品功能模組必須包含實際執行且 `PASS` 的 `E2E` 測試紀錄（`T-08`）。
+- 測試報告引用的 log、截圖與報告檔必須真實存在、格式正確且於「證據檔案清單」填寫具體檔案內容說明（`T-11`、`T-12`），嚴禁以不存在檔案、空檔或偽造格式充數。
+- 僅純技術、無使用者操作流程且無前端異動之模組可將 `E2E 測試適用性` 標為 `不適用` 並寫明具體理由，於結案時交 Human 確認（`G-14` 為 `HUMAN`），AI 不得自行豁免；若 `status.verification.execution` 標為 `not_applicable` 但仍有有效 `TC-*`，同樣阻擋結案。

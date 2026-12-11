@@ -8,7 +8,7 @@
 // module-check.mjs 匯入 standardsChecks 做 S-* 檢查與結案預檢 G-12／G-08 的規範部分。本工具不修改任何 Module Artifact。
 import fs from 'node:fs';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
+import {git, memo, prefetchShow} from './run-cache.mjs';
 import {fileURLToPath} from 'node:url';
 import {checkModule, tables, fmValue, parseYaml, YamlError} from './module-check.mjs';
 
@@ -36,9 +36,6 @@ const norm = s => String(s ?? '').replace(/\s+/g, '').toLowerCase();
 const fail = message => { throw new Error(message); };
 const stageOf = (m, p) => { const v = p.split('.').reduce((x, k) => (isObj(x) ? x[k] : undefined), m); return isObj(v) ? v.status : v; };
 
-function git(cwd, args) {
-  try { const r = spawnSync('git', args, {cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024}); return r.status === 0 ? r.stdout : null; } catch { return null; }
-}
 function walk(dir, out = []) {
   for (const e of fs.readdirSync(dir, {withFileTypes: true}).sort((a, b) => a.name.localeCompare(b.name))) {
     const p = path.join(dir, e.name);
@@ -122,14 +119,19 @@ export function readStandards(root) {
 }
 
 /** base_ref 時的規範（id → {status, version}）；沒有版控、沒有 base_ref 或找不到 commit 時為 undefined */
-export function standardsAt(root, base) {
+export function standardsAt(root, base, cache) {
   if (!root || base === null || base === undefined || base === '') return undefined;
-  const top = git(root, ['rev-parse', '--show-toplevel'])?.trim();
-  if (!top || git(top, ['cat-file', '-e', `${base}^{commit}`]) === null) return undefined;
+  return memo(cache, 'standardsAt', `${root}\0${base}`, () => standardsAtUncached(root, base, cache));
+}
+function standardsAtUncached(root, base, cache) {
+  const top = git(root, ['rev-parse', '--show-toplevel'], cache)?.trim();
+  if (!top || git(top, ['cat-file', '-e', `${base}^{commit}`], cache) === null) return undefined;
   const rel = toPosix(path.relative(fs.realpathSync(top), path.join(fs.realpathSync(root), 'standards')));
   const map = new Map();
-  for (const f of (git(top, ['ls-tree', '-r', '--name-only', base, '--', rel]) || '').split('\n').filter(x => x.endsWith('.md'))) {
-    const p = parseStandard(git(top, ['show', `${base}:${f}`]) || '');
+  const files = (git(top, ['ls-tree', '-r', '--name-only', base, '--', rel], cache) || '').split('\n').filter(x => x.endsWith('.md'));
+  prefetchShow(top, files.map(f => `${base}:${f}`), cache);
+  for (const f of files) {
+    const p = parseStandard(git(top, ['show', `${base}:${f}`], cache) || '');
     if (p.id && !map.has(p.id)) map.set(p.id, {status: p.status, version: p.version});
   }
   return map;
@@ -146,7 +148,7 @@ const RELAX = '放寬時 MIGRATION_DEFECT／SPEC_GAP／REVIEW_REQUIRED 可能改
  * S-01～S-09。回傳 findings、給影響分析用的 items、結案預檢 G-12／G-08 的阻擋與待確認原因。
  * std：readStandards 的結果；rowsBy：module-check 依表格名稱分組的列；defs：Module 內定義的 ID。
  */
-export function standardsChecks({root, manifest, defs, rowsBy, read, std, gitEnabled = true}) {
+export function standardsChecks({root, manifest, defs, rowsBy, read, std, gitEnabled = true, cache}) {
   const findings = [], items = [];
   const g12 = {blocked: [], human: []}, g08 = {blocked: [], human: []};
   const add = (level, code, file, line, id, message) => findings.push({level, code, file, line: line ?? null, id: id ?? null, message});
@@ -167,7 +169,7 @@ export function standardsChecks({root, manifest, defs, rowsBy, read, std, gitEna
   // 本 Work Item 開始時（base_ref）的規範；用於 NEW_WORK_ONLY 與 S-06
   const base = gitEnabled ? manifest?.work_item?.base_ref : null;
   let atBaseCache;
-  const atBase = () => (atBaseCache === undefined ? (atBaseCache = standardsAt(root, base) ?? null) : atBaseCache);
+  const atBase = () => (atBaseCache === undefined ? (atBaseCache = standardsAt(root, base, cache) ?? null) : atBaseCache);
   const severity = (s, kind) => {
     if (s.policy === 'REQUIRED') return {sev: 'BLOCK', why: s.policyRaw === 'REQUIRED' ? '' : 'change_policy 無法判斷，視為 REQUIRED'};
     if (s.policy === 'RECOMMENDED') return {sev: 'HUMAN', why: ''};

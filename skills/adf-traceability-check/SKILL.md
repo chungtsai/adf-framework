@@ -18,8 +18,8 @@ description: 檢查 Requirement/Evidence 到 Result 的完整追溯關係。
 
 ## 步驟
 1. **先跑工具基準**：執行 `node <skill-root>/scripts/module-check.mjs modules/<module-id> --json`，依 `core/module-format.md` 取得格式（`L-*`）、斷鏈（`R-01～R-09`）與覆蓋率（分子／分母），不靠肉眼估算。
-2. **維護單列對應**：更新 `verification/traceability.md`，每列只填寫單一 `Source` 與單一 `Test`（沒有測試時 `Test` 填 `不適用`、`Result` 填 `NOT_RUN`），有明確執行出處時填入 `Evidence`。
-3. **重跑驗證與交付**：確認無 `R-01`、`R-02`、`R-03`、`R-09` 阻擋後，將缺口與覆蓋率摘要交付 Traceability Human Gate。
+2. **維護單列對應**：更新 `verification/traceability.md`，每列只填寫單一 `Source` 與單一 `Test`（沒有測試時 `Test` 填 `不適用`、`Result` 填 `NOT_RUN`），有明確執行出處時填入 `Evidence`（優先指向本次納管的 `verification/test-report-<work_item.id>.md#TR-*`，且 `Result` 須與測試報告一致，否則 `module-check.mjs` 回報 `T-10`）。
+3. **重跑驗證與交付**：確認無 `R-01`、`R-02`、`R-03`、`R-09`、`T-10` 阻擋後，將缺口與覆蓋率摘要交付 Traceability Human Gate。
 
 ## 既有 Module 拆列轉換
 - 既有 Module 若仍有舊寫法「一列多個 Test」（`L-10` 警告），採「碰到才轉換」：於下次 `CHANGE` 修改到 `traceability.md` 時拆列，或另開 `Documentation Retrofit CHANGE`（`behavior.change_allowed: false`）主動轉換。

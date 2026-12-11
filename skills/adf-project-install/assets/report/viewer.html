@@ -67,13 +67,15 @@ header .top{display:flex;justify-content:space-between;align-items:center;gap:8p
 .tsvg .tn{cursor:pointer}.tsvg .tn rect{fill:var(--card);stroke-width:1.5}.tsvg .tn.sel rect{stroke:var(--accent)!important;stroke-width:3}.tsvg .tn:focus{outline:none}.tsvg .tn:focus rect{stroke-width:3}
 .tsvg .gap{fill:var(--failed)}.pick{background:none;border:0;padding:0;color:var(--accent);cursor:pointer;font:inherit;text-decoration:underline;text-align:left}
 .search{flex:1;min-width:140px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);font:inherit;font-size:13px}
+.lsvg{display:block}.lsvg text{fill:var(--fg);font-size:12px}.lsvg .ln{cursor:pointer}.lsvg .ln rect{fill:var(--card);stroke:var(--line);stroke-width:1.5}.lsvg .ln.sel rect{stroke:var(--accent);stroke-width:3}.lsvg .ln.ghost rect{stroke-dasharray:4 3}.lsvg .ln:focus{outline:none}.lsvg .ln:focus rect{stroke-width:3}
+.lsvg .le{fill:none;stroke-width:1.8;stroke-opacity:.8}.lsvg .le.data{stroke-dasharray:2 4}.lsvg .le.pend{stroke-dasharray:7 4}.lsvg .le.bad{stroke:var(--failed)!important}.lsvg .le.hl{stroke-width:3;stroke-opacity:1}.lsvg .dim{opacity:.15}.nw{white-space:nowrap}.lsvg .le-hit{fill:none;stroke:transparent;stroke-width:12;cursor:help}
 .uses{list-style:none;padding:0;margin:0}.uses li{margin:2px 0;overflow-wrap:anywhere}.crud td{min-width:90px}.crud td:first-child{min-width:140px}
 @media (max-width:600px){.dual{grid-template-columns:72px minmax(0,1fr) 84px;font-size:13px}}
 </style>
 </head>
 <body>
 <header><div class="top"><h1>ADF 進度報表：<span id="pname"></span></h1>
-<div class="tools"><label class="small muted" id="verbox">版本 <select id="ver" aria-label="檢視的資料版本"></select></label><button id="xlsx" data-act="xlsx" title="把目前檢視的版本匯出成 Excel（在瀏覽器產生，不寫入專案）">⬇ 匯出 Excel</button><button id="refresh" class="primary" data-act="refresh">⟳ 更新資料</button></div></div>
+<div class="tools"><label class="small muted" id="verbox">版本 <select id="ver" aria-label="檢視的資料版本"></select></label><button id="xlsx" data-act="xlsx" title="把目前檢視的版本匯出成 Excel（在瀏覽器產生，不寫入專案）">⬇ 匯出 Excel</button><button id="rebuild" data-act="rebuild" title="不沿用任何計算結果，重新計算所有 Module">完整重算</button><button id="refresh" class="primary" data-act="refresh">⟳ 更新資料</button></div></div>
 <div class="meta" id="meta"></div><div class="notice" id="notice" role="status" aria-live="polite"></div><nav id="nav"></nav></header>
 <main id="app"></main>
 <div id="tip" role="tooltip"></div>
@@ -93,7 +95,7 @@ var LEVEL={ERROR:'錯誤',WARN:'警告',INFO:'資訊'};
 var TRIGGER={web:'網頁更新',cli:'指令',skill:'Skill',export:'匯出'};
 var GS={PASS:'通過',BLOCKED:'阻擋',HUMAN:'待 Human',NOT_APPLICABLE:'不適用'};
 var SCOL={APPROVED:'var(--done)',VERIFIED:'#1f7a48',DRAFT:'var(--pending)',REVIEW_REQUIRED:'var(--review)',UNKNOWN:'#8a63d2',CONFLICT:'var(--failed)',REMOVED:'var(--na)',CONFIRMED:'#3a8fb7'};
-var VIEWS=[['overview','總覽'],['modules','Module 進度'],['trace','追溯圖'],['tables','資料表'],['compare','比較'],['trend','趨勢'],['sitemap','網站地圖']];
+var VIEWS=[['overview','總覽'],['modules','Module 進度'],['trace','追溯圖'],['links','模組關聯'],['tables','資料表'],['compare','比較'],['trend','趨勢'],['sitemap','網站地圖']];
 function $(id){return document.getElementById(id);}
 function e(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function fmt(iso){var t=new Date(iso);return isNaN(t)?String(iso||''):t.toLocaleString();}
@@ -139,7 +141,8 @@ function header(route,snap){$('pname').textContent=INFO.project||'';
   $('verbox').style.display=single&&l.length?'':'none';$('xlsx').style.display=l.length?'':'none';
   sel.innerHTML=l.slice().reverse().map(function(s){return '<option value="'+e(s.id)+'"'+(s.id===snap?' selected':'')+'>'+e(verLabel(s))+'</option>';}).join('');
   var btn=$('refresh');btn.disabled=!SERVE||!ALIVE||BUSY;btn.textContent=BUSY?'更新中…':'⟳ 更新資料';
-  btn.title=!SERVE?'匯出的報表無法更新；請在 Agent 輸入 /adf-report 或執行 node <Skill 目錄>/adf-project-install/scripts/report.mjs <專案> 開啟':!ALIVE?'報表伺服器已結束，請重新開啟':'重新計算所有 Module 並存成新的一份資料（.adf/reports/snapshots/）';
+  var rb=$('rebuild');rb.style.display=SERVE&&l.length?'':'none';rb.disabled=!ALIVE||BUSY;
+  btn.title=!SERVE?'匯出的報表無法更新；請在 Agent 輸入 /adf-report 或執行 node <Skill 目錄>/adf-project-install/scripts/report.mjs <專案> 開啟':!ALIVE?'報表伺服器已結束，請重新開啟':'重新計算有變化的 Module（沒有變化的沿用上次結果）並存成新的一份資料（.adf/reports/snapshots/）；資料對不上時按「完整重算」';
   var m=$('meta'),s=snap&&entry(snap);
   if(!l.length){m.textContent='還沒有報表資料';return;}
   if(route.indexOf('compare')===0){m.textContent='比較兩個版本的數據；改善標綠、退步標紅';return;}
@@ -196,8 +199,8 @@ function detail(R,id,snap){var m=R.modules.filter(function(x){return x.id===id;}
   '<div class="kpis">'+kpi('Stage 進度',p.percent+'%',p.done+'／'+p.total)+kpi('Review',rv.status||'（未填）','問題 '+(q.answered||0)+'／'+(q.total||0)+'，未解 '+(q.unresolved||0))+kpi('Blockers',m.blockers.length)+kpi('下一步（'+(m.next.source==='tool'?'工具建議':'adf-ask')+'）',m.next.skill,e(m.next.reason))+'</div>'+pipe+
   (m.blockers.length?'<h2 style="margin-top:16px">Blockers</h2><ul>'+m.blockers.map(function(b){return '<li>'+e(b)+'</li>';}).join('')+'</ul>':'')+'</div>'+
   '<div class="grid2"><div class="card"><h2>覆蓋率（只計已核准的 TC）</h2>'+cov+'</div><div class="card"><h2>測試執行（已核准的 TC '+x.total+' 個）</h2>'+donut([['PASS',x.PASS,'var(--done)'],['FAIL',x.FAIL,'var(--failed)'],['NOT_RUN',x.NOT_RUN,'var(--pending)'],['BLOCKED',x.BLOCKED,'#7a1f1a'],['結果不明',x.UNCERTAIN,'var(--review)'],['未記錄',x.NOT_RECORDED,'#8a63d2']],'測試執行結果')+'</div></div>'+
-  '<div class="grid2"><div class="card"><h2>結案預檢 G-01～G-13</h2>'+gates+'</div><div class="card"><h2>ID 狀態分布</h2>'+(ids||'<p class="empty">沒有 ID</p>')+legend+'</div></div>'+
-  '<div class="card"><h2>檢查發現</h2>'+findings+'</div>'+moduleTablesCard(m)+'<div class="card"><h2>檔案</h2>'+files+'</div>';}
+  '<div class="grid2"><div class="card"><h2>結案預檢 G-01～G-14</h2>'+gates+'</div><div class="card"><h2>ID 狀態分布</h2>'+(ids||'<p class="empty">沒有 ID</p>')+legend+'</div></div>'+
+  '<div class="card"><h2>檢查發現</h2>'+findings+'</div>'+moduleLinksCard(R,m)+moduleTablesCard(m)+'<div class="card"><h2>檔案</h2>'+files+'</div>';}
 function treeHtml(nodes,R){return '<ul class="tree">'+nodes.map(function(n){return n.children?'<li><details'+(n.path.split('/').length<3?' open':'')+'><summary>📁 '+e(n.name)+(n.path.indexOf('modules/')===0&&n.path.split('/').length===2&&R&&R.modules.some(function(m){return m.path===n.path;})?' · <a href="#m/'+encodeURIComponent(n.name)+'">報表</a>':'')+'</summary>'+treeHtml(n.children,R)+'</details></li>':'<li>📄 '+link(n.path,n.name)+'</li>';}).join('')+'</ul>';}
 // ---------- 資料表與功能（design/design.md 的 Table Usage；只讀設計文件，不掃描程式或 SQL） ----------
 var OPS=[['C','新增'],['R','查詢'],['U','修改'],['D','刪除']],SRC={EXISTING:'現行',NEW:'額外新增'};
@@ -319,6 +322,89 @@ function traceView(R){var mods=R.modules.filter(function(m){return !m.fatal;});
     (orph.filter(function(id){return vis[id];}).length?'<p class="small">沒有上游的測試：'+orph.filter(function(id){return vis[id];}).map(function(id){return tnode(x,id);}).join('、')+'</p>':'')+
     '<p class="small muted">連結來自 Rule／Functional Scenario／Test Case 的 Source、Scenario、Related Test 欄與 traceability.md 的同一列；「已核准」指 APPROVED／VERIFIED 的 TC（與覆蓋率相同）。測試的執行結果取自 traceability.md。</p></div>';
   return '<div class="card"><h2>需求與測試追溯圖 <a class="small" href="#m/'+encodeURIComponent(m.id)+'">Module 詳細</a></h2>'+ctl+kp+leg+graph+'<p class="small muted">點節點標示所有上下游；寬度不足時可左右捲動圖表。</p></div>'+det+list;}
+// ---------- 模組關聯：design/design.md 的 Module Links／Entry Points 與共用資料表（core/module-format.md 10.8、第 11 節） ----------
+var LKIND={NAVIGATE:['畫面跳轉','var(--accent)'],EMBED:['嵌入／彈出','#8a63d2'],API:['API','#3a8fb7'],EVENT:['事件','var(--review)'],DATA:['共用資料表','var(--muted)']};
+var LINT={HIDE:'隱藏入口',DISABLE:'停用並提示',LEGACY:'開啟 Legacy 畫面'};
+function edgeKind(ed){if(ed.kind==='DATA')return 'DATA';var t=ed.links.map(function(l){return l.type;}).filter(function(x,i,a){return a.indexOf(x)===i;});return t.length===1&&LKIND[t[0]]?t[0]:'NAVIGATE';}
+function edgeTip(g,ed){var h=ed.from+' → '+ed.to+(ed.missing?'（'+(g.pending(ed)?'尚未移轉':'不存在')+'）':'');
+  if(ed.kind==='DATA')return h+'\n共用資料表（'+ed.from+' 寫入、'+ed.to+' 讀取）：'+ed.tables.join('、');
+  return h+'\n'+ed.links.map(function(l){return l.type+' '+(l.triggers.join('、')||'—')+' → '+(l.feature||(l.tbd?'待定':'?'))+(l.params.length?'（'+l.params.join('、')+'）':'')+(l.status==='PENDING'?' 等待移轉：'+(LINT[l.interim]||l.interim||'過渡處理未填'):'')+(l.affected?' ⚠ 目標本次'+(l.affected==='removed'?'刪除':'修改'):'')+((l.issues||[]).some(function(i){return i.level==='ERROR';})?' ✗ 有錯誤':'');}).join('\n');}
+function lpick(id){return '<button class="pick" data-lm="'+e(id)+'">'+e(id)+'</button>';}
+function linksSvg(R,g,vis,sel){
+  var known={};R.modules.forEach(function(m){known[m.id]=1;});
+  var ids=g.modules.concat(g.planned.filter(function(x){return !known[x];})).filter(function(id){return vis[id];});
+  var W=Math.max(chartW(),300),n=ids.length,bw=Math.min(150,Math.max(88,W/6)),bh=34;
+  var H=n<=2?180:Math.max(260,Math.min(640,Math.round(W*.62))),cx=W/2,cy=H/2,rx=Math.max(40,W/2-bw/2-12),ry=Math.max(40,H/2-bh/2-14),pos={};
+  ids.forEach(function(id,i){var a=-Math.PI/2+2*Math.PI*i/Math.max(1,n);pos[id]=n===1?[cx,cy]:n===2?[cx+(i?1:-1)*Math.min(rx,W/4),cy]:[cx+rx*Math.cos(a),cy+ry*Math.sin(a)];});
+  var rel={};if(sel){rel[sel]=1;(g.out[sel]||[]).concat(g.inc[sel]||[]).forEach(function(ed){rel[ed.from]=1;rel[ed.to]=1;});}
+  var defs='<defs>'+Object.keys(LKIND).concat(['BAD']).map(function(k){return '<marker id="la-'+k+'" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="'+(k==='BAD'?'var(--failed)':LKIND[k][1])+'"/></marker>';}).join('')+'</defs>';
+  var edges='';
+  g.edges.forEach(function(ed){if(!pos[ed.from]||!pos[ed.to]||!vis['E'+g.edges.indexOf(ed)])return;
+    var a=pos[ed.from],b=pos[ed.to],k=edgeKind(ed),bad=g.broken(ed),dx=b[0]-a[0],dy=b[1]-a[1],L=Math.sqrt(dx*dx+dy*dy)||1;
+    var cut=function(p,q,s){var ux=(q[0]-p[0])/L,uy=(q[1]-p[1])/L,t=Math.min(Math.abs(bw/2/(ux||1e-9)),Math.abs(bh/2/(uy||1e-9)))+4;return [p[0]+ux*t*s,p[1]+uy*t*s];};
+    var p1=cut(a,b,1),p2=cut(b,a,1);
+    var bend=(ed.kind==='DATA'?-1:1)*Math.min(46,L*.18),mx=(p1[0]+p2[0])/2-dy/L*bend,my=(p1[1]+p2[1])/2+dx/L*bend;
+    var on=sel&&(ed.from===sel||ed.to===sel),cls='le'+(ed.kind==='DATA'?' data':'')+(g.pending(ed)?' pend':'')+(bad?' bad':'')+(sel?(on?' hl':' dim'):'');
+    var d='M'+p1[0].toFixed(1)+' '+p1[1].toFixed(1)+' Q'+mx.toFixed(1)+' '+my.toFixed(1)+' '+p2[0].toFixed(1)+' '+p2[1].toFixed(1);
+    edges+='<path class="'+cls+'" d="'+d+'" stroke="'+LKIND[k][1]+'" marker-end="url(#la-'+(bad?'BAD':k)+')"/>'+(g.affected(ed)?'<circle cx="'+mx.toFixed(1)+'" cy="'+my.toFixed(1)+'" r="5" fill="var(--review)"'+(sel&&!on?' class="dim"':'')+'/>':'')+
+      '<path class="le-hit" d="'+d+'" data-tip="'+e(edgeTip(g,ed))+'"/>';});
+  var nodes=ids.map(function(id){var p=pos[id],ghost=!known[id],m=R.modules.filter(function(x){return x.id===id;})[0],x0=p[0]-bw/2,y0=p[1]-bh/2;
+    var o=(g.out[id]||[]).length,i=(g.inc[id]||[]).length;
+    var tip=id+(m&&m.name&&m.name!==id?' '+m.name:'')+(ghost?'\n尚未建立的 Module（關聯的目標）':'')+'\n使用 '+o+' 個、被 '+i+' 個 Module 使用\n點一下標示相關的 Module';
+    return '<g class="ln'+(id===sel?' sel':'')+(ghost?' ghost':'')+(sel&&!rel[id]?' dim':'')+'" data-lm="'+e(id)+'" data-tip="'+e(tip)+'" tabindex="0" role="button" aria-label="'+e(id)+'">'+
+      '<rect x="'+x0.toFixed(1)+'" y="'+y0.toFixed(1)+'" width="'+bw+'" height="'+bh+'" rx="8"'+(ghost?' stroke="var(--review)"':'')+'/><text x="'+p[0].toFixed(1)+'" y="'+(p[1]+4).toFixed(1)+'" text-anchor="middle"'+(ghost?' fill="var(--muted)"':'')+'>'+e(fit(id,bw-14))+'</text></g>';}).join('');
+  return '<div class="scroll"><svg class="lsvg" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="模組關聯圖">'+defs+edges+nodes+'</svg></div>';}
+function linkState(l){var out=[];if(l.status==='REMOVED')out.push('<span class="tag">已刪除</span>');
+  if(l.status==='PENDING')out.push('<span class="tag hist">等待移轉：'+e(LINT[l.interim]||l.interim||'過渡處理未填')+'</span>');
+  if(l.affected)out.push('<span class="tag hist">目標本次'+(l.affected==='removed'?'刪除':'修改')+'</span>');
+  (l.issues||[]).forEach(function(i){out.push(badge(i.level,i.code)+' <span class="small">'+e(i.message)+'</span>');});
+  return out.join('<br>')||badge('PASS','正常');}
+function linkRows(rows){return rows.length?'<div class="scroll"><table class="table"><thead><tr><th>使用的 Module</th><th>類型</th><th>觸發</th><th>目標</th><th>參數</th><th>說明</th><th>狀態</th></tr></thead><tbody>'+rows.map(function(x){var l=x.l,m=x.m;
+  return '<tr><td>'+lpick(m.id)+'</td><td>'+e(LKIND[l.type]?l.type:l.type||'—')+'<div class="small muted">'+e(LKIND[l.type]?LKIND[l.type][0]:'')+'</div></td><td><code class="small nw">'+l.triggers.map(e).join('<br>')+'</code></td>'+
+    '<td>'+(l.target?lpick(l.target):'—')+'<br><code class="small nw">'+e(l.feature||(l.tbd?'待定':'—'))+'</code></td><td><code class="small nw">'+(l.params.map(e).join('<br>')||'無')+'</code></td><td>'+e(l.desc||'—')+' <span class="small">'+link(m.path+'/'+m.links.file,'design.md',l.line)+'</span></td><td>'+linkState(l)+'</td></tr>';}).join('')+'</tbody></table></div>':'<p class="empty">沒有符合條件的關聯</p>';}
+function linksView(R){var mods=R.modules;
+  if(mods.length&&mods.every(function(m){return !m.links;}))return '<div class="card"><h2>模組關聯</h2><p class="empty">這份資料產生時還不支援模組關聯，請按「更新資料」或切換到較新的版本。</p></div>';
+  var g=moduleGraph(R),sel=sget('lm')||'',lk=sget('lk')||'ALL',lf=sget('lf')||'ALL',q=(sget('lq')||'').trim().toLowerCase();
+  var all=g.modules.concat(g.planned);if(all.indexOf(sel)<0)sel='';
+  var rows=[];mods.forEach(function(m){((m.links&&m.links.links)||[]).forEach(function(l){rows.push({m:m,l:l});});});
+  var hasErr=function(l){return (l.issues||[]).some(function(i){return i.level==='ERROR';});};
+  // 篩選：類型、問題、關鍵字決定圖上顯示的連線；選取 Module 時圖上其他連線變淡，清單只列與它相關的關聯
+  var okLink=function(from,l){if(lk!=='ALL'&&l.type!==lk)return false;
+    if(lf==='BAD'&&!hasErr(l))return false;if(lf==='PENDING'&&l.status!=='PENDING')return false;if(lf==='AFFECTED'&&!l.affected)return false;
+    return !q||[from,l.target,l.feature,l.triggers.join(' '),l.params.join(' '),l.desc,l.status].join(' ').toLowerCase().indexOf(q)>=0;};
+  var okRow=function(x){return okLink(x.m.id,x.l)&&(!sel||x.m.id===sel||x.l.target===sel);};
+  var vis={};g.edges.forEach(function(ed,i){var show=ed.kind==='DATA'?(lk==='ALL'||lk==='DATA')&&lf==='ALL'&&(!q||(ed.from+' '+ed.to+' '+ed.tables.join(' ')).toLowerCase().indexOf(q)>=0)
+      :ed.links.some(function(l){return okLink(ed.from,l);});
+    if(show){vis['E'+i]=1;vis[ed.from]=1;vis[ed.to]=1;}});
+  if(lk==='ALL'&&lf==='ALL'&&!q)all.forEach(function(id){vis[id]=1;});
+  if(sel)vis[sel]=1;
+  var cnt={bad:0,pend:0,aff:0};rows.forEach(function(x){if(x.l.status==='REMOVED')return;if(hasErr(x.l))cnt.bad++;if(x.l.status==='PENDING')cnt.pend++;if(x.l.affected)cnt.aff++;});
+  var links=rows.filter(function(x){return x.l.status!=='REMOVED';}).length,data=g.edges.filter(function(ed){return ed.kind==='DATA';}).length;
+  var ctl='<div class="ctl"><label>Module <select id="lm"><option value="">全部</option>'+all.map(function(id){return '<option value="'+e(id)+'"'+(id===sel?' selected':'')+'>'+e(id)+(g.planned.indexOf(id)>=0&&g.modules.indexOf(id)<0?'（尚未建立）':'')+'</option>';}).join('')+'</select></label>'+
+    '<input id="lq" class="search" aria-label="搜尋 Module、ID、參數或說明" placeholder="搜尋 Module、ID、參數或說明" value="'+e(sget('lq')||'')+'"></div>'+
+    '<div class="filters">'+['ALL'].concat(Object.keys(LKIND)).map(function(k){return '<button data-lk="'+k+'" class="'+(lk===k?'on':'')+'">'+(k==='ALL'?'全部類型':k+' '+LKIND[k][0])+'</button>';}).join('')+'</div>'+
+    '<div class="filters">'+[['ALL','全部'],['BAD','有錯誤 '+cnt.bad],['PENDING','等待移轉 '+cnt.pend],['AFFECTED','目標本次變更 '+cnt.aff]].map(function(k){return '<button data-lf="'+k[0]+'" class="'+(lf===k[0]?'on':'')+'">'+e(k[1])+'</button>';}).join('')+(sel?'<button data-lm="">取消選取 '+e(sel)+'</button>':'')+'</div>';
+  var kp='<div class="kpis">'+kpi('Module',g.modules.length)+kpi('宣告的關聯',links)+kpi('共用資料表的關係',data)+kpi('有錯誤',cnt.bad)+kpi('等待移轉',cnt.pend)+kpi('目標本次變更',cnt.aff)+'</div>';
+  var leg='<div class="legend small">'+Object.keys(LKIND).map(function(k){return '<span style="--c:'+LKIND[k][1]+'">'+k+' '+LKIND[k][0]+'</span>';}).join('')+'<span style="--c:var(--failed)">紅線：有錯誤或目標不存在</span><span style="--c:var(--review)">長虛線／虛線框：等待移轉</span><span style="--c:var(--review)">橘點：目標本次修改或刪除</span></div>';
+  var nvis=Object.keys(vis).length;
+  var graph=!g.edges.length&&!sel?'<p class="empty">'+(g.declared?'Module 之間還沒有關聯。':'還沒有 Module 在 design/design.md 填寫 Module Links，也沒有共用資料表。')+'</p>':nvis?linksSvg(R,g,vis,sel):'<p class="empty">沒有符合條件的關聯</p>';
+  var shown=rows.filter(okRow);
+  var detail='';if(sel){var m=mods.filter(function(z){return z.id===sel;})[0],outs=(g.out[sel]||[]),ins=(g.inc[sel]||[]);
+    var lst=function(a,key){return a.length?a.map(function(ed){return lpick(ed[key])+' <span class="small muted">'+e(ed.kind==='DATA'?'共用資料表 '+ed.tables.join('、'):ed.links.map(function(l){return l.type+' '+(l.feature||(l.tbd?'待定':''));}).join('、'))+'</span>';}).join('<br>'):'<span class="muted">—</span>';};
+    var ents=m&&m.links?m.links.entries:[];
+    detail='<div class="card"><h2>'+e(sel)+(m?' <a class="small" href="#m/'+encodeURIComponent(sel)+'">Module 詳細</a>':' <span class="tag hist">尚未建立</span>')+'</h2><table class="table"><tbody><tr><th style="width:140px">使用的 Module</th><td>'+lst(outs,'to')+'</td></tr><tr><th>被哪些 Module 使用</th><td>'+lst(ins,'from')+'</td></tr></tbody></table>'+
+      (ents.length?'<h2 style="margin-top:12px">開放入口（Entry Points）</h2><div class="scroll"><table class="table"><thead><tr><th>功能</th><th>類型</th><th>參數</th><th>說明</th><th>Status</th><th>使用的 Module</th></tr></thead><tbody>'+ents.map(function(en){
+        var users=ins.filter(function(ed){return ed.kind==='LINK'&&ed.links.some(function(l){return l.feature===en.feature;});}).map(function(ed){return lpick(ed.from);});
+        return '<tr><td><code>'+e(en.feature||'—')+'</code></td><td>'+e(en.types.join('、')||'—')+'</td><td><code class="small">'+e(en.params.map(function(p){return p.name+(p.required?'':'?');}).join('、')||'無')+'</code></td><td>'+e(en.desc||'—')+'</td><td>'+e(en.status||'—')+((en.issues||[]).length?'<br>'+linkState(en):'')+'</td><td>'+(users.join('、')||'<span class="muted">—</span>')+'</td></tr>';}).join('')+'</tbody></table></div>'
+      :'<p class="small muted">'+(m?'沒有宣告 Entry Points（選填）；宣告後其他 Module 的關聯會比對類型與參數。':'這個 Module 還沒建立；指向它的關聯應為 PENDING 並填過渡處理。')+'</p>')+'</div>';}
+  var probs=[];mods.forEach(function(m){((m.links&&m.links.problems)||[]).forEach(function(p){probs.push('<li>'+badge(p.level,p.code)+' '+(p.line?link(m.path+'/'+m.links.file,m.id+'/'+m.links.file,p.line):e(m.id))+' '+e(p.message)+'</li>');});});
+  return '<div class="card"><h2>模組關聯圖</h2>'+ctl+kp+leg+graph+'<p class="small muted">箭頭由使用的一方指向被使用的一方；共用資料表為「寫入（C／U／D）→ 讀取（R）」。滑過連線查看觸發、目標功能與參數，點 Module 標示相關的關聯。</p></div>'+detail+
+    '<div class="card"><h2>關聯清單（Module Links）</h2>'+linkRows(shown)+(probs.length?'<h2 style="margin-top:12px">其他檢查發現</h2><ul class="small">'+probs.join('')+'</ul>':'')+
+    '<p class="small muted">資料來自各 Module 的 design/design.md「Module Links」「Entry Points」，問題由 module-check（X-01～X-11）判定；只讀設計文件，不掃描程式碼。</p></div>';}
+function moduleLinksCard(R,m){if(!m.links)return '';var g=moduleGraph(R),o=g.out[m.id]||[],i=g.inc[m.id]||[];
+  var lst=function(a,key){return a.length?a.map(function(ed){return '<button class="pick" data-golinks="'+e(m.id)+'">'+e(ed[key])+'</button> <span class="small muted">'+e(ed.kind==='DATA'?'共用資料表':ed.links.map(function(l){return l.type+' '+(l.feature||'待定')+(l.status==='PENDING'?'（等待移轉）':'');}).join('、'))+'</span>'+(g.broken(ed)?' '+badge('ERROR','有錯誤'):'')+(g.affected(ed)?' <span class="tag hist">目標本次變更</span>':'');}).join('<br>'):'<span class="muted">—</span>';};
+  return '<div class="card"><h2>模組關聯 <button class="pick small" data-golinks="'+e(m.id)+'">在關聯圖查看</button></h2><table class="table"><tbody><tr><th style="width:140px">使用的 Module</th><td>'+lst(o,'to')+'</td></tr><tr><th>被哪些 Module 使用</th><td>'+lst(i,'from')+'</td></tr></tbody></table>'+
+    (m.links.file?'':'<p class="small muted">尚未建立 design/design.md</p>')+'</div>';}
 // ---------- 比較 ----------
 function chip(d,unit){if(!d||d.trend==='na')return '<span class="delta na">—</span>';if(d.trend==='same')return '<span class="delta same">持平</span>';
   var up=d.delta>0;return '<span class="delta '+d.trend+'" aria-label="'+(d.trend==='better'?'改善':d.trend==='worse'?'退步':'變動')+'">'+(up?'▲ +':'▼ ')+d.delta+(unit||'')+'</span>';}
@@ -413,7 +499,7 @@ function render(){var my=++SEQ,pr=parse(),route=pr.route,app=$('app'),l=okList()
   else if(route.indexOf('compare')===0){var p=route.split('/'),A=p[1]&&entry(p[1])?p[1]:(prevOf(latest)||latest),B=p[2]&&entry(p[2])?p[2]:latest;
     job=Promise.all([getSnap(A),getSnap(B)]).then(function(r){return compareView(r[0],r[1],A,B);});}
   else if(route==='sitemap')job=Promise.all([getSitemap(),getSnap(snap)]).then(function(r){return sitemapView(r[0],r[1]);});
-  else job=getSnap(snap).then(function(R){R=prep(R,snap===latest);return route==='modules'?modulesView(R,snap):route==='trace'?traceView(R):route==='tables'?tablesView(R):route.indexOf('m/')===0?detail(R,route.slice(2),snap):overview(R,snap);});
+  else job=getSnap(snap).then(function(R){R=prep(R,snap===latest);return route==='modules'?modulesView(R,snap):route==='trace'?traceView(R):route==='links'?linksView(R):route==='tables'?tablesView(R):route.indexOf('m/')===0?detail(R,route.slice(2),snap):overview(R,snap);});
   if(LAST!==route)app.innerHTML='<p class="empty">載入中…</p>';
   return job.catch(function(err){if(isDown(err))down();return '<div class="card"><p>無法載入資料：'+e(err.message)+'</p></div>';}).then(function(html){if(my!==SEQ)return;
     nav(route);header(route,route==='trend'||route.indexOf('compare')===0?null:snap);app.innerHTML=html+'<p class="foot">工具結論不等於核准；結案預檢 G-13 依既有 Hook 紀錄，正式結案以 module-check --gate 為準。'+(SERVE?'':' 這是匯出的離線報表（'+e(fmt(BOOT.exported_at))+'），無法更新。')+'</p>';
@@ -428,16 +514,22 @@ function exportExcel(){var pr=parse(),route=pr.route,L=latestId(),id=route==='tr
   .catch(function(err){if(isDown(err))down();notice('匯出失敗：'+err.message,'warn');});}
 function isDown(err){return err instanceof TypeError||err.status===403;}
 function down(){if(!ALIVE)return;ALIVE=false;notice('報表伺服器已結束（閒置超過 '+INFO.idle_minutes+' 分鐘或已關閉），無法更新資料；已載入的畫面仍可瀏覽。請在 Agent 輸入 /adf-report 或重新執行 report.mjs 開啟。','warn');header(parse().route,null);render();}
-function refresh(){if(!SERVE||!ALIVE||BUSY)return;BUSY=true;var prev=latestId();header(parse().route,null);notice('正在重新計算所有 Module…','');
-  api('/api/refresh',{method:'POST',body:{}}).then(function(r){return loadList().then(function(){
-    var s=r.snapshot;notice(r.created?'已新增一份資料（'+fmt(s.generated_at)+'）'+(r.pruned.length?'；已移除較舊的 '+r.pruned.length+' 份（自動保留最新 '+INFO.keep+' 份沒有標籤的資料）':''):'資料沒有變化，沿用 '+fmt(s.generated_at)+' 的版本。','ok');
+function buildText(b){if(!b)return '';return b.reused?'（重新計算 '+b.computed+' 個 Module，沿用 '+b.reused+' 個沒有變化的）':'（重新計算全部 '+b.computed+' 個 Module）';}
+function refresh(full){if(!SERVE||!ALIVE||BUSY)return;BUSY=true;var prev=latestId();header(parse().route,null);notice(full?'正在完整重算所有 Module…':'正在重新計算有變化的 Module…','');
+  api('/api/refresh',{method:'POST',body:full?{full:true}:{}}).then(function(r){return loadList().then(function(){
+    var s=r.snapshot;notice((r.created?'已新增一份資料（'+fmt(s.generated_at)+'）'+(r.pruned.length?'；已移除較舊的 '+r.pruned.length+' 份（自動保留最新 '+INFO.keep+' 份沒有標籤的資料）':''):'資料沒有變化，沿用 '+fmt(s.generated_at)+' 的版本。')+buildText(r.build),'ok');
     BUSY=false;var route=parse().route;if(route.indexOf('compare')===0)go('compare/'+(r.created&&prev?prev:(prevOf(r.id)||r.id))+'/'+r.id);else go(route);});})
   .catch(function(err){BUSY=false;if(isDown(err))down();else{notice('更新失敗：'+err.message,'warn');render();}});}
-document.addEventListener('click',function(ev){var t=ev.target.closest('[data-act],[data-go],[data-id],[data-vf],[data-lv],[data-cf],[data-tm],[data-ts],[data-to],[data-tn],[data-tf],[data-tv],[data-trm],[data-pick-tab],[data-pick-mod]');if(!t)return;var d=t.dataset;
-  if(d.act==='refresh')return refresh();
+document.addEventListener('click',function(ev){var t=ev.target.closest('[data-act],[data-go],[data-id],[data-vf],[data-lv],[data-cf],[data-tm],[data-ts],[data-to],[data-tn],[data-tf],[data-tv],[data-trm],[data-pick-tab],[data-pick-mod],[data-lm],[data-lk],[data-lf],[data-golinks]');if(!t)return;var d=t.dataset;
+  if(d.act==='refresh')return refresh(false);
+  if(d.act==='rebuild')return refresh(true);
   if(d.act==='xlsx')return exportExcel();
   if(d.act==='tunsel'){sset('tsel','');return render();}
   if(d.act==='tclear'){['tmod','ttab','ts','to'].forEach(function(k){sset(k,'ALL');});sset('tq','');return render();}
+  if(d.lm!==undefined){sset('lm',sget('lm')===d.lm?'':d.lm);return render();}
+  if(d.lk){sset('lk',d.lk);return render();}
+  if(d.lf){sset('lf',d.lf);return render();}
+  if(d.golinks){var gs2=parse().snap;sset('lm',d.golinks);sset('lk','ALL');sset('lf','ALL');sset('lq','');return go('links',gs2&&gs2!==latestId()?gs2:null);}
   if(d.tn){sset('tsel',sget('tsel')===d.tn?'':d.tn);return render();}
   if(d.tf){sset('tf',d.tf);return render();}
   if(d.tv){sset('tv',d.tv);return render();}
@@ -452,15 +544,17 @@ document.addEventListener('click',function(ev){var t=ev.target.closest('[data-ac
   if(d.tm){sset('tm',d.tm);return;}
   if(d.id&&!ev.target.closest('a'))return go('m/'+d.id,d.snap&&d.snap!==latestId()?d.snap:null);
   if(d.vf){sset('vf',d.vf);render();}if(d.lv){sset('lv',d.lv);render();}if(d.cf){sset('cf',d.cf);render();}if(d.ts){sset('ts',d.ts);render();}if(d.to){sset('to',d.to);render();}});
-document.addEventListener('keydown',function(ev){var d=ev.target.dataset;if((ev.key==='Enter'||ev.key===' ')&&d&&d.tn&&ev.target.tagName.toLowerCase()==='g'){ev.preventDefault();sset('tsel',sget('tsel')===d.tn?'':d.tn);render().then(function(){var g=document.querySelector('g[data-tn="'+d.tn.replace(/"/g,'')+'"]');if(g)g.focus();});return;}
+document.addEventListener('keydown',function(ev){var d=ev.target.dataset;if((ev.key==='Enter'||ev.key===' ')&&d&&d.lm!==undefined&&ev.target.tagName.toLowerCase()==='g'){ev.preventDefault();sset('lm',sget('lm')===d.lm?'':d.lm);render().then(function(){var g=document.querySelector('g[data-lm="'+d.lm.replace(/"/g,'')+'"]');if(g)g.focus();});return;}
+  if((ev.key==='Enter'||ev.key===' ')&&d&&d.tn&&ev.target.tagName.toLowerCase()==='g'){ev.preventDefault();sset('tsel',sget('tsel')===d.tn?'':d.tn);render().then(function(){var g=document.querySelector('g[data-tn="'+d.tn.replace(/"/g,'')+'"]');if(g)g.focus();});return;}
   if(ev.key==='Enter'&&d&&d.go)go('overview',d.go===latestId()?null:d.go);});
 document.addEventListener('change',function(ev){var t=ev.target;
   if(t.id==='ver')return go(parse().route,t.value===latestId()?null:t.value);
   if(t.id==='ca'||t.id==='cb')return go('compare/'+$('ca').value+'/'+$('cb').value);
   if(t.id==='tm'){sset('tm',t.value);render();}
   if(t.id==='trm'){sset('trm',t.value);sset('tsel','');render();}
+  if(t.id==='lm'){sset('lm',t.value);render();}
   if(t.id==='tmod'||t.id==='ttab'){sset(t.id,t.value);render();}});
-document.addEventListener('input',function(ev){var id=ev.target.id;if(id==='vq'||id==='tq'||id==='trq'){sset(id,ev.target.value);var pos=ev.target.selectionStart;render().then(function(){var i=$(id);if(i){i.focus();i.setSelectionRange(pos,pos);}});}});
+document.addEventListener('input',function(ev){var id=ev.target.id;if(id==='vq'||id==='tq'||id==='trq'||id==='lq'){sset(id,ev.target.value);var pos=ev.target.selectionStart;render().then(function(){var i=$(id);if(i){i.focus();i.setSelectionRange(pos,pos);}});}});
 var tip=$('tip');
 function showTip(t,x,y){tip.textContent=t;tip.style.display='block';var w=tip.offsetWidth,h=tip.offsetHeight;tip.style.left=Math.max(4,Math.min(innerWidth-w-4,x+12))+'px';tip.style.top=Math.max(4,y-h-12)+'px';}
 document.addEventListener('mouseover',function(ev){var t=ev.target.closest&&ev.target.closest('[data-tip]');if(t)showTip(t.dataset.tip,ev.clientX,ev.clientY);});
@@ -468,7 +562,7 @@ document.addEventListener('mousemove',function(ev){if(tip.style.display==='block
 document.addEventListener('mouseout',function(ev){if(ev.target.closest&&ev.target.closest('[data-tip]'))tip.style.display='none';});
 document.addEventListener('focusin',function(ev){var t=ev.target.closest&&ev.target.closest('[data-tip]');if(t){var r=t.getBoundingClientRect();showTip(t.dataset.tip,r.left,r.top);}});
 document.addEventListener('focusout',function(){tip.style.display='none';});
-var rt;window.addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){var r=parse().route;if(r==='trend')render();},200);});
+var rt;window.addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){var r=parse().route;if(r==='trend'||r==='links')render();},200);});
 window.addEventListener('hashchange',render);
 var init=SERVE?Promise.all([api('/api/info').then(function(j){INFO=Object.assign(INFO,j);}),loadList()]):Promise.resolve();
 init.then(function(){if(!location.hash&&INFO.module)history.replaceState(null,'','#m/'+encodeURIComponent(INFO.module));render();
