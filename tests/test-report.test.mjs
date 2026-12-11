@@ -147,7 +147,7 @@ function setupModule(t, overrides = {}) {
     'spec/rules.md': '# Rules\n\n## Business Rules\n\n| ID | 規則 | 預期行為 | Source | Status |\n|---|---|---|---|---|\n| BR-001 | 停用不顯示 | 不顯示停用帳號 | REQ-001 | APPROVED |\n',
     'spec/standards.md': '# Standards\n\n| Standard | 版本 | 適用 | 理由 |\n|---|---|---|---|\n',
     'verification/functional-scenarios.md': '# FS\n\n| ID | Source | User Flow | UI Expected | Related Test | Status |\n|---|---|---|---|---|---|\n| FS-001 | REQ-001 | 1. 查詢 | 顯示 1 筆 | TC-001 | APPROVED |\n',
-    'verification/test-cases.md': '# TC\n\n| ID | Source | Scenario | Expected Result | Status |\n|---|---|---|---|---|\n| TC-001 | REQ-001 | FS-001 | 顯示 1 筆 | VERIFIED |\n| TC-002 | BR-001 | | 過濾停用 | APPROVED |\n',
+    'verification/test-cases.md': '# TC\n\n| ID | 名稱 | Source | Scenario | Steps | Expected Result | Status |\n|---|---|---|---|---|---|---|\n| TC-001 | 依帳號查到 1 筆 | REQ-001 | FS-001 | | 顯示 1 筆 | VERIFIED |\n| TC-002 | 查詢結果不含停用帳號 | BR-001 | | 1. 查詢 | 過濾停用 | APPROVED |\n',
     'verification/traceability.md': '# Traceability\n\n| Source | Rule | Functional Scenario | Test | Result |\n|---|---|---|---|---|\n| REQ-001 | | FS-001 | TC-001 | PASS |\n| REQ-001 | BR-001 | | TC-002 | PASS |\n',
     'verification/acceptance-WI-001.md': '# 驗收清單：WI-001\n\n## 3. 驗收項目\n\n| AC ID | 類型 | 來源 ID | 驗收項目 | 操作步驟 | 預期結果 | 對應測試與目前結果 | 結果 | 備註 |\n|---|---|---|---|---|---|---|---|---|\n| AC-001 | 功能 | REQ-001 | 查詢 | 查詢 | 1 筆 | TC-001 PASS | 通過 | |\n\n## 5. 簽核\n\n| 驗收人 | 日期 | 結論 | 說明 |\n|---|---|---|---|\n| 王小明 | 2026-12-05 | 通過 | |\n',
     'verification/test-report-WI-001.md': makeReport(),

@@ -108,11 +108,11 @@ const FILES = {
 `,
   'verification/test-cases.md': `# Test Cases
 
-| ID | Source | Scenario | Preconditions | Test Input | Steps | Expected Result | Verification | Status |
-|---|---|---|---|---|---|---|---|---|
-| TC-001 | REQ-001、BR-001 | FS-001 | 已登入 | account=TEST001 | 1. 查詢 | 顯示 1 筆 | SELECT | VERIFIED |
-| TC-002 | VAL-001 | | 已登入 | account= | 1. 查詢 | 顯示「請輸入帳號」 | 畫面 | APPROVED |
-| TC-003 | REQ-002 | | 已登入 | — | 1. 匯出 | 下載 Excel | 檔案 | APPROVED |
+| ID | Source | Scenario | Preconditions | Test Input | Steps | Expected Result | Verification | Status | 名稱 |
+|---|---|---|---|---|---|---|---|---|---|
+| TC-001 | REQ-001、BR-001 | FS-001 | 已登入 | account=TEST001 | 1. 查詢 | 顯示 1 筆 | SELECT | VERIFIED | 依帳號查到啟用中的帳號 |
+| TC-002 | VAL-001 | | 已登入 | account= | 1. 查詢 | 顯示「請輸入帳號」 | 畫面 | APPROVED | 帳號空白時提示必填 |
+| TC-003 | REQ-002 | | 已登入 | — | 1. 匯出 | 下載 Excel | 檔案 | APPROVED | 匯出查詢結果為 Excel |
 `,
   'verification/traceability.md': `# Traceability
 
@@ -192,6 +192,26 @@ test('R-02 TC.Scenario 與 FS.Related Test 不一致（雙向）', t => {
   ]);
 });
 
+test('L-15 TC 沒有名稱或名稱重複，L-16 沒有操作步驟（WARN，不阻擋）', t => {
+  const noName = ['| Status | 名稱 |', '|---|---|\n', ' 依帳號查到啟用中的帳號 |', ' 帳號空白時提示必填 |', ' 匯出查詢結果為 Excel |']
+    .reduce((text, cell, i) => text.replace(cell, ['| Status |', '|\n', '', '', ''][i]), FILES['verification/test-cases.md']);
+  const r1 = checkModule(moduleDir(t, {'verification/test-cases.md': noName}).dir);
+  assert.deepEqual(only(r1, 'L-15').map(f => [f.level, f.line, f.message.split('：')[0]]), [['WARN', 5, '3 個 TC 沒有「名稱」（TC-001、TC-002、TC-003）']]);
+  const tc = FILES['verification/test-cases.md']
+    .replace('帳號空白時提示必填', 'TC-002')
+    .replace('匯出查詢結果為 Excel', '依帳號查到啟用中的帳號')
+    .replace('| 1. 查詢 | 顯示「請輸入帳號」', '| | 顯示「請輸入帳號」')
+    .replace('| 1. 查詢 | 顯示 1 筆', '| | 顯示 1 筆');
+  const r2 = checkModule(moduleDir(t, {'verification/test-cases.md': tc}).dir);
+  assert.deepEqual(only(r2, 'L-15').map(f => [f.id, f.message.split('：')[0]]), [
+    [null, '1 個 TC 沒有「名稱」（TC-002）'],
+    ['TC-003', 'TC-003 的名稱與 TC-001 相同（依帳號查到啟用中的帳號）'],
+  ]);
+  // TC-001 的 Steps 空白但 FS-001 有 User Flow，不回報；TC-002 沒有 Scenario
+  assert.deepEqual(only(r2, 'L-16').map(f => [f.line, f.message.split('：')[0]]), [[6, '1 個 TC 沒有操作步驟（TC-002）']]);
+  assert.ok(![...r1.findings, ...r2.findings].some(f => f.level === 'ERROR'));
+});
+
 test('R-03 孤兒：Rule 被 TC 驗證時，連帶視為其 Source REQ 已驗證', t => {
   const {dir} = moduleDir(t, {
     'verification/test-cases.md': edit('verification/test-cases.md', '| TC-001 | REQ-001、BR-001 |', '| TC-001 | BR-001 |'),
@@ -242,7 +262,7 @@ test('格式：欄數、必要欄位、ID 語法、重複、狀態值、章節�
   const {dir} = moduleDir(t, {
     'spec/rules.md': FILES['spec/rules.md'] + '| BR-002 | 放錯章節 | | 無 | REQ-001 | APPROVED |\n',
     'spec/requirements.md': FILES['spec/requirements.md'] + '| REQ-001 | 重複 | | APPROVED |\n| req-3 | 小寫 | | APPROVED |\n| REQ-004 | 狀態錯 | | OK |\n| REQ-005 | 欄數 | 少一欄 |\n',
-    'verification/test-cases.md': FILES['verification/test-cases.md'] + '| TC-004 | REQ-001~REQ-002 | | | | | 範圍 | | DRAFT |\n',
+    'verification/test-cases.md': FILES['verification/test-cases.md'] + '| TC-004 | REQ-001~REQ-002 | | | | | 範圍 | | DRAFT | 範圍寫法 |\n',
     'verification/traceability.md': FILES['verification/traceability.md'] + '| REQ-002 | | | | | TC-003、TC-004 | FAIL |\n',
     'verification/functional-scenarios.md': '# Functional Scenarios\n\n| ID | Source | User Flow | Related Test | Status |\n|---|---|---|---|---|\n| FS-001 | REQ-001 | 查詢 | TC-001 | APPROVED |\n',
   });

@@ -313,6 +313,9 @@ const STATUS = C(['Status', '狀態'], {req: true, enum: ART_STATUS});
 // ID 欄過半是 MIG-* 的表格視為 Migration Rule 表
 const migTable = (p, t) => { const n = t.rows.filter(r => /^MIG-/.test(r.cells[p.id] || '')).length; return n > 0 && n * 2 >= t.rows.length; };
 
+// Test Case 的名稱欄（ALM-Desktop 的 adf_alm.py 以相同別名讀取測試名稱，改別名時兩邊同步）
+export const TC_NAME_COLS = ['名稱', 'Title', 'Name', '測試名稱', '標題'];
+
 const ARTIFACTS = [
   {file: 'spec/requirements.md', tables: [{
     name: 'Requirement',
@@ -385,8 +388,11 @@ const ARTIFACTS = [
     define: {col: 'id', prefixes: ['TC']},
     cols: {
       id: C(['ID', '編號', 'TC']),
+      // 名稱與 Steps 是上傳 ALM 等測試管理系統時的測試名稱與設計步驟；舊表格沒有這兩欄照常讀取，缺少時回報 L-15／L-16（WARN）
+      name: C(TC_NAME_COLS),
       source: C(['Source', '來源'], {req: true, emptyCode: 'R-03', ...REF(['REQ', ...RULE_PREFIXES, 'LB'], {baseline: true})}),
       scenario: C(['Scenario', '情境'], REF(['FS'])),
+      steps: C(['Steps', '步驟', '操作步驟']),
       expected: C(['Expected Result', '預期結果', 'Target Expected'], {req: true}),
       verification: C(['Verification', 'Verification SQL / Method', 'Verification SQL', 'Verification Method'], {sql: true}),
       status: STATUS,
@@ -827,6 +833,25 @@ export function checkModule(moduleDir, opts = {}) {
     const tc = tcById.get(t);
     if (tc && !(tc.vals.scenario || []).includes(f.id)) add('ERROR', 'R-02', f.file, f.line, f.id, `${f.id} 的 Related Test 有 ${t}，但 ${t} 的 Scenario 沒有填 ${f.id}`);
   }
+
+  // L-15／L-16：TC 的名稱與操作步驟（上傳 ALM 等測試管理系統時的測試名稱與設計步驟；只提示、不阻擋結案）
+  const listIds = list => list.slice(0, 10).map(r => r.id).join('、') + (list.length > 10 ? ` 等 ${list.length} 個` : '');
+  const byFile = list => list.reduce((m, r) => m.set(r.file, [...(m.get(r.file) || []), r]), new Map());
+  const text = v => (Array.isArray(v) ? '' : String(v ?? '').trim());
+  const nameOf = tc => text(tc.vals.name).replace(new RegExp(`^${tc.id.replace(/[-]/g, '\\-')}(?![A-Za-z0-9-])[\\s:：、,，-]*`), '');
+  for (const [file, list] of byFile([...tcById.values()].filter(tc => !nameOf(tc))))
+    add('WARN', 'L-15', file, list[0].line, null, `${list.length} 個 TC 沒有「名稱」（${listIds(list)}）：請在 ID 後加「名稱」欄，寫這個測試要驗證什麼；上傳 ALM 等測試管理系統時名稱只會是 ID`);
+  const named = new Map();
+  for (const tc of tcById.values()) {
+    const n = nameOf(tc).replace(/\s+/g, ' ');
+    if (!n) continue;
+    const first = named.get(n);
+    if (first) add('WARN', 'L-15', tc.file, tc.line, tc.id, `${tc.id} 的名稱與 ${first.id} 相同（${n}）：名稱要能區分各個測試的目的`);
+    else named.set(n, tc);
+  }
+  const noSteps = [...tcById.values()].filter(tc => !text(tc.vals.steps) && !(tc.vals.scenario || []).some(fs => text(fsById.get(fs)?.vals.flow)));
+  for (const [file, list] of byFile(noSteps))
+    add('WARN', 'L-16', file, list[0].line, null, `${list.length} 個 TC 沒有操作步驟（${listIds(list)}）：「Steps」空白，Scenario 的 FS 也沒有 User Flow；請以「1. 2. 3.」寫出步驟，上傳 ALM 等測試管理系統時才有設計步驟`);
 
   // R-03：孤兒（沒有任何有效 TC 驗證的 REQ 與 Rule）
   const covered = new Set();

@@ -82,7 +82,7 @@
 - **`spec/standards.md`**：**Standard**（`DEV`/`MIG`，可含 `-R<n>`）、版本（評估時規範 frontmatter 的 `version`；空白或與現行不同回報 `S-04`）、**適用**（`適用`/`不適用`/`CONFLICT`）、**理由**（`不適用`/`CONFLICT` 必填）。專案每個適用本 Work Type 的 `APPROVED` 規範都要有一列（`S-03`），`不適用` 也要列出。
 - **`analysis/legacy-behavior.md`**：行為清單含 **ID**（`LB`）、**入口**、**類別**、**行為**、**證據位置**（`CONFIRMED` 必填）、**確定度**（`CONFIRMED`/`UNKNOWN`）、**風險**（`HIGH`/`NORMAL`）、規則、Status（選填，僅填 `REMOVED`）；盤點 8 類限填 `已檢查`/`不適用`/`無法取得`。
 - **`verification/functional-scenarios.md`**：**ID**（`FS`）、**Source**、Preconditions、Test Input、**User Flow**、**UI Expected**、Data Verification、Expected Data、**Related Test**（`TC`）、**Status**。
-- **`verification/test-cases.md`**：**ID**（`TC`）、**Source**、Scenario（`FS`）、Preconditions、Test Input、Steps、**Expected Result**、Verification（SQL 限 `SELECT`）、**Status**。
+- **`verification/test-cases.md`**：**ID**（`TC`）、名稱（別名 `Title`、`Name`、`測試名稱`、`標題`）、**Source**、Scenario（`FS`）、Preconditions、Test Input、Steps（別名 `步驟`、`操作步驟`）、**Expected Result**、Verification（SQL 限 `SELECT`）、**Status**。`名稱` 寫這個測試要驗證什麼（不重複寫 ID、同一個 Module 內不重複），`Steps` 以「1. 2. 3.」編號；上傳到 ALM 等測試管理系統時分別成為測試名稱與設計步驟（第 13 節）。沒有這兩欄的舊表格照常讀取：未刪除的 TC 沒有名稱（空白、只寫 ID 或欄位不存在）或名稱重複回報 `L-15`，`Steps` 空白且 `Scenario` 的 FS 也沒有 `User Flow` 回報 `L-16`，兩者都是 `WARN`、不阻擋結案。
 - **`verification/traceability.md`**：**Source**（單一 ID）、Rule、Standard、Design、Functional Scenario、**Test**（單一 `TC` 或 `不適用`）、**Result**、Evidence（選填；依拆列轉換規則填寫時必填）。每列只放一個 Source 與一個 Test；舊寫法一列多 Test 回報 `WARN`（`L-10`）。
 - **`verification/test-report-<work_item.id>.md`**：測試報告紀錄（每個 Work Item 一份），含「測試摘要」、「測試執行紀錄」（`TR-*`）與「證據檔案清單」；禁止以編譯充數、產品測試必含 E2E、log／圖片檔案須真實存在並附內容說明，詳細欄位與檢核規則見第 12 節。
 - **`verification/comparison.md`**：差異清單含單一 `TC`、`LB`、`分類`、依據（`APPROVED_BEHAVIOR_CHANGE` 必須引用 `APPROVED` 的 `MIG-*`，`S-08`）；「套用的 Migration Rule」表格含 **MIG**、版本（`S-07`）；未涵蓋 Legacy 行為的 `LB` 須存在於 `legacy-behavior.md`。
@@ -105,7 +105,7 @@ node <skill-root>/scripts/module-check.mjs modules/<module-id> --json   # 機器
 node <skill-root>/scripts/standards-impact.mjs <project> [--standard <ID>]   # 規範對所有 Module 的影響（第 9 節）
 ```
 
-- **格式（`L-01～L-14`）**：欄數、缺欄、ID 語法／重複、狀態值、前綴與章節、範圍寫法、`L-08` 非 `SELECT` 的 Verification SQL、`L-09` 疑似 Secret、`L-10` 單值欄多 ID、`L-11` 非 ID 文字、`L-12` 不允許前綴、`L-13` 混用寫法、`L-14` 必要欄空白。
+- **格式（`L-01～L-16`）**：欄數、缺欄、ID 語法／重複、狀態值、前綴與章節、範圍寫法、`L-08` 非 `SELECT` 的 Verification SQL、`L-09` 疑似 Secret、`L-10` 單值欄多 ID、`L-11` 非 ID 文字、`L-12` 不允許前綴、`L-13` 混用寫法、`L-14` 必要欄空白、`L-15` TC 沒有名稱或名稱重複、`L-16` TC 沒有操作步驟。
 - **連結（`R-01～R-09`）**：ID 不存在、TC↔FS 不一致、孤兒 REQ/Rule/TC、`changes` 定義矛盾、`changes` 與 `base_ref` 實際差異不一致（`REVIEW_REQUIRED`）、引用未核准規範、狀態矛盾、`specification.md` 失效引用、有效列引用 `REMOVED`。
 - **專案自訂 Hook（`H-01～H-12`）**：見第 8 節；專案沒有 `standards/hooks.md` 或不是 `APPROVED` 時不檢查。
 - **規範漂移與版本落差（`S-01～S-09`）**：見第 9 節；找不到專案 `standards/` 時不檢查。
@@ -130,7 +130,7 @@ node <skill-root>/scripts/standards-impact.mjs <project> [--standard <ID>]   # �
 
 | 分類 | 典型代碼 | 調整作法 | 紅線（禁止事項） |
 | --- | --- | --- | --- |
-| **A 類：純格式／寫法問題** | `L-01～L-03`、`L-06`、`L-13`、`L-14`、`M-01`、`H-01～H-03`、`S-02`、`X-01`、`X-02`、`X-06`、`T-02`、`T-03`、`T-04`、殘留範本範例列 | 內容與行為未變時直接修正排版、補標題欄或刪範例列；依 `core/invariants.md` 不登記 `work_item.changes`，不撤銷核准。 | 不得藉格式修正偷改需求或預期行為。 |
+| **A 類：純格式／寫法問題** | `L-01～L-03`、`L-06`、`L-13`、`L-14`、`L-15`、`L-16`、`M-01`、`H-01～H-03`、`S-02`、`X-01`、`X-02`、`X-06`、`T-02`、`T-03`、`T-04`、殘留範本範例列 | 內容與行為未變時直接修正排版、補標題欄或刪範例列；依 `core/invariants.md` 不登記 `work_item.changes`，不撤銷核准。 | 不得藉格式修正偷改需求或預期行為；補 `L-15` 名稱與 `L-16` 步驟只能整理該 TC 既有欄位與所屬 FS 已寫的目的與操作，不得改變 `Expected Result`，寫不出來的交 Human 確認。 |
 | **B 類：追溯／紀錄未對齊** | `L-10`、`R-02`、`R-04`、`R-05`、`R-08`、`M-06`、`M-07`、`H-06`、`H-07`、`H-08`、`S-05`、`S-06`、`X-07`、`X-10`、`X-11`、`T-09`、`T-10` | 依可查證證據對齊並填寫 `Evidence` 欄；`R-05` 維持 `REVIEW_REQUIRED` 交 Human 確認。已完成 Module 走 Documentation Retrofit CHANGE。 | 嚴禁將舊列單一 Result 複製給拆開的多個 TC（查無證據填 `NOT_RUN`）；不得自動修正 `changes` 掩蓋 `R-05`。 |
 | **C 類：實質缺漏／合規風險** | `L-08`、`L-09`、`R-01`、`R-03`、`R-06`、`R-09`、`H-04`、`H-05`、`H-09`、`H-10`、`H-12`、`S-01`、`S-03`、`S-04`、`S-07`、`S-08`、`S-09`、`X-03`、`X-04`、`X-05`、`X-08`、`X-09`、`T-01`、`T-05`、`T-06`、`T-07`、`T-08`、`T-11`、`T-12`、`G-02/G-05/G-06/G-11/G-13/G-14` | **強制阻擋**，退回對應 Skill 補測、移除 Secret、修正 SQL 或補齊 Q&A，重走對應 Human Gate。 | 嚴禁刪列洗綠報告（刪除須保留列並標 `REMOVED`）；嚴禁弱化 Expected Result。 |
 
@@ -647,7 +647,7 @@ Module 上傳到外部測試管理系統（HP ALM 等）時，由上傳工具（
 | `ADF ID` | `需求`為 `REQ-*`，或把規則當作需求上傳時的 `BR-*`／`VAL-*`／`Q-*`／`UI-*`（沒有 REQ 的 MIGRATION Module；`MIG-*` 不上傳）；`測試`與`執行紀錄`為 `TC-*`；`測試集`為上傳工具自訂的代號（例如 `SET-<work_item.id>`） |
 | `ALM 類型` | `需求`、`測試`、`測試集`、`執行紀錄` 擇一；同一個 ADF ID 與 ALM 類型只能有一列（執行紀錄只保留最近一次上傳） |
 | `ALM ID` | ALM 的項目 ID（數字）；執行紀錄為 Run ID |
-| `名稱` | ALM 上的名稱；`執行紀錄`填上傳時的 ADF 結果（`PASS`、`FAIL`、`BLOCKED`） |
+| `名稱` | ALM 上的名稱（上傳工具以「ADF ID + ADF 的名稱」組成：需求取 `requirements.md` 的 `名稱`、規則取 `規則`、測試取 `test-cases.md` 的 `名稱`）；`執行紀錄`填上傳時的 ADF 結果（`PASS`、`FAIL`、`BLOCKED`） |
 | `Commit` | 上傳時 Module 所在的 git commit（7～40 位十六進位，有未提交的修改加 `+dirty`）；沒有版控時空白 |
 | `摘要` | 上傳工具自訂的內容摘要（ADF 不解讀，供上傳工具判斷內容是否改變） |
 | `上傳時間` | `YYYY-MM-DD HH:mm` |
