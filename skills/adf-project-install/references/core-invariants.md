@@ -41,6 +41,7 @@ Module 預設使用以下 Artifact（路徑相對於 Module 根目錄）：
 | Traceability | `verification/traceability.md` | — |
 | 測試報告紀錄（每個 Work Item 一份） | `verification/test-report-<work_item.id>.md` | `TR-*` |
 | 驗收清單（每個 Work Item 一份） | `verification/acceptance-<work_item.id>.md` | `AC-*` |
+| 決策紀錄（自動駕駛，每個 Work Item 一份） | `decisions/<work_item.id>.md` | `DEC-*` |
 | 規格書（Read Model） | `specification.md` | 引用上列 ID |
 
 - `specification.md` 是給 Human 閱讀的彙整，不是 Source of Truth；與正式 Artifact 衝突時以正式 Artifact 為準並標記 `REVIEW_REQUIRED`。
@@ -60,6 +61,7 @@ Module 預設使用以下 Artifact（路徑相對於 Module 根目錄）：
 - **產品功能測試以 E2E（端對端）測試為必要測試**；僅非產品、無使用者流程之純技術模組可標示 `不適用`，且必須寫明理由並交 Human 確認，AI 不得自行豁免。
 - **測試完成後必須產出納管的測試報告紀錄**（`verification/test-report-<work_item.id>.md`），內容與格式由 `module-check.mjs --gate`（`G-14`）檢查並作為結案必要條件；既有 Work Item 的測試報告須保留不動。報告引用的 log、截圖或測試報告檔必須實際存在於納管位置並說明檔案內容，嚴禁以不存在檔案、空檔或偽造格式充數。
 - AI 不能自行核准；需要 Human Gate 的 Stage 只有 Human 明確確認後才能標記 `APPROVED`。
+- AI 自行決定的事項必須依 `core/module-format.md` 第 14 節的決策分級登記為 `DEC-*`；`HIGH` Risk（`D3`）與不可回復的動作（`D4`）不得由 AI 決定或執行。自動駕駛先行完成的 Stage 標 `provisional`，不算完成。
 - Module Artifact 格式、ID 連結與結案預檢依 `core/module-format.md` 執行 `module-check.mjs`；工具只報告事實與阻擋缺漏，不取代 Human 核准。
 
 ## 專案自訂 Hook
@@ -68,7 +70,7 @@ Module 預設使用以下 Artifact（路徑相對於 Module 根目錄）：
 - 不得為了通過而修改 `standards/hooks.md`、流程檔或 Hook 腳本，也不得手寫指令型 Hook 的結果；確認是誤判時以 `WAIVED` 記錄並交 Human 核准。
 
 ## 識別碼與語言
-- 穩定識別碼維持英文：`REQ-*`、`LB-*`、`BR-*`、`VAL-*`、`Q-*`、`UI-*`、`FS-*`、`TC-*`、`TR-*`（測試報告執行紀錄 ID，單一報告檔內唯一）、`AC-*`、`DEV-*`、`MIG-*`。
+- 穩定識別碼維持英文：`REQ-*`、`LB-*`、`BR-*`、`VAL-*`、`Q-*`、`UI-*`、`FS-*`、`TC-*`、`TR-*`（測試報告執行紀錄 ID，單一報告檔內唯一）、`AC-*`、`DEC-*`（決策紀錄，Module 內唯一）、`DEV-*`、`MIG-*`。
 - 刪除項目時保留該列並將 `Status` 改為 `REMOVED`（寫明原因與 Work Item ID），不重複使用已刪除 ID。
 - 人看的內容使用繁體中文；Skill ID、檔名、YAML/JSON Key、Work Type、Intent、Status 與程式代碼維持英文。術語對照見 `review/terminology.md`。
 

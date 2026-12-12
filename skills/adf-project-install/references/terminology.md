@@ -14,6 +14,10 @@
 | Review Gate | 審查關卡 |
 | Finding | 發現事項 |
 | Regression Test | 回歸測試 |
+| Autopilot | 自動駕駛（`adf-autopilot`） |
+| Decision Record（`DEC-*`） | 決策紀錄 |
+| Provisional | 先行（等待上游核准） |
+| Review Packet | 批次審查包 |
 
 Skill ID、檔名、YAML/JSON Key、Work Type、Intent、Status、Rule ID、Standard ID 與程式/API/SQL 技術名稱維持英文。
 

@@ -5,6 +5,7 @@
 // 專案規範的漂移與版本落差（S-*）由 standards-impact.mjs 的 standardsChecks 檢查，結果併入 G-12／G-08。
 // 模組關聯（X-*：design/design.md 的 Module Links／Entry Points）由 module-links.mjs 的 linkChecks 檢查，ERROR 併入 G-01。
 // 測試報告與 E2E（T-*：verification/test-report-<work_item.id>.md）由 test-report.mjs 的 testReportChecks 檢查，併入 G-14。
+// 自動駕駛的決策紀錄（P-*：decisions/<work_item.id>.md）與先行 Stage（provisional）由 decisions.mjs 的 decisionChecks 檢查，併入 G-15。
 // 用法：node module-check.mjs <module-dir> [--project <專案根目錄>] [--json] [--no-git] [--gate] [--no-rerun-hooks]
 // exit code：0 沒有 ERROR；1 有 ERROR；2 工具無法執行（找不到 Module、manifest 超出 YAML 子集等）
 // --gate（結案預檢）：0 READY；1 BLOCKED；3 HUMAN_REQUIRED；2 工具無法執行
@@ -18,6 +19,7 @@ import {linkChecks, readModuleLinks} from './module-links.mjs';
 import {git, memo, prefetchShow, createRunCache} from './run-cache.mjs';
 import {testReportChecks} from './test-report.mjs';
 import {almChecks} from './alm-mapping.mjs';
+import {decisionChecks} from './decisions.mjs';
 
 export const FORMAT = 1;
 
@@ -83,7 +85,8 @@ const WORK_TYPES = ['NEW', 'CHANGE', 'MIGRATION'];
 const INTENTS = ['FEATURE', 'BUGFIX', 'SECURITY_FIX', 'REFACTOR', 'PERFORMANCE', 'DOCUMENTATION', 'RETROFIT_VERIFY', 'BASELINE_ADOPTION'];
 const ORIGINS = ['NEW', 'MIGRATION'];
 const REVIEW_STATUS = ['IN_PROGRESS', 'QUESTIONS_PENDING', 'READY_FOR_REVIEW', 'APPROVED', 'CHANGES_REQUESTED'];
-const STAGE_STATUS = ['pending', 'done', 'passed', 'not_applicable'];
+// provisional：自動駕駛先行完成、上游 Human Gate 尚未核准（core/module-format.md 第 14 節），不算完成
+const STAGE_STATUS = ['pending', 'done', 'passed', 'not_applicable', 'provisional'];
 const ACCEPT_ONLY = ['in_review', 'failed'];
 const PRE_55 = p => p === 'work_item.base_ref' || p.startsWith('work_item.changes') || p === 'status.verification.acceptance';
 // 欄位清單以 owner Skill 的範本為唯一來源（repo 與安裝後的 Skill 目錄結構相同）
@@ -923,7 +926,7 @@ export function checkModule(moduleDir, opts = {}) {
   // X-*：模組關聯（core/module-format.md 第 11 節）；其他 Module 的 ID 以不含關聯、Hook、規範與版控的檢查取得（避免遞迴）
   let pendingLinks = [];
   if (manifest && opts.links !== false) {
-    const defsOf = d => memo(cache, 'defs', d, () => checkModule(d, {project: project || undefined, links: false, git: false, hooks: false, standards: false, manifest: false, testReport: false, alm: false, cache}).defs);
+    const defsOf = d => memo(cache, 'defs', d, () => checkModule(d, {project: project || undefined, links: false, git: false, hooks: false, standards: false, manifest: false, testReport: false, alm: false, decisions: false, cache}).defs);
     const readLinks = d => memo(cache, 'links', d, () => readModuleLinks(d));
     const lc = linkChecks({dir, defs, manifest, defsOf, readLinks});
     findings.push(...lc.findings);
@@ -940,6 +943,15 @@ export function checkModule(moduleDir, opts = {}) {
 
   // A-*：ALM 對照表（core/module-format.md 第 11 節）；沒有 verification/alm-mapping.md 時不檢查，不阻擋結案
   if (opts.alm !== false) findings.push(...almChecks({dir, read, manifest, defs, rows, gitEnabled: opts.git !== false, cache}));
+
+  // P-*：自動駕駛的決策紀錄（core/module-format.md 第 14 節）；沒有 decisions/*.md 且沒有 provisional Stage 時 G-15 不適用
+  let decisionGate = null;
+  if (manifest && opts.decisions !== false) {
+    const spec0 = read('specification.md');
+    const dc = decisionChecks({dir, manifest, defs, texts: [...files, ...(spec0 === null ? [] : [{file: 'specification.md', text: spec0}])]});
+    findings.push(...dc.findings);
+    decisionGate = dc.gate;
+  }
 
   // R-08：規格書（Read Model）
   const spec = read('specification.md');
@@ -969,7 +981,7 @@ export function checkModule(moduleDir, opts = {}) {
     coverage: computeCoverage({defs, rowsBy, manifest}),
     standards: sc.items,
   };
-  if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read, hookGate, stdGate: sc, pendingLinks, testReportGate});
+  if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read, hookGate, stdGate: sc, pendingLinks, testReportGate, decisionGate});
   Object.defineProperty(result, 'defs', {value: defs, enumerable: false}); // 供 R-05 讀 base_ref 版本用，不輸出
   Object.defineProperty(result, 'rowsBy', {value: rowsBy, enumerable: false}); // 供進度報表的追溯圖用，不輸出
   Object.defineProperty(result, 'standardsContext', {value: sc.context, enumerable: false}); // 供影響分析用，不輸出
@@ -981,7 +993,7 @@ export function checkModule(moduleDir, opts = {}) {
 // 工具只報告事實：結論為 READY 也只代表沒有找到阻擋項目，結案仍須 Human 在 Development Complete Gate 確認。
 export const GATE_STATES = {PASS: '通過', BLOCKED: '阻擋', HUMAN: '待確認', NOT_APPLICABLE: '不適用'};
 
-export function computeGate({manifest, defs, findings, coverage, read, hookGate = null, stdGate = null, pendingLinks = [], testReportGate = null}) {
+export function computeGate({manifest, defs, findings, coverage, read, hookGate = null, stdGate = null, pendingLinks = [], testReportGate = null, decisionGate = null}) {
   const gates = [];
   const gate = (id, name, state, reasons = []) => gates.push({id, name, state, reasons: reasons.filter(Boolean)});
   const m = manifest || {};
@@ -1143,6 +1155,10 @@ export function computeGate({manifest, defs, findings, coverage, read, hookGate 
   // G-14 測試報告與 E2E 驗證
   if (testReportGate) gates.push(testReportGate);
   else gate('G-14', '測試報告與 E2E 驗證', 'PASS', ['未檢查測試報告']);
+
+  // G-15 自動駕駛決策與先行 Stage（decisions.mjs）
+  if (decisionGate) gates.push(decisionGate);
+  else gate('G-15', '自動駕駛決策與先行 Stage', 'NOT_APPLICABLE', ['本 Work Item 沒有使用自動駕駛（沒有決策紀錄與先行 Stage）']);
 
   const count = s => gates.filter(g => g.state === s).length;
   const verdict = count('BLOCKED') ? 'BLOCKED' : count('HUMAN') ? 'HUMAN_REQUIRED' : 'READY';

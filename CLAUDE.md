@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 這個 repository 是什麼
 
-ADF（AI Development Framework）是一組 37 支專案層級 Skill（`skills/adf-*/SKILL.md`），使用者以 `npx skills add https://github.com/chungtsai/adf-framework/tree/<tag>` 從**正式 tag** 安裝到自己的專案（`.claude/skills/` 或 `.agents/skills/`）。本 repo 沒有可建置的應用程式；主要產物是 Skill 文字、共用規範、安裝／更新腳本與操作台網站。
+ADF（AI Development Framework）是一組 38 支專案層級 Skill（`skills/adf-*/SKILL.md`），使用者以 `npx skills add https://github.com/chungtsai/adf-framework/tree/<tag>` 從**正式 tag** 安裝到自己的專案（`.claude/skills/` 或 `.agents/skills/`）。本 repo 沒有可建置的應用程式；主要產物是 Skill 文字、共用規範、安裝／更新腳本與操作台網站。
 
 語言政策：人看的內容用繁體中文；Skill ID、檔名、YAML/JSON key、`NEW/CHANGE/MIGRATION`、Intent、Status、`REQ-*`／`BR-*`／`FS-*`／`TC-*`／`AC-*`／`DEV-*`／`MIG-*` 等識別碼與程式碼維持英文。
 
@@ -24,14 +24,14 @@ node --test --test-name-pattern="rolls back" tests/update.test.mjs   # 單一測
 ### 單一來源（Single Source）
 - `skills/adf-project-install/references/resources.json` 是所有官方資源的登錄表：resource key（`core/*`、`review/*`、`template/*`、`standard/*`）→ 唯一 owner Skill 與路徑。範本放在 owner Skill 的 `assets/`，共用規範放在 `adf-project-install/references/`。
 - 共用規範只寫在 `core-invariants.md`（`core/invariants.md`）與 `runtime-compat.md`（`core/runtime-compat.md`）。其他 Skill **不可複製**，只能保留 `core/skill-contract.md` 裡定義的固定 `## 共用規範` 區塊（逐字一致）。
-- `scripts/validate.js` 強制：剛好 37 支且與 `references/skills.json` 一致、frontmatter 的 `name` 等於目錄名、每支 `references/release.json` 版本等於 `resources.json.version`、共用區塊逐字一致、不得重新出現已退役章節（「ADF 共通不變條件」等）、同一行（≥20 字）出現在 3 支以上 Skill 即失敗（應移到 `core/invariants.md`）、SKILL.md 引用的 resource key 必須存在、每個資源只有一個 owner、`adf-report` 必須有 `disable-model-invocation: true` 且 `adf-ask` 只能以 `--json` 執行 `report.mjs`、Skill 腳本（`skills/*/scripts/`）的每個子程序呼叫（`spawn`／`spawnSync` 等）都要在同一行設定 `windowsHide: true`（Windows 上不彈出主控台視窗）。
+- `scripts/validate.js` 強制：剛好 38 支且與 `references/skills.json` 一致、frontmatter 的 `name` 等於目錄名、每支 `references/release.json` 版本等於 `resources.json.version`、共用區塊逐字一致、不得重新出現已退役章節（「ADF 共通不變條件」等）、同一行（≥20 字）出現在 3 支以上 Skill 即失敗（應移到 `core/invariants.md`）、SKILL.md 引用的 resource key 必須存在、每個資源只有一個 owner、`adf-report` 必須有 `disable-model-invocation: true` 且 `adf-ask` 只能以 `--json` 執行 `report.mjs`、Skill 腳本（`skills/*/scripts/`）的每個子程序呼叫（`spawn`／`spawnSync` 等）都要在同一行設定 `windowsHide: true`（Windows 上不彈出主控台視窗）。
 - 新寫或改寫 Skill 依 `core/skill-contract.md` 的操作契約格式（目的、共用規範、輸入、步驟、輸出、完成條件、禁止事項、範例）；`adf-backend-development` 是完整範例。
 
 ### 安裝與移轉工具
-- `skills/adf-project-install/scripts/project.mjs`：`CHECK` / `PLAN` / `APPLY` / `VERIFY` / `RESTORE` / `resolve`。它在**使用者專案**中執行，從專案的 Skill 目錄解析資源（不回退全域、拒絕 symlink 逃逸），並要求 `skills-lock.json` 每支 Skill 的 `ref` 等於 `v<resources.json.version>` 或同版號測試版 `-beta.N`／`-rc.N`（37 支一致）。`.adf/project.yaml` 的 `tool_version` 必須在 `resources.json.compatible_tool_versions` 內。由 `tests/migration.test.mjs` 涵蓋。
+- `skills/adf-project-install/scripts/project.mjs`：`CHECK` / `PLAN` / `APPLY` / `VERIFY` / `RESTORE` / `resolve`。它在**使用者專案**中執行，從專案的 Skill 目錄解析資源（不回退全域、拒絕 symlink 逃逸），並要求 `skills-lock.json` 每支 Skill 的 `ref` 等於 `v<resources.json.version>` 或同版號測試版 `-beta.N`／`-rc.N`（38 支一致）。`.adf/project.yaml` 的 `tool_version` 必須在 `resources.json.compatible_tool_versions` 內。由 `tests/migration.test.mjs` 涵蓋。
 - `scripts/install.sh` / `install.ps1`：全新專案一鍵安裝（npx → 逐檔比對 → PLAN → APPLY → VERIFY）；偵測到已安裝（`.adf/migration.json`）時轉交 `update.*`，有舊版痕跡則在寫入前停止。
 - `scripts/update.sh` / `update.ps1`：一鍵更新（更新前 VERIFY → 相容性檢查 → 專案外備份 → npx 重裝 → 逐檔比對 → VERIFY，失敗自動還原）。
-- `--version`／`-Version` 只接受 `vX.Y.Z`、`vX.Y.Z-beta.N`、`vX.Y.Z-rc.N`；測試版與正式版內容版本相同，`project.mjs` 的 `isSupportedRef` 接受同版號的測試版 `ref`（37 支必須一致），`update.*` 以 `skills-lock.json` 的 `ref` 判斷「已是最新」。發布流程：分支升版 → 打 `-beta.N` 驗收 → 合併 `main` → 打正式 tag（`docs/distribution.md`「測試版與正式發布」）。
+- `--version`／`-Version` 只接受 `vX.Y.Z`、`vX.Y.Z-beta.N`、`vX.Y.Z-rc.N`；測試版與正式版內容版本相同，`project.mjs` 的 `isSupportedRef` 接受同版號的測試版 `ref`（38 支必須一致），`update.*` 以 `skills-lock.json` 的 `ref` 判斷「已是最新」。發布流程：分支升版 → 打 `-beta.N` 驗收 → 合併 `main` → 打正式 tag（`docs/distribution.md`「測試版與正式發布」）。
 - 兩組腳本寫入前都要詢問 `[y/N]`，`--yes` / `-Yes` / `ADF_YES=1` 略過。sh 與 ps1 必須保持行為一致。
 - `scripts/standards.sh` / `standards.ps1`：起始規範一鍵勾選安裝。下載 `ADF_REF`（預設 main）的原始檔，執行其中的 `project.mjs STANDARDS <project> [ids] --status DRAFT|APPROVED`，把 `references/standard-packs.json` 選定 pack 的 `standard/*` 資源寫入專案 `standards/`（只新增、同路徑或同 ID 略過）。`STANDARDS` 從工具自己的 Skill 樹讀規範（repo 與安裝後目錄結構相同），不經過專案的 `resolve`；需專案已有 `.adf/migration.json`。pack 有 `category`：`recommended`（預設安裝，以 `--exclude` 排除）或 `optional`（以 `--add` 加入），建議項目必須排在選填項目前面（編號即清單順序，validate 會檢查）；選擇邏輯集中在 `project.mjs` 的 `standardsSelect`（`--recommended`／`--exclude`／`--add`／`--select`，`--dry-run` 只預覽），sh 與 ps1 不自行解析編號。新增 pack 時，規範檔需有 frontmatter `id` 與 `status: DRAFT`（validate 會檢查），並同步網站「專案規範安裝」與 README 表格。由 `tests/standards.test.mjs` 涵蓋。
 - `skills/adf-project-install/scripts/module-check.mjs`（v5.6.0 引入，v5.7.0 起正式納入強制流程）：Module 檢查工具，在使用者專案執行 `node <Skill 目錄>/adf-project-install/scripts/module-check.mjs <module-dir> [--gate] [--json]`。不修改 Artifact、不判定核准。內容包括格式、SQL／Secret（L-*）、manifest 結構（M-*）、連結與版控差異（R-*）、覆蓋率，`--gate` 另做強制結案預檢（G-01～G-14）。規則登錄於單一來源 `core/module-format.md`（`skills/adf-project-install/references/core-module-format.md`），改規則時同步工具與測試。manifest 欄位清單直接讀 `adf-feature-init/assets/manifest.yaml`，不另抄。由 `tests/module-check.test.mjs` 涵蓋。
@@ -44,10 +44,11 @@ node --test --test-name-pattern="rolls back" tests/update.test.mjs   # 單一測
 - `skills/adf-project-install/scripts/module-links.mjs`（v5.9.0）：模組關聯。解析 Module `design/design.md` 的 `### Module Links`（使用其他 Module 的功能；只由使用的一方記錄）與選填 `### Entry Points`（開放的功能與參數），`linkChecks` 供 `module-check.mjs` 做 `X-01～X-11`（ERROR 併入 `G-01`；`PENDING`＝目標尚未移轉，併入 `G-05` 為 `HUMAN`；其他 Module 的 ID 以 `checkModule(..., {links: false, ...})` 取得避免遞迴）。欄位與代碼只定義在 `LINK_FIELDS`／`ENTRY_FIELDS`／`X_CODES`，`core/module-format.md` 11.2～11.4 表與 Design 範本表頭由 validate 比對。`report.mjs` 讀它產生 `modules[].links`，`moduleGraph`（自足函式，注入畫面）產生「模組關聯」頁與 Excel。由 `tests/module-links.test.mjs` 涵蓋。
 - `skills/adf-tech/scripts/open.mjs`（v5.9.0）：以系統預設瀏覽器開啟 `adf-tech/assets/site/` 的本地教學網站（`--page index|flows`、`--no-open`／`ADF_NO_OPEN`／`CI` 只印 `file://` 網址；不經 shell、不連 GitHub、不寫檔）。`adf-tech` 與 `adf-report` 一樣 `disable-model-invocation: true`。由 `tests/tech.test.mjs` 涵蓋。
 - `skills/adf-project-install/scripts/rule-inventory.mjs`（v5.9.0）：規則自動化與標準盤點工具（完全唯讀）。匯入 `standards-impact.mjs`（`readStandards`、`STD_ID`）、`hooks.mjs`（`loadHooks`、`commandFor`、`launcher`、`safeInside`）與 `module-check.mjs`（`tables`、`parseYaml`），輸出規範覆蓋矩陣（`ENFORCED`／`PARTIAL`／`UNCOVERED`）、跨 Module 規則索引與關鍵詞分桶、技術棧與 CI `--gate`／`CODEOWNERS` 缺口（`--json`，`tool: adf-rule-inventory`，format 1），供 `adf-rule-automation` 使用。規格在 `core/module-format.md` 8.7，由 `tests/rule-inventory.test.mjs` 涵蓋。
+- `skills/adf-project-install/scripts/autopilot.mjs`、`decisions.mjs`（v5.9.0）：自動駕駛（`adf-autopilot`）。`autopilot.mjs` 是調度狀態機（`start`／`status`／`next`／`handoff`／`decide`／`record`／`packet`／`apply-review`），任務、交接檔與審查包在專案 `.adf/autopilot/runs/<run>/`（`plan.json` 只由工具寫入），只改 manifest 的 `status.*`（`provisional`／`done`／`pending`）與 Module 的 `decisions/<work_item.id>.md`。`decisions.mjs` 讀寫決策紀錄（`DEC-*`），由 `module-check.mjs` 匯入做 `P-01～P-05` 與 `G-15`；欄位與代碼只定義在 `DEC_FIELDS`／`P_CODES`，`core/module-format.md` 14.3／14.4 表與範本 `adf-autopilot/assets/decisions.md` 表頭由 validate 比對；policy 預設值直接讀 `adf-autopilot/assets/policy.yaml`。決策分級（D0～D4）與自動升級規則只寫在第 14 節與 `decide`。由 `tests/autopilot.test.mjs` 涵蓋。
 - `scripts/init.js`、`doctor.js` 僅為唯讀相容入口，不是安裝器。
 
 ### 版本號出現的位置（升版時全部要改）
-`package.json`、`resources.json`（`version`，必要時 `compatible_tool_versions`）、37 支 `skills/*/references/release.json`、四支安裝／更新腳本的預設 `v<版本>`、README、`docs/releases/<版本>.md`、`docs/upgrades/` SOP，以及操作台網站。
+`package.json`、`resources.json`（`version`，必要時 `compatible_tool_versions`）、38 支 `skills/*/references/release.json`、四支安裝／更新腳本的預設 `v<版本>`、README、`docs/releases/<版本>.md`、`docs/upgrades/` SOP，以及操作台網站。
 
 ## 異動需同步更新網站
 

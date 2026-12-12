@@ -259,6 +259,14 @@
     "template/hooks/tools/adf/hooks/mybatis-dollar.mjs": {
       "skill": "adf-project-install",
       "path": "assets/hooks/tools/adf/hooks/mybatis-dollar.mjs"
+    },
+    "template/autopilot/policy.yaml": {
+      "skill": "adf-autopilot",
+      "path": "assets/policy.yaml"
+    },
+    "template/autopilot/decisions.md": {
+      "skill": "adf-autopilot",
+      "path": "assets/decisions.md"
     }
   },
   "legacy_template_hashes": {
