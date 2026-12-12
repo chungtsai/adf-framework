@@ -38,6 +38,7 @@ description: 讀取目前 Work Item 的變更紀錄（work_item.changes）、影
 3. **整理本次說明與影響範圍**：依 Requirement、`behavior.approved_changes` 與 `design.md` 寫出變更目的與新增／修改／刪除清單；依 manifest `impact` 與 `design.md` 列出受影響的畫面、API、資料表或批次，並列出明確未受影響的部分。`impact` 為 `unknown` 時標記 `REVIEW_REQUIRED`。
 4. **產生功能驗收項目（AC-001 起）**：範圍內每個使用者可感知的 `FS-*` 一項；沒有 `FS-*` 的 `REQ-*`／`BR-*`／`VAL-*`／`UI-*` 各一項。操作步驟取自 `FS-*`，預期結果取自已核准的 Requirement／Rule；附上對應 `TC-*` 與 Traceability 記錄的目前結果。刪除的行為寫成「確認已不再發生」。
 5. **產生回歸項目（AC-101 起）**：`behavior.preserve` 每一項一個；受影響範圍內、本次未修改但共用同一畫面或元件的既有 `FS-*` 各一項。
+   - 本 Work Item 有自動駕駛的決策紀錄（`decisions/<work_item.id>.md`，`core/module-format.md` 第 14 節）時，在清單另列「AI 決定、Human 已確認」的 `DEC-*`（`CONFIRMED`、`OVERRIDDEN`）與其影響 ID，讓驗收者確認決定已正確反映；仍有 `AUTO` 或 `DEFERRED` 時標記 `REVIEW_REQUIRED`。
 6. **列出未解決項目並寫檔**：`blockers`、狀態為 `UNKNOWN`／`REVIEW_REQUIRED`／`CONFLICT` 的相關 ID、步驟 2 的差異不一致、對應測試未通過的項目。依 `template/verification/acceptance.md` 寫入 `verification/acceptance-<work_item.id>.md`，manifest `status.verification.acceptance` 設為 `in_review`，回覆中列出驗收項目數與未解決項目。
 7. **回收結果**：讀取 Human 填寫的「結果」與「簽核」：
    - 簽核結論為 `通過`，且所有項目為 `通過` 或有理由的 `不適用`、沒有未解決項目 → `status.verification.acceptance: passed`。

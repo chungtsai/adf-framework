@@ -1,0 +1,304 @@
+// ADF 自動駕駛（skills/adf-project-install/scripts/autopilot.mjs、decisions.mjs）與 P-01～P-05、G-15，依 core/module-format.md 第 14 節。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {start, next, handoff, decide, record, packet, applyReview, status, setYamlScalar, loadPolicy, parseReport, REPORT_MARKER, AP_DIR, POLICY_TEMPLATE}
+  from '../skills/adf-project-install/scripts/autopilot.mjs';
+import {decisionChecks, parseDecisions, appendDecision, nextDecisionId, P_CODES, DEC_FIELDS} from '../skills/adf-project-install/scripts/decisions.mjs';
+import {checkModule, parseYaml} from '../skills/adf-project-install/scripts/module-check.mjs';
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const cli = path.join(repo, 'skills/adf-project-install/scripts/autopilot.mjs');
+const template = fs.readFileSync(path.join(repo, 'skills/adf-feature-init/assets/manifest.yaml'), 'utf8');
+const write = (r, p, c) => { fs.mkdirSync(path.dirname(path.join(r, p)), {recursive: true}); fs.writeFileSync(path.join(r, p), c); };
+const read = (r, p) => fs.readFileSync(path.join(r, p), 'utf8');
+
+// 只留 analysis、specification、standards、design 四個 Stage（其他標 not_applicable），讓流程短一點
+const SHORT = ['prototype:\n    status: pending', 'backend: pending', 'frontend: pending', 'test_generation: pending', 'execution: pending', 'traceability: pending'];
+function manifest(id, {type = 'NEW', short = true, edits = []} = {}) {
+  let s = template.replace(/CHANGE_ME/g, id).replace('type: NEW', `type: ${type}`);
+  if (short) for (const x of SHORT) s = s.replace(x, x.replace('pending', 'not_applicable'));
+  return edits.reduce((t, [a, b]) => t.replace(a, b), s);
+}
+function project(t, modules = {alpha: {}}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'adf-autopilot-'));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  for (const [id, o] of Object.entries(modules)) write(root, `modules/${id}/manifest.yaml`, manifest(id, o));
+  return root;
+}
+const plan = root => JSON.parse(fs.readFileSync(path.join(root, AP_DIR, 'runs', status(root).run, 'plan.json'), 'utf8'));
+const stageOf = (root, mod, key) => key.split('.').reduce((o, k) => o?.[k], parseYaml(read(root, `modules/${mod}/manifest.yaml`)).status);
+
+/** 模擬子代理：把 manifest 的 Stage 標 done，在交接檔填回報 */
+function finish(root, task, {result = 'DONE', mark = true, needs = null, note = '完成'} = {}) {
+  const t = plan(root).tasks.find(x => x.id === task);
+  if (mark && result === 'DONE') {
+    const f = path.join(root, `modules/${t.module}/manifest.yaml`);
+    fs.writeFileSync(f, setYamlScalar(fs.readFileSync(f, 'utf8'), `status.${t.stage}`, 'done'));
+  }
+  const h = path.join(root, AP_DIR, 'runs', plan(root).run, 'handoff', `${task}.md`);
+  const text = fs.readFileSync(h, 'utf8');
+  fs.writeFileSync(h, text.slice(0, text.lastIndexOf(REPORT_MARKER)) + `${REPORT_MARKER}\n\`\`\`yaml\nresult: ${result}\nneeds_approval: ${needs ?? ''}\nchanged: []\nblocked_reason: 測試\nnote: ${note}\n\`\`\`\n`);
+  return record(root, task);
+}
+function answer(root, answers) {
+  const p = path.join(root, AP_DIR, 'runs', plan(root).run, 'review-packet.md');
+  const text = fs.readFileSync(p, 'utf8');
+  fs.writeFileSync(p, text.replace(/```yaml\nanswers:[\s\S]*```\s*$/, `\`\`\`yaml\nanswers:\n${Object.entries(answers).map(([k, v]) => `  ${k}: ${JSON.stringify(v)}`).join('\n')}\n\`\`\`\n`));
+  return applyReview(root);
+}
+
+test('start：只為未完成的 Stage 建任務，依 Work Type 選 Skill，同時只能有一個進行中的 run', t => {
+  const root = project(t, {alpha: {edits: [['analysis: pending', 'analysis: done']]}, mig: {type: 'MIGRATION'}});
+  const p = start(root, {goal: '測試', modules: ['alpha', 'mig']});
+  assert.deepEqual(p.tasks.filter(x => x.module === 'alpha').map(x => x.stage), ['specification', 'standards', 'design']);
+  assert.equal(p.tasks.find(x => x.module === 'mig' && x.stage === 'analysis').skill, 'adf-legacy-analysis');
+  assert.deepEqual(p.tasks.find(x => x.module === 'alpha' && x.stage === 'standards').depends_on, ['T-001']);
+  assert.equal(p.tasks.find(x => x.stage === 'design').gate, true);
+  assert.ok(fs.existsSync(path.join(root, AP_DIR, 'runs', p.run, 'progress.md')));
+  assert.throws(() => start(root, {goal: 'x', modules: ['alpha']}), /已有進行中的自動駕駛/);
+});
+
+test('start：Work Item 尚未建立時拒絕', t => {
+  const root = project(t, {});
+  write(root, 'modules/raw/manifest.yaml', template);
+  assert.throws(() => start(root, {goal: 'x', modules: ['raw']}), /work_item\.id 尚未填寫/);
+});
+
+test('next／handoff：同一個 Module 一次一個任務、不同 Module 並行，先行深度限制往下做幾個 Stage', t => {
+  const root = project(t, {alpha: {}, beta: {}});
+  write(root, `${AP_DIR}/policy.yaml`, POLICY_TEMPLATE.replace('provisional_depth: 2', 'provisional_depth: 1'));
+  start(root, {goal: 'g', modules: ['alpha', 'beta']});
+  assert.deepEqual(next(root).tasks.map(x => x.id), ['T-001', 'T-005']);
+  handoff(root, 'T-001');
+  assert.throws(() => handoff(root, 'T-002'), /上游尚未完成/);
+  assert.deepEqual(next(root).tasks.map(x => x.id), ['T-005']);
+  assert.equal(finish(root, 'T-001').status, 'PROVISIONAL');      // analysis 是 Human Gate
+  assert.equal(stageOf(root, 'alpha', 'analysis'), 'provisional');
+  handoff(root, 'T-002');
+  assert.equal(finish(root, 'T-002').status, 'PROVISIONAL');      // specification 是 Gate
+  // T-003（standards）上游已有 2 個先行，超過 provisional_depth: 1
+  assert.ok(!next(root).tasks.some(x => x.id === 'T-003'));
+  assert.throws(() => handoff(root, 'T-003'), /先行深度/);
+});
+
+test('record：回報格式錯誤或 manifest 未更新算失敗，達 retry 次數標 FAILED，其他 Module 繼續', t => {
+  const root = project(t, {alpha: {}, beta: {}});
+  start(root, {goal: 'g', modules: ['alpha', 'beta']});
+  handoff(root, 'T-001');
+  const r1 = record(root, 'T-001');                               // 子代理沒填回報
+  assert.equal(r1.status, 'TODO');
+  assert.match(r1.failure, /result 必須是/);
+  handoff(root, 'T-001');
+  const r2 = finish(root, 'T-001', {mark: false});                // 回報 DONE 但 manifest 沒改
+  assert.equal(r2.status, 'FAILED');
+  assert.match(r2.failure, /manifest status\.analysis 是 pending/);
+  assert.deepEqual(next(root).tasks.map(x => x.id), ['T-005']);
+});
+
+test('record：module-check 的 ERROR 比開始時多時算失敗', t => {
+  const root = project(t);
+  start(root, {goal: 'g', modules: ['alpha']});
+  handoff(root, 'T-001');
+  write(root, 'modules/alpha/spec/requirements.md', '# R\n\n| ID | 名稱 | Status |\n|---|---|---|\n| REQ-1 | a | DRAFT |\n| REQ-1 | b | DRAFT |\n');
+  const r = finish(root, 'T-001');
+  assert.equal(r.status, 'TODO');
+  assert.match(r.failure, /ERROR 由 0 增加為/);
+});
+
+test('decide：依 policy 與 Evidence 自動升級，D3 與不允許自動決定的等級改為 DEFERRED', t => {
+  const root = project(t, {alpha: {edits: [['preserve: []', 'preserve: [BR-009]']]}});
+  write(root, `${AP_DIR}/policy.yaml`, POLICY_TEMPLATE.replace('MEDIUM: true', 'MEDIUM: false').replace('learned_overrides: []', 'learned_overrides: ["日期"]').replace('max_affected_ids: 10', 'max_affected_ids: 2'));
+  start(root, {goal: 'g', modules: ['alpha']});
+  handoff(root, 'T-001');
+  const base = {task: 'T-001', question: 'q', decision: 'A', evidence: 'x.java:1', stages: 'specification'};
+  assert.equal(decide(root, {...base, level: 'D1'}).status, 'AUTO');
+  const c = decide(root, {...base, level: 'D1', category: '日期'});
+  assert.deepEqual([c.level, c.status], ['D2', 'DEFERRED']);         // 曾被推翻的類別升一級；MEDIUM 不自動決定
+  assert.equal(decide(root, {...base, level: 'D1', conflict: true}).level, 'D2');
+  assert.equal(decide(root, {...base, level: 'D1', ids: 'REQ-1,REQ-2,REQ-3'}).level, 'D3');
+  assert.equal(decide(root, {...base, level: 'D1', ids: 'BR-009'}).level, 'D3');
+  const h = decide(root, {...base, level: 'D3', options: 'B'});
+  assert.equal(h.status, 'DEFERRED');
+  const rows = parseDecisions(read(root, 'modules/alpha/decisions/alpha.md')).rows.map(r => r.v);
+  assert.deepEqual(rows.map(r => r.id), ['DEC-001', 'DEC-002', 'DEC-003', 'DEC-004', 'DEC-005', 'DEC-006']);
+  assert.equal(rows[1].decision, '—');
+  assert.match(rows[1].options, /建議：A/);
+  assert.throws(() => decide(root, {...base, level: 'D0'}), /--level/);
+  // 決策紀錄本身格式正確
+  const dc = decisionChecks({dir: path.join(root, 'modules/alpha'), manifest: parseYaml(read(root, 'modules/alpha/manifest.yaml'))});
+  assert.deepEqual(dc.findings.filter(f => f.code !== 'P-03'), []);
+});
+
+test('D4：不可回復的動作讓任務 BLOCKED，自動駕駛停止並在審查包「必須先處理」列出', t => {
+  const root = project(t);
+  start(root, {goal: 'g', modules: ['alpha']});
+  handoff(root, 'T-001');
+  const d = decide(root, {task: 'T-001', level: 'D4', question: '刪除舊資料表', evidence: 'db.sql:3', stages: 'analysis'});
+  assert.equal(d.status, 'DEFERRED');
+  assert.match(d.instruction, /BLOCKED/);
+  const r = finish(root, 'T-001', {result: 'BLOCKED'});
+  assert.equal(r.status, 'BLOCKED');
+  assert.ok(r.stop);
+  assert.match(r.reason, /D4/);
+  assert.ok(next(root).stop);
+  packet(root);
+  const text = read(root, `${AP_DIR}/runs/${plan(root).run}/review-packet.md`);
+  assert.match(text, /## 1\. 必須先處理[\s\S]*T-001[\s\S]*DEC-001/);
+  const a = answer(root, {'T-001': 'RETRY: 不刪除，改為新增欄位', 'DEC-001': '不執行'});
+  assert.equal(plan(root).tasks[0].status, 'TODO');
+  assert.equal(plan(root).tasks[0].note, '不刪除，改為新增欄位');
+  assert.deepEqual(a.problems, []);
+});
+
+test('審查包與 apply-review：Gate 依序核准並帶動先行任務，推翻決策從最早受影響的 Stage 重做並記入 learned_overrides', t => {
+  const root = project(t);
+  start(root, {goal: 'g', modules: ['alpha']});
+  handoff(root, 'T-001');
+  decide(root, {task: 'T-001', level: 'D2', category: '狀態語意', question: 'D 的意思', decision: '停用', options: '刪除', evidence: 'A.java:1', stages: 'specification'});
+  decide(root, {task: 'T-001', level: 'D1', question: '格式', decision: 'YYYY/MM/DD', evidence: 'B.jsp:2', stages: 'specification'});
+  finish(root, 'T-001');
+  handoff(root, 'T-002'); finish(root, 'T-002');
+  handoff(root, 'T-003'); assert.equal(finish(root, 'T-003').status, 'PROVISIONAL'); // 非 Gate，但上游先行
+  assert.ok(next(root).stop);                                       // design 超過先行深度 2
+  const pk = packet(root);
+  assert.deepEqual(pk.counts, {stuck: 0, d4: 0, deferred: 0, gates: 2, d2: 1, d1: 1});
+  assert.throws(() => handoff(root, 'T-004'), /審查包等待 Human 回覆/);
+  // 只核准下游、不核准上游：不套用
+  let a = answer(root, {'T-002': 'APPROVE'});
+  assert.match(a.problems[0], /上游 T-001 尚未核准/);
+  packet(root);
+  a = answer(root, {'T-001': 'APPROVE', 'T-002': 'APPROVE', D1_ALL: 'ACCEPT', 'DEC-001': 'ACCEPT'});
+  assert.deepEqual(plan(root).tasks.map(x => x.status), ['DONE', 'DONE', 'DONE', 'TODO']);
+  assert.equal(stageOf(root, 'alpha', 'standards'), 'done');
+  assert.deepEqual(parseDecisions(read(root, 'modules/alpha/decisions/alpha.md')).rows.map(r => r.v.status), ['CONFIRMED', 'CONFIRMED']);
+  assert.equal(a.state, 'ACTIVE');
+  // design 完成後推翻一個新的 D2：從受影響的 specification 起重做
+  handoff(root, 'T-004');
+  decide(root, {task: 'T-004', level: 'D2', category: '排序', question: '預設排序', decision: '日期', options: '編號', evidence: 'C.java:3', stages: 'specification,design'});
+  finish(root, 'T-004');
+  packet(root);
+  a = answer(root, {'T-004': 'APPROVE', 'DEC-003': 'OVERRIDE: 編號'});
+  assert.deepEqual(plan(root).tasks.map(x => x.status), ['DONE', 'TODO', 'TODO', 'TODO']);
+  assert.match(plan(root).tasks[1].note, /DEC-003 被 Human 推翻，改為：編號/);
+  assert.equal(stageOf(root, 'alpha', 'specification'), 'pending');
+  const row = parseDecisions(read(root, 'modules/alpha/decisions/alpha.md')).rows.at(-1).v;
+  assert.deepEqual([row.status, row.decision, row.original, row.decider], ['OVERRIDDEN', '編號', '日期', 'HUMAN']);
+  assert.deepEqual(loadPolicy(root).policy.learned_overrides, ['排序']);
+  assert.equal(next(root).stop, false);                              // policy 由 apply-review 更新，不視為被竄改
+  assert.ok(fs.readdirSync(path.join(root, AP_DIR, 'runs', plan(root).run)).some(f => f.endsWith('.applied.md')));
+});
+
+test('apply-review：CHANGES 退回 Gate 並重做下游；D3 由 Human 決定後任務恢復', t => {
+  const root = project(t);
+  start(root, {goal: 'g', modules: ['alpha']});
+  handoff(root, 'T-001');
+  decide(root, {task: 'T-001', level: 'D3', question: '金額進位', options: '四捨五入；無條件捨去', evidence: 'Fee.java:9', stages: 'analysis'});
+  assert.equal(finish(root, 'T-001').status, 'DEFERRED');
+  assert.equal(stageOf(root, 'alpha', 'analysis'), 'pending');
+  assert.ok(next(root).stop);
+  packet(root);
+  answer(root, {'DEC-001': '四捨五入'});
+  assert.equal(plan(root).tasks[0].status, 'TODO');
+  assert.match(plan(root).tasks[0].note, /DEC-001＝四捨五入/);
+  handoff(root, 'T-001'); finish(root, 'T-001');
+  handoff(root, 'T-002'); finish(root, 'T-002');
+  packet(root);
+  answer(root, {'T-001': 'CHANGES: 補上退款情境'});
+  assert.deepEqual(plan(root).tasks.map(x => x.status).slice(0, 2), ['TODO', 'TODO']);
+  assert.equal(plan(root).tasks[0].note, 'Human 要求修改：補上退款情境');
+  assert.match(read(root, `${AP_DIR}/runs/${plan(root).run}/handoff/T-001.md`), /DEC-001/);
+  handoff(root, 'T-001');
+  assert.match(read(root, `${AP_DIR}/runs/${plan(root).run}/handoff/T-001.md`), /本次重做原因（Human 回覆）\*\*：Human 要求修改：補上退款情境/);
+});
+
+test('policy.yaml 在執行中被修改時停止', t => {
+  const root = project(t);
+  start(root, {goal: 'g', modules: ['alpha']});
+  write(root, `${AP_DIR}/policy.yaml`, POLICY_TEMPLATE.replace('provisional_depth: 2', 'provisional_depth: 9'));
+  assert.match(next(root).reason, /policy\.yaml 在執行中被修改/);
+  assert.throws(() => handoff(root, 'T-001'), /policy\.yaml/);
+});
+
+test('全部任務完成時 run 結束，下一步交 Human 驗收與結案', t => {
+  const root = project(t, {alpha: {short: true, edits: [['analysis: pending', 'analysis: done'], ['specification: pending', 'specification: done'], ['design: pending', 'design: done']]}});
+  start(root, {goal: 'g', modules: ['alpha']});
+  handoff(root, 'T-001');
+  assert.equal(finish(root, 'T-001').status, 'DONE');               // standards 不是 Gate、上游都已完成
+  const n = next(root);
+  assert.ok(n.done);
+  assert.match(n.reason, /adf-acceptance-checklist/);
+  assert.equal(status(root).state, 'DONE');
+  assert.doesNotThrow(() => start(root, {goal: '下一輪', modules: ['alpha']}));
+});
+
+test('setYamlScalar：只改指定欄位並保留註解；parseReport 檢查回報格式', () => {
+  const y = 'status:\n  analysis: pending   # 註解\n  prototype:\n    status: pending\n    reason: null\nreview:\n  status: IN_PROGRESS\n';
+  const out = setYamlScalar(setYamlScalar(y, 'status.analysis', 'done'), 'status.prototype.status', 'provisional');
+  assert.equal(out, y.replace('analysis: pending', 'analysis: done').replace('    status: pending', '    status: provisional'));
+  assert.throws(() => setYamlScalar(y, 'status.nothing', 'x'), /找不到/);
+  assert.match(parseReport('沒有').error, /回報標記/);
+  assert.match(parseReport(`${REPORT_MARKER}\n\`\`\`yaml\nresult: OK\n\`\`\``).error, /result 必須是/);
+  assert.equal(parseReport(`${REPORT_MARKER}\n\`\`\`yaml\nresult: DONE\nnote: x\n\`\`\``).report.result, 'DONE');
+});
+
+test('module-check：P-01～P-05 與 G-15（未使用、先行、AUTO、全部確認）', t => {
+  const root = project(t);
+  const dir = path.join(root, 'modules/alpha');
+  const gate = () => checkModule(dir, {project: root, git: false, gate: true});
+  const g15 = r => r.gate.gates.find(g => g.id === 'G-15');
+  assert.equal(g15(gate()).state, 'NOT_APPLICABLE');
+  write(root, 'modules/alpha/spec/requirements.md', '# R\n\n| ID | 名稱 | Status |\n|---|---|---|\n| REQ-001 | 依 DEC-001、DEC-009 | DRAFT |\n| REQ-002 | x | REMOVED |\n');
+  const row = (o = {}) => ({level: 'D2', question: 'q', decision: 'A', evidence: 'e', stages: 'specification', decider: 'AI', status: 'AUTO', task: 'T-001', ...o});
+  appendDecision(dir, 'alpha', row({ids: 'REQ-001'}));
+  let r = gate();
+  assert.deepEqual([g15(r).state, r.findings.filter(f => f.code.startsWith('P-')).map(f => `${f.code}:${f.id}`)], ['HUMAN', ['P-02:DEC-009']]);
+  appendDecision(dir, 'alpha', row({level: 'D3', decider: 'AI', status: 'CONFIRMED', ids: 'REQ-002, REQ-404'}));   // P-04、P-03×2
+  appendDecision(dir, 'alpha', row({status: 'OVERRIDDEN', decider: 'HUMAN'}));                                      // P-05：缺原決定
+  appendDecision(dir, 'alpha', row({status: 'DEFERRED', decider: '', level: 'D3'}));                                // P-05：DEFERRED 有決定
+  appendDecision(dir, 'alpha', row({level: 'D9', id: 'DEC-001'}));                                                  // P-01：重複
+  r = gate();
+  const codes = r.findings.filter(f => f.code.startsWith('P-')).map(f => f.code).sort();
+  assert.deepEqual(codes, ['P-01', 'P-02', 'P-03', 'P-03', 'P-04', 'P-05', 'P-05']);
+  assert.equal(g15(r).state, 'BLOCKED');                                 // DEFERRED
+  assert.equal(r.gate.gates.find(g => g.id === 'G-01').state, 'BLOCKED');  // P-* ERROR 併入 G-01
+  assert.equal(nextDecisionId(dir), 'DEC-005');
+  // 全部確認：G-15 PASS；provisional Stage：BLOCKED
+  fs.rmSync(path.join(dir, 'decisions'), {recursive: true});
+  appendDecision(dir, 'alpha', row({status: 'CONFIRMED'}));
+  write(root, 'modules/alpha/spec/requirements.md', '# R\n');
+  assert.equal(g15(gate()).state, 'PASS');
+  const f = path.join(dir, 'manifest.yaml');
+  fs.writeFileSync(f, setYamlScalar(fs.readFileSync(f, 'utf8'), 'status.design', 'provisional'));
+  r = gate();
+  assert.equal(g15(r).state, 'BLOCKED');
+  assert.match(g15(r).reasons.join(), /status\.design/);
+  assert.ok(!r.findings.some(x => x.code === 'M-05'));                 // provisional 是允許的 Stage 狀態
+});
+
+test('P_CODES 與欄位定義：表頭由 DEC_FIELDS 產生，必要欄位都有說明', () => {
+  assert.deepEqual(Object.keys(P_CODES), ['P-01', 'P-02', 'P-03', 'P-04', 'P-05']);
+  assert.ok(DEC_FIELDS.every(f => f.desc));
+  const p = parseDecisions(`| ${DEC_FIELDS.map(f => f.name).join(' | ')} |\n|${DEC_FIELDS.map(() => '---').join('|')}|\n`);
+  assert.deepEqual(p.problems, []);
+});
+
+test('CLI：exit code 0／3／2 與 --json', t => {
+  const root = project(t);
+  const run = (...a) => spawnSync(process.execPath, [cli, ...a], {encoding: 'utf8', windowsHide: true});
+  assert.equal(run('start', root, '--goal', 'g', '--module', 'alpha', '--json').status, 0);
+  const n = run('next', root, '--json');
+  assert.equal(n.status, 0);
+  assert.equal(JSON.parse(n.stdout).tasks[0].id, 'T-001');
+  assert.equal(run('handoff', root, 'T-001').status, 0);
+  const d = run('decide', root, '--task', 'T-001', '--level', 'D4', '--question', '部署', '--evidence', 'x', '--stages', 'analysis', '--json');
+  assert.equal(d.status, 3);
+  assert.equal(JSON.parse(d.stdout).status, 'DEFERRED');
+  assert.equal(run('next', path.join(root, 'nope')).status, 2);
+  assert.equal(run('bogus', root).status, 2);
+  assert.match(run('status', root).stdout, /自動駕駛進度/);
+});

@@ -71,7 +71,7 @@
 - `traceability.md` 的 `Result`：`PASS`、`FAIL`、`NOT_RUN`、`BLOCKED`。
 - `comparison.md` 的 `分類`：`PASS`、`MIGRATION_DEFECT`、`APPROVED_BEHAVIOR_CHANGE`、`SPEC_GAP`、`LEGACY_UNKNOWN`、`TEST_DATA_PROBLEM`、`REVIEW_REQUIRED`。
 - `acceptance-*.md` 的 `結果`：`待驗收`、`通過`、`不通過`、`不適用`（`不適用` 時備註必填）。
-- `manifest.yaml` 的 `status.*`：`pending`、`done`／`passed`（同義皆算完成）、`not_applicable`；`in_review` 與 `failed` 僅用於 `status.verification.acceptance`。
+- `manifest.yaml` 的 `status.*`：`pending`、`done`／`passed`（同義皆算完成）、`not_applicable`、`provisional`（自動駕駛先行、等待上游 Human 核准，不算完成，見第 14 節）；`in_review` 與 `failed` 僅用於 `status.verification.acceptance`。
 - `review.status`：`IN_PROGRESS`、`QUESTIONS_PENDING`、`READY_FOR_REVIEW`、`APPROVED`、`CHANGES_REQUESTED`。
 
 ## 4. 各 Artifact 表格規格（粗體為必要欄位）
@@ -99,7 +99,7 @@
 ### 6.1 執行方式
 ```bash
 node <skill-root>/scripts/module-check.mjs modules/<module-id>          # 產出階段自檢與覆蓋率
-node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate   # 結案預檢（G-01～G-14）
+node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate   # 結案預檢（G-01～G-15）
 node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate --no-rerun-hooks   # 唯讀預檢：不重新執行 Hook、不寫檔（adf-ask）
 node <skill-root>/scripts/module-check.mjs modules/<module-id> --json   # 機器可讀 JSON（format 1）
 node <skill-root>/scripts/standards-impact.mjs <project> [--standard <ID>]   # 規範對所有 Module 的影響（第 9 節）
@@ -113,7 +113,7 @@ node <skill-root>/scripts/standards-impact.mjs <project> [--standard <ID>]   # �
 - **模組關聯（`X-01～X-11`）**：見第 11 節；`design/design.md` 沒有 `### Module Links`／`### Entry Points` 時只檢查其他 Module 是否在等待或使用本 Module 本次變更的功能。
 - **測試報告與 E2E（`T-01～T-12`）**：見第 12 節；檢查 `verification/test-report-<work_item.id>.md` 的存在性、格式、有效證據、禁止編譯充數、產品 E2E 必要測試、證據檔案（log／圖片／報告）實體存在與內容說明，以及 `TC-*`／`traceability.md` 一致性。
 - **覆蓋率**：計算 Requirement、Rule（BR/VAL/Q/UI）、Scenario、本次變更、Legacy 行為、驗收、執行結果；只計已核准（`APPROVED`/`VERIFIED`）TC；分母為 0 寫「不適用」，百分比無條件捨去。
-- **結案預檢（`G-01～G-14`）**：依序檢查格式與連結、Review/Approval、Blockers、Stage 狀態、未定案項目（含等待移轉的模組關聯，11.5）、測試執行結果、Traceability、Legacy 比對（含比對依據的 `MIG-*` 版本，`S-07`／`S-08`）、Functional Scenario、規格書、驗收、Standards 適用性與版本（`CONFLICT` 與 `S-01～S-06`、`S-09`）、專案自訂 Hook、測試報告與 E2E 驗證。`G-01` 不計 `H-*`（由 `G-13` 判定）與 `T-*`（由 `G-14` 判定）。
+- **結案預檢（`G-01～G-15`）**：依序檢查格式與連結、Review/Approval、Blockers、Stage 狀態、未定案項目（含等待移轉的模組關聯，11.5）、測試執行結果、Traceability、Legacy 比對（含比對依據的 `MIG-*` 版本，`S-07`／`S-08`）、Functional Scenario、規格書、驗收、Standards 適用性與版本（`CONFLICT` 與 `S-01～S-06`、`S-09`）、專案自訂 Hook、測試報告與 E2E 驗證、自動駕駛決策與先行 Stage（第 14 節）。`G-01` 不計 `H-*`（由 `G-13` 判定）與 `T-*`（由 `G-14` 判定）。
 
 ### 6.2 強制檢核與 Exit Code 處置
 
@@ -132,11 +132,11 @@ node <skill-root>/scripts/standards-impact.mjs <project> [--standard <ID>]   # �
 | --- | --- | --- | --- |
 | **A 類：純格式／寫法問題** | `L-01～L-03`、`L-06`、`L-13`、`L-14`、`L-15`、`L-16`、`M-01`、`H-01～H-03`、`S-02`、`X-01`、`X-02`、`X-06`、`T-02`、`T-03`、`T-04`、殘留範本範例列 | 內容與行為未變時直接修正排版、補標題欄或刪範例列；依 `core/invariants.md` 不登記 `work_item.changes`，不撤銷核准。 | 不得藉格式修正偷改需求或預期行為；補 `L-15` 名稱與 `L-16` 步驟只能整理該 TC 既有欄位與所屬 FS 已寫的目的與操作，不得改變 `Expected Result`，寫不出來的交 Human 確認。 |
 | **B 類：追溯／紀錄未對齊** | `L-10`、`R-02`、`R-04`、`R-05`、`R-08`、`M-06`、`M-07`、`H-06`、`H-07`、`H-08`、`S-05`、`S-06`、`X-07`、`X-10`、`X-11`、`T-09`、`T-10` | 依可查證證據對齊並填寫 `Evidence` 欄；`R-05` 維持 `REVIEW_REQUIRED` 交 Human 確認。已完成 Module 走 Documentation Retrofit CHANGE。 | 嚴禁將舊列單一 Result 複製給拆開的多個 TC（查無證據填 `NOT_RUN`）；不得自動修正 `changes` 掩蓋 `R-05`。 |
-| **C 類：實質缺漏／合規風險** | `L-08`、`L-09`、`R-01`、`R-03`、`R-06`、`R-09`、`H-04`、`H-05`、`H-09`、`H-10`、`H-12`、`S-01`、`S-03`、`S-04`、`S-07`、`S-08`、`S-09`、`X-03`、`X-04`、`X-05`、`X-08`、`X-09`、`T-01`、`T-05`、`T-06`、`T-07`、`T-08`、`T-11`、`T-12`、`G-02/G-05/G-06/G-11/G-13/G-14` | **強制阻擋**，退回對應 Skill 補測、移除 Secret、修正 SQL 或補齊 Q&A，重走對應 Human Gate。 | 嚴禁刪列洗綠報告（刪除須保留列並標 `REMOVED`）；嚴禁弱化 Expected Result。 |
+| **C 類：實質缺漏／合規風險** | `L-08`、`L-09`、`R-01`、`R-03`、`R-06`、`R-09`、`H-04`、`H-05`、`H-09`、`H-10`、`H-12`、`S-01`、`S-03`、`S-04`、`S-07`、`S-08`、`S-09`、`X-03`、`X-04`、`X-05`、`X-08`、`X-09`、`T-01`、`T-05`、`T-06`、`T-07`、`T-08`、`T-11`、`T-12`、`P-04`、`G-02/G-05/G-06/G-11/G-13/G-14/G-15` | **強制阻擋**，退回對應 Skill 補測、移除 Secret、修正 SQL 或補齊 Q&A，重走對應 Human Gate。 | 嚴禁刪列洗綠報告（刪除須保留列並標 `REMOVED`）；嚴禁弱化 Expected Result。 |
 
 ### 既有 Module 的漸進轉換
 - **新建 Module**：套用無範例列範本，各 Stage 自檢，結案前 `--gate` 不得為 `BLOCKED`。
-- **升版前 Active Work Item**：缺 5.5.0 欄位維持 `INFO`/`HUMAN`；A 類格式債務可經 Human 以「有條件通過」記入 `blockers` 轉後續 `CHANGE`，但 **`L-08`、`L-09`、`G-02`、`G-05`、`G-06`、`G-13`、`G-14` 一律不得豁免**（個別 Hook 的例外只能經 `WAIVED` 由 Human 核准；`T-06` 不得以編譯充當測試通過、`T-08` 產品 E2E 必要規則不得由 AI 自行豁免、`T-11` 不得以不存在檔案／空檔／偽造圖片充當證據）。
+- **升版前 Active Work Item**：缺 5.5.0 欄位維持 `INFO`/`HUMAN`；A 類格式債務可經 Human 以「有條件通過」記入 `blockers` 轉後續 `CHANGE`，但 **`L-08`、`L-09`、`G-02`、`G-05`、`G-06`、`G-13`、`G-14`、`G-15` 一律不得豁免**（個別 Hook 的例外只能經 `WAIVED` 由 Human 核准；`T-06` 不得以編譯充當測試通過、`T-08` 產品 E2E 必要規則不得由 AI 自行豁免、`T-11` 不得以不存在檔案／空檔／偽造圖片充當證據）。
 - **已完成歷史 Module**：採「碰到才轉換（Touch-to-Migrate）」，維持既有核准不動，下次 `CHANGE` 修改該檔時順手正規化；或另開 **Documentation Retrofit CHANGE**（`behavior.change_allowed: false`），依序採信 `comparison.md`、自動化測試報告（含 TC ID）、測試管理系統紀錄、Human 簽核紀錄拆列並填入 `Evidence`，查無紀錄填 `NOT_RUN`，經 Traceability Human Gate 確認完成。
 
 ## 8. 專案自訂 Hook（v5.8.0 起）
@@ -358,13 +358,13 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 ### 10.3 畫面
 
 - **頁首**：資料時間與相對時間（超過 24 小時標示「可能已過時」）、標籤、來源、git commit；版本選單（切換後整個畫面換成該版本，記在網址 `#view@<id>`）；「更新資料」按鈕（只在伺服器模式可用，只重算有變化的 Module）與「完整重算」按鈕（有資料後顯示，10.9）；「匯出 Excel」按鈕（10.7）。
-- **總覽／Module 進度／Module 詳細／網站地圖**：沿用 v5.8.0 的內容（Stage 流程、Review、Blockers、覆蓋率、測試執行、`G-01～G-14`、ID 狀態分布、檢查發現、檔案清單）。Module 詳細另有「資料表（Table Usage）」與「追溯圖」連結。Work Type 不需要的檔案不存在時，檔案清單標示「<Work Type> 不需要」而不是「尚未建立」，覆蓋率分母為 0 時同樣標示（`report.mjs` 的 `NOT_NEEDED`：MIGRATION 不需要 `spec/requirements.md` 與 Requirement 覆蓋率；NEW／CHANGE 不需要 `analysis/legacy-behavior.md`、`verification/comparison.md`）；檔案已存在時照常列出。
+- **總覽／Module 進度／Module 詳細／網站地圖**：沿用 v5.8.0 的內容（Stage 流程、Review、Blockers、覆蓋率、測試執行、`G-01～G-15`、ID 狀態分布、檢查發現、檔案清單）。Module 詳細另有「資料表（Table Usage）」與「追溯圖」連結。Work Type 不需要的檔案不存在時，檔案清單標示「<Work Type> 不需要」而不是「尚未建立」，覆蓋率分母為 0 時同樣標示（`report.mjs` 的 `NOT_NEEDED`：MIGRATION 不需要 `spec/requirements.md` 與 Requirement 覆蓋率；NEW／CHANGE 不需要 `analysis/legacy-behavior.md`、`verification/comparison.md`）；檔案已存在時照常列出。
 - **追溯圖**：需求與測試的連結圖，見 10.6。
 - **模組關聯**：Module 之間的關聯圖與「被誰使用」，見 10.8；Module 詳細另有「模組關聯」區塊。
 - **資料表**：資料表與 Module 雙向查詢與 CRUD 矩陣，見 10.5。
 - **比較**：選基準 A 與比較 B（預設最新與前一份），顯示總覽數字的增減（Stage 完成 %、完成 Stage 數、結案預檢各結論、錯誤、警告、Blockers；改善綠、退步紅，另有 ▲▼ 與文字）、結案預檢分布與結論變化、各 Stage 完成度、Module 差異（新增／移除／有變化；完成或退回的 Stage、Gate 狀態、覆蓋率、檢查發現增減）、新出現與已解決的檢查發現（以等級＋代碼＋檔案＋訊息比對，不用行號）。比較邏輯只有 `report.mjs` 的 `compareReports` 一份，由畫面注入使用。
 - **趨勢**：整體 Stage 完成 %、結案預檢分布、錯誤／警告／Blockers、單一 Module 進度；點任一點切換到該版本；資料清單可直接「與前一份比較」。圖表為內嵌 SVG，離線可用。
-- **Stage 進度**：完成（`done`／`passed`）÷ 適用 Stage（排除 `not_applicable`），無條件捨去；`in_review` 顯示待簽核、`failed` 顯示不通過，都不算完成。覆蓋率與執行結果沿用第 6 節。
+- **Stage 進度**：完成（`done`／`passed`）÷ 適用 Stage（排除 `not_applicable`），無條件捨去；`in_review` 與 `provisional`（自動駕駛先行）顯示待簽核、`failed` 顯示不通過，都不算完成。覆蓋率與執行結果沿用第 6 節。
 - **下一步**：`--next <module>=<skill>` 由 `adf-report` 帶入 `adf-ask` 判斷的下一步（標示 adf-ask）；未提供時顯示工具提示（未解決問題 → Human Review；第一個未完成 Stage 的對應 Skill；各 Stage 完成 → `adf-development-complete`）。工具提示不取代 `adf-ask` 的判斷。
 
 ### 10.4 Exit Code
@@ -413,7 +413,7 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 | 總覽 | 專案、資料時間、標籤、commit、總數與結案預檢分布 |
 | Module | 每個 Module 的 Work Item、完成 %、目前 Stage、結案預檢、錯誤／警告／Blockers、下一步 |
 | Stage | Module × Stage 狀態 |
-| 結案預檢 | Module × `G-01～G-14` 的狀態與說明 |
+| 結案預檢 | Module × `G-01～G-15` 的狀態與說明 |
 | 覆蓋率 | Requirement、各 Rule、FS、本次變更、Legacy、驗收的涵蓋數與未涵蓋 ID |
 | 需求追溯 | 追溯圖的每個節點：類型、說明、狀態、上游、下游、相關測試、已核准數、是否缺口、執行結果、檔案位置 |
 | 追溯連結 | 追溯圖的每條連結（上游 ID → 下游 ID） |
@@ -673,3 +673,89 @@ Module 上傳到外部測試管理系統（HP ALM 等）時，由上傳工具（
 | `A-06` | 無法依 git 比對：不在版控內、`--no-git`、Commit 空白、`+dirty` 或找不到 commit | `INFO` |
 
 `A-*` 不併入任何結案預檢（`G-01` 只計 `ERROR`）：ALM 是否同步不影響 Module 能否結案。
+
+## 14. 自動駕駛：決策分級、決策紀錄與先行 Stage（v5.9.0 起，選用）
+
+`adf-autopilot` 連續執行多個 Stage 時，AI 依本節自行決定可回復的事項並留下紀錄，Human Gate 延後到一份批次審查包，**不取消**。工具：`adf-project-install/scripts/autopilot.mjs`（調度狀態機）與 `decisions.mjs`（決策紀錄，由 `module-check.mjs` 匯入做 `P-01～P-05` 與 `G-15`）。沒有使用自動駕駛的 Module 檢查結果不變（`G-15` 為 `NOT_APPLICABLE`）。
+
+### 14.1 原則
+
+- **AI 不能自行核准**：Human Gate 的 Stage 與上游尚未核准的 Stage 標 `provisional`（先行），只有 Human 在審查包核准後才改為 `done`；`provisional` 不算完成（`G-04`、`G-15` 阻擋結案，報表顯示為等待簽核）。
+- **每個 AI 決定都有紀錄且可推翻**：寫在 Module 的 `decisions/<work_item.id>.md`（`DEC-*`，Module 內連續編號），記錄 Evidence、影響 ID 與影響 Stage；受影響的 Artifact 列在說明中寫「依 DEC-xxx」。Human 推翻時從最早受影響的 Stage 重做。
+- **狀態在檔案，不在對話**：調度者只讀 `progress.md` 與工具 JSON；子代理依交接檔工作、產出寫入正式 Artifact，回報寫在交接檔尾端。中斷後以同一指令續跑。
+
+### 14.2 決策分級
+
+| 等級 | 定義 | 處理 | 紀錄 |
+|---|---|---|---|
+| `D0` | 機械判定：工具輸出就是答案（下一個 Stage、`module-check` 指出的格式錯誤） | AI 直接處理 | `journal.jsonl` |
+| `D1` | `LOW` Risk，Evidence 指向唯一合理答案 | AI 採推薦答案（`AUTO`），審查包整批確認 | `DEC-*` |
+| `D2` | `MEDIUM` Risk，有推薦答案但有其他合理選項 | AI 採推薦答案（`AUTO`），審查包逐條確認 | `DEC-*` |
+| `D3` | `HIGH` Risk（Security、Permission、金額、交易、刪除資料、關鍵 Business Rule、Migration Semantic Mismatch） | 不決定（`DEFERRED`），受影響列標 `REVIEW_REQUIRED`，只暫停該任務與其下游 | `DEC-*` |
+| `D4` | 不可回復：刪除檔案或資料、推送、部署、寄送、修改 `standards/` 或 `hooks.md`、`WAIVED`、E2E 豁免 | 不執行（`DEFERRED`），任務 `BLOCKED`，自動駕駛停止 | `DEC-*` |
+
+`autopilot.mjs decide` 依下列條件自動升級（不由 AI 臨場判斷）：Evidence 互相衝突（`--conflict`）升一級；類別在 `policy.yaml` 的 `learned_overrides`（曾被 Human 推翻）升一級；影響 ID 超過 `max_affected_ids`、影響 `behavior.preserve` 列出的 ID、或 `behavior.change_allowed: false` 卻需要改變行為時升為 `D3`。`auto_decide.LOW`／`MEDIUM` 為 `false` 時該等級改為 `DEFERRED`，推薦答案寫入「其他選項」（`建議：…`）。
+
+### 14.3 決策紀錄欄位（`decisions/<work_item.id>.md`）
+
+範本：`template/autopilot/decisions.md`（表頭依下表順序）。
+
+| 欄位 | 說明 |
+|---|---|
+| `ID` | **必填**。`DEC-` 加數字，Module 內唯一（跨 Work Item 連續編號） |
+| `等級` | **必填**。`D1`～`D4`（`D0` 只記在調度紀錄，不寫入本表） |
+| `類別` | 決策類別的短標籤（例如「狀態碼語意」）；Human 推翻後，同類別的決策自動升一級 |
+| `問題` | **必填**。要決定的事 |
+| `決定` | 目前採用的決定；`DEFERRED` 時留 `—` |
+| `原決定` | `OVERRIDDEN` 時填 AI 原本的決定 |
+| `其他選項` | 沒有採用的候選答案 |
+| `Evidence` | **必填**。支持決定的檔案與行號或文件段落 |
+| `影響 ID` | 受影響的 `REQ-*`／`BR-*`／`UI-*`／`FS-*`／`TC-*` 等，逗號分隔 |
+| `影響 Stage` | **必填**。manifest `status` 的鍵（例如 `specification`、`verification.test_generation`），逗號分隔 |
+| `決定者` | `AI` 或 `HUMAN`；`DEFERRED` 時留 `—` |
+| `Status` | **必填**。`AUTO`（AI 決定、未確認）、`CONFIRMED`、`OVERRIDDEN`（Human 推翻）、`DEFERRED`（等待 Human） |
+| `任務` | 自動駕駛的任務 ID（`T-*`） |
+
+- `Status` 與欄位的關係：`AUTO` 決定者為 `AI` 且有決定；`CONFIRMED` 有決定（AI 決定、Human 確認，或 Human 直接決定）；`OVERRIDDEN` 決定者為 `HUMAN`，「決定」為 Human 的新決定、「原決定」為 AI 原本的決定；`DEFERRED` 決定與決定者留 `—`。
+- `D3`／`D4` 的決定者只能是 `HUMAN`；`D0` 不寫入本表。
+- 決策紀錄不是 Source of Truth：正式內容仍在 Requirement、Rule、Design 等 Artifact；推翻決策後由對應 Stage 修改 Artifact。
+
+### 14.4 檢查代碼
+
+| 代碼 | 條件 | 等級 |
+|---|---|---|
+| `P-01` | 決策紀錄格式錯誤（缺欄位、ID 無效或重複、等級／決定者／Status 不在允許值） | `ERROR` |
+| `P-02` | Artifact 引用不存在的 DEC-* | `ERROR` |
+| `P-03` | 決策的影響 ID 不存在或已 REMOVED | `WARN` |
+| `P-04` | D3／D4 由 AI 決定（高風險與不可回復事項只能由 Human 決定） | `ERROR` |
+| `P-05` | 決策欄位與 Status 不一致（OVERRIDDEN 缺原決定或決定者不是 HUMAN、DEFERRED 已填決定、AUTO 的決定者不是 AI） | `ERROR` |
+
+`P-*` 的 `ERROR` 併入 `G-01`。
+
+### 14.5 結案預檢（`G-15`）
+
+| 條件 | 結果 |
+|---|---|
+| Module 沒有 `decisions/*.md` 屬於本 Work Item，也沒有 `provisional` Stage | `NOT_APPLICABLE` |
+| 本 Work Item 有 `DEFERRED` 決策，或 manifest 有 `provisional` Stage | `BLOCKED` |
+| 本 Work Item 有 `AUTO` 決策（AI 決定、尚未經 Human 確認） | `HUMAN` |
+| 其他（決策都已 `CONFIRMED` 或 `OVERRIDDEN`） | `PASS` |
+
+### 14.6 調度工具（`autopilot.mjs`）
+
+```bash
+node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <project> [...] [--json]
+```
+
+| 子指令 | 作用 |
+|---|---|
+| `start --goal <目標> --module <id>...` | 依各 Module manifest 未完成的 Stage（`done`、`passed`、`not_applicable` 以外）建立任務，一個任務＝一個 Module 的一個 Stage＝一支 Skill；同 Module 的任務依 Stage 順序相依。驗收（`verification.acceptance`）與結案由 Human 執行，不建任務。同時只能有一個進行中的 run。 |
+| `status` | 進行中（或最近一次）run 的狀態與 `progress.md` 內容。 |
+| `next` | 可執行的任務：相依都已 `DONE`／`PROVISIONAL`、上游先行任務數不超過 `provisional_depth`、同一個 Module 沒有執行中的任務，最多 `parallel` 個。沒有可執行任務、有 `D4`／`BLOCKED`、`policy.yaml` 被修改或等待審查時 `stop: true`（exit 3）。 |
+| `handoff <T-id>` | 產生交接檔 `handoff/<T-id>.md`（目標、輸入檔、決策規則、限制、完成標準、回報區塊），記錄開始時 `module-check` 的 ERROR 數，任務改 `RUNNING`。不符合 `next` 的條件時拒絕。 |
+| `decide --task --level --question --decision --evidence --stages [--options --ids --category --conflict --changes-behavior]` | 依 14.2 分級與升級後寫入一列 `DEC-*`，回傳 `AUTO` 或 `DEFERRED` 與給子代理的指示；`D4` 時 exit 3。 |
+| `record <T-id>` | 解析交接檔尾端的回報（`result: DONE|BLOCKED|FAILED`、`needs_approval`、`changed`、`blocked_reason`、`note`）。回報格式錯誤、`DONE` 但 manifest 未完成、或 `module-check` 的 ERROR 比開始時多都算失敗一次，達 `retry` 次後 `FAILED`。成功時：有 `DEFERRED` 決策 → `DEFERRED`；Human Gate（或回報 `needs_approval: true`）或上游先行 → `PROVISIONAL`（manifest 改 `provisional`）；其他 → `DONE`。 |
+| `packet` | 產生 `review-packet.md`：1 必須先處理（`BLOCKED`、`FAILED`、`D4`）、2 等待決定的問題（`DEFERRED`）、3 待核准 Gate（依 Stage 順序）、4 `D2` 決策、5 `D1` 決策，文末 `answers` YAML 區塊。run 改為 `WAITING_REVIEW`。 |
+| `apply-review` | 套用 `answers`：Gate `APPROVE`（上游需已核准，依順序處理，非 Gate 的先行任務隨上游一併完成）或 `CHANGES: <說明>`（該任務與下游改回待辦，manifest 改 `pending`）；決策 `ACCEPT`、`OVERRIDE: <新決定>`（從決策任務與影響 Stage 中最早者起重做，類別加入 `learned_overrides`）；`DEFERRED` 決策填答案即由 Human 決定；`D1_ALL: ACCEPT`；`BLOCKED`／`FAILED` 任務 `RETRY[: 指示]`。套用後審查包改名為 `review-packet-<時間>.applied.md`。 |
+
+`answers` 只能填入 Human 明確給的答案。檔案位置：`.adf/autopilot/policy.yaml`（選填，範本 `template/autopilot/policy.yaml`；執行中被修改時停止，只有 `apply-review` 會更新）、`.adf/autopilot/runs/<run>/`（`plan.json`、`progress.md`、`journal.jsonl`、`handoff/`、審查包）。`runs/` 建議提交到 git，供續跑與稽核。

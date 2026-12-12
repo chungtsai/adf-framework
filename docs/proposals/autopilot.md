@@ -1,7 +1,18 @@
 # 提案：自動駕駛模式（`adf-autopilot` 與 `autopilot.mjs`）
 
-> 狀態：**提案（尚未實作）**。目標版本 v5.10.0。本文件定義策略、檔案格式、工具規格與分階段實作方式；第 11 節為待確認決定。
+> 狀態：**P1 已實作（納入 v5.9.0，自 `v5.9.0-beta.8` 起；含 P2 的跨 Module 並行）**。實作為 `skills/adf-autopilot/`（SKILL.md、`assets/policy.yaml`、`assets/decisions.md`）、`skills/adf-project-install/scripts/autopilot.mjs`、`decisions.mjs`、`module-check.mjs` 的 `P-01～P-05` 與 `G-15`、`tests/autopilot.test.mjs`；規格同步於 `core/module-format.md` 第 14 節，本文件保留為設計紀錄。
 >
+> 已確認決定（第 11 節全部採建議）：Skill 命名 `adf-autopilot`；`gate_mode: batch`；`MEDIUM` 自動決定；`provisional_depth: 2`；決策檔隨 Module 納管；`runs/` 提交 git。
+>
+> 實作與本文初稿的差異：
+> 1. 版本：v5.9.0 尚未正式發布，比照 `adf-rule-automation` 納入 v5.9.0（Skill 增為 38 支），不另升 5.10.0。
+> 2. 決策檔位置改為 Module 的 `decisions/<work_item.id>.md`（`review/` 開頭的路徑與 resource key 命名空間 `review/*` 衝突）。
+> 3. 任務檔改為 `plan.json`（只由工具讀寫，不需要 YAML）。
+> 4. `G-15`：`DEFERRED` 或 `provisional` → `BLOCKED`、只有 `AUTO` → `HUMAN`、未使用 → `NOT_APPLICABLE`。`P-*` 定義為：P-01 格式、P-02 引用不存在的 DEC、P-03 影響 ID 不存在或已刪除、P-04 D3／D4 由 AI 決定、P-05 Status 與欄位不一致。
+> 5. 推翻決策或退回 Gate 時，直接把受影響的任務與 manifest Stage 改回 `pending`，不使用 manifest `revalidation`（它屬於規範漂移，會讓 `G-12` 阻擋）。
+> 6. 驗收（`verification.acceptance`）與結案不建任務，全部完成後交 Human 執行 `adf-acceptance-checklist` 與 `adf-development-complete`。
+> 7. 報表：`provisional` 顯示為等待簽核、結案預檢列出 `G-15`；決策表頁面與審查包網頁版（P2 其餘部分）留待後續。
+
 > 一句話：使用者只下一次指令、最後批次看一次。中間 AI 依「決策分級」自己決定可以回復的事，每個決策都寫成 `DEC-*` 紀錄；不能回復的事、`HIGH` Risk 與 Human Gate 不自動做，而是排進「批次審查包」。調度者只讀程式算好的進度摘要，每個 Stage 交給子代理以交接檔執行，避免上下文撐爆。
 
 ---
@@ -74,7 +85,7 @@
 └────────────────┘  └────────────────┘
         │
         ▼
-  Module Artifact（唯一事實來源）＋ review/decisions-<work_item.id>.md
+  Module Artifact（唯一事實來源）＋ decisions/<work_item.id>.md
 ```
 
 - **不另設 `output/` 目錄**：子代理的產出就是 Module 的正式 Artifact，沿用既有格式與 `module-check.mjs` 檢查。交接檔只描述任務，不存產出。
@@ -91,7 +102,7 @@
     journal.jsonl                   # D0 調度紀錄（append-only，一行一筆）
     handoff/T-<nnn>.md              # 交接檔，尾端附子代理摘要
     review-packet.md                # 結束時產生的批次審查包
-modules/<id>/review/decisions-<work_item.id>.md   # 本 Work Item 的 DEC-*（納管）
+modules/<id>/decisions/<work_item.id>.md   # 本 Work Item 的 DEC-*（納管）
 ```
 
 `.adf/autopilot/runs/` 預設提交到 git（與 `.adf/reports/snapshots/` 相同），讓續跑與稽核不依賴本機。
@@ -171,7 +182,7 @@ tasks:
 ## 輸入（只讀這些）
 - modules/order-query/manifest.yaml
 - modules/order-query/spec/requirements.md、spec/rules.md、spec/standards.md
-- 本次決策：modules/order-query/review/decisions-WI-007.md（DEC-001～003）
+- 本次決策：modules/order-query/decisions/WI-007.md（DEC-001～003）
 
 ## 限制
 - 依 adf-development-design 的 SKILL.md 執行；只改本 Module。
@@ -304,5 +315,5 @@ Skill 數 37 → 38：`references/skills.json`、`scripts/validate.js` 的數量
 2. **`gate_mode` 預設值**：`batch`（建議，符合「幾乎不干預」）或 `stage`（保守）。
 3. **`MEDIUM` 預設是否自動決定**：建議 `true`，搭配 `provisional_depth: 2` 與 `G-15` 控制風險。
 4. **`provisional_depth` 預設值**：建議 2；設為 0 等於上游未核准就不往下做。
-5. **決策檔位置**：Module 內 `review/decisions-<work_item.id>.md`（建議，隨 Module 納管）或集中在 `.adf/autopilot/`。
+5. **決策檔位置**：Module 內 `decisions/<work_item.id>.md`（建議，隨 Module 納管）或集中在 `.adf/autopilot/`。
 6. **`runs/` 是否提交 git**：建議提交（續跑與稽核），交接檔較多時可只提交 `plan.yaml` 與 `journal.jsonl`。

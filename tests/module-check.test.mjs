@@ -720,7 +720,7 @@ const states = g => Object.fromEntries(g.gates.map(x => [x.id, x.state]));
 
 test('結案預檢：全部 Gate 通過時為 READY，並註明結論不等於核准', t => {
   const g = gateOf(t);
-  assert.deepEqual(Object.entries(states(g)).filter(([, v]) => v !== 'PASS'), [['G-08', 'NOT_APPLICABLE']]);
+  assert.deepEqual(Object.entries(states(g)).filter(([, v]) => v !== 'PASS'), [['G-08', 'NOT_APPLICABLE'], ['G-15', 'NOT_APPLICABLE']]);
   assert.equal(g.verdict, 'READY');
   assert.match(formatGate(g), /結論：工具沒有找到阻擋項目\n工具的結論不等於核准/);
 });

@@ -65,7 +65,7 @@ const readJson = p => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } c
 export function stageState(v) {
   if (DONE.includes(v)) return 'done';
   if (v === 'not_applicable') return 'na';
-  if (v === 'in_review') return 'review';
+  if (v === 'in_review' || v === 'provisional') return 'review'; // provisional：自動駕駛先行、等待上游核准
   if (v === 'failed') return 'failed';
   return 'pending';
 }
