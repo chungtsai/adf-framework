@@ -1,6 +1,6 @@
 # 提案：專案導引（Stage Guidance，`standards/guidance.md` 與 `guidance.mjs`）
 
-> 狀態：**草案，待確認**（第 13 節待決問題確認後才實作）。目標版本見 Q1。
+> 狀態：**草案，待確認**（Q1、Q2、Q4 已確認；Q3 確認後開始實作）。目標版本：**v5.10.0**。
 >
 > 已確認方向（討論結論）：
 > 1. 不另外寫死「Legacy 分析補強規則」。各專案的框架、共用程式與寫法不同，固定規則會一直被要求修改；改由專案自己累積**導引**。
@@ -177,7 +177,39 @@ node <skill-root>/scripts/guidance.mjs record <project> --module modules/<id> --
 - Legacy 分析在 Human Gate 補漏，或到比對、測試階段才發現 Legacy 漏項時，一律詢問。
 - 使用者不需要時不再追問同一件事。
 
-### 6.2 先判斷該放在哪
+### 6.2 規範還是導引
+
+**一句話：規範規定「產出必須是什麼」，導引說明「這一步要怎麼做、要注意哪裡」。**
+
+| | 規範（`DEV-*`／`MIG-*`） | 導引（`GD-*`） |
+|---|---|---|
+| 規定的對象 | 產出（程式、規格、測試）的結果 | AI 執行步驟的做法、要看的地方、線索 |
+| 不符合時 | 產出是錯的（缺陷、不合規），審查或測試會退回 | 做得不夠好或可能漏看，但產出本身不一定錯 |
+| 適用範圍 | 跨 Module 必須一致 | 專案特有的經驗，可以只限某個步驟或某支 Skill |
+| 修改時 | 升版、做影響分析，已完成的 Module 可能要回到受影響的 Stage | 直接修改（git 留歷程），已完成的 Module 不用回頭 |
+| 能不能驗證 | 能寫出判定條件，由審查、測試或 Hook 驗證 | 通常只能寫成說明與範例，由逐項回應留下證據 |
+| 何時讀 | 適用性評估（`standards` 階段）後，開發、測試、結案都會檢查 | 只在登記的那個步驟之前讀 |
+| 例子 | 日期一律以 ISO 8601 傳遞；SQL 不可串接參數；Legacy 的民國年在新系統改存西元（`MIG-*`） | Legacy 的日期轉換都在 `DateUtil.toRoc()`，追到時要逐一確認；權限條件也要讀 `sec-config.xml` |
+
+**判斷時依序問三個問題**，第一個回答「是」就停：
+
+1. **違反時，產出是不是錯的？**（會被當成缺陷或不合規退回）→ 是：**規範**。
+2. **改了以後，已完成的 Module 要不要回頭檢查？** → 要：**規範**。
+3. **能不能寫成「產出要符合什麼」的判定條件，而且每個 Module 都要一樣？** → 能：**規範**（能機械判定的再交 `adf-rule-automation` 做成 Hook）。
+
+三個都不是：**導引**。
+
+**拿不準時先寫成導引**：導引成本低、可以隨時修改，不會讓已完成的 Module 回頭重做。之後符合下列任一情況，再升格為規範：
+
+- 多個 Module 都回應了同一條導引，而且回應內容都在確認同一個結果。
+- 有人開始把「沒照導引做」當成缺陷退回。
+- 需要讓已完成的 Module 也跟著改。
+
+**同一件事可以兩者都有**：規範定義結果，導引補充怎麼做到。例如 `MIG-*` 規定「Legacy 的民國年在新系統改存西元」，導引寫「本專案民國年的轉換集中在 `DateUtil.toRoc()`，Legacy 分析時從這裡追」。導引只能補充做法，不能改變或放寬規範的要求。
+
+**使用者不需要自己判斷**：AI 依上面三個問題提出建議（規範、導引、Hook 或其他），寫明理由與例子，由使用者選擇。
+
+### 6.3 先判斷該放在哪
 
 AI 先查既有的 `standards/guidance.md`、`DEV-*`／`MIG-*` 規範、`standards/hooks.md`、`glossary.md`，提出判斷與差異，由 Human 選擇：
 
@@ -186,13 +218,13 @@ AI 先查既有的 `standards/guidance.md`、`DEV-*`／`MIG-*` 規範、`standar
 | 已有規範或導引寫了，這次沒做到 | 不新增；依既有內容重做。同一條反覆沒做到時，建議把導引改為「逐項回應」或升格為 Hook |
 | 與既有導引相關 | 修改該導引（補範例、擴大適用範圍），不另開新的 |
 | 新的情況、屬於做法或追查重點 | 新增導引（`DRAFT`、啟用 `N`），並**推薦位置**：修正發生在哪個階段就推薦 `before:<該階段>`；Legacy 漏項推薦 `before:analysis` + `adf-legacy-analysis` + 逐項回應 `Y` |
-| 有明確對錯、應跨 Module 一致 | 建議改走 `adf-standard-authoring`（`DEV-*`）或 `adf-migration-rule-authoring`（`MIG-*`） |
+| 依 6.2 判斷屬於規範 | 建議改走 `adf-standard-authoring`（`DEV-*`）或 `adf-migration-rule-authoring`（`MIG-*`） |
 | 能機械判定 | 建議交 `adf-rule-automation` 做成 Hook |
 | 只對本 Module 有意義 | 不寫導引，記在本 Module 的 Artifact（規則、Q&A） |
 | 與 `core/invariants.md`、禁止事項或 `APPROVED` 規範衝突 | 不記錄，說明原因 |
 | 名詞或說法的問題 | 更新 `glossary.md` |
 
-### 6.3 誰寫入
+### 6.4 誰寫入
 
 - 寫入 `standards/guidance.md` 與 `standards/guidance/` 由 `adf-standard-authoring` 負責（新增「專案導引」一節），維持「`standards/` 只有一個撰寫入口」。其他 Skill 只提出建議與草稿內容，經使用者同意後交給它（見 Q3）。
 - AI 寫入一律 `DRAFT`／啟用 `N`；改為 `APPROVED`、啟用 `Y` 由 Human 手動修改。
@@ -305,9 +337,9 @@ node <skill-root>/scripts/guidance.mjs sample <project> [<GD-*>,...|--all] [--dr
 
 | # | 問題 | 建議 |
 |---|---|---|
-| Q1 | 目標版本：納入進行中的 v5.9.0（下一個 beta），還是 v5.10.0？ | v5.10.0。v5.9.0 已到 beta.8，新增檢查代碼與 Gate 會再拉長驗收 |
-| Q2 | Legacy 分析的逐項回應要細到「每個入口 × 每條導引」嗎？ | 第一版只要求每條導引一列，Evidence 列出 `LB-*`；導引內容可自行要求逐入口。實際使用後再評估是否在 `legacy-behavior.md` 加欄位 |
-| Q3 | 寫入導引由 `adf-standard-authoring` 負責，還是新增 Skill（例如 `adf-guidance`，Skill 增為 39 支）？ | 由 `adf-standard-authoring` 負責，不增加 Skill 數量；觸發時機寫在 `core/invariants.md` |
-| Q4 | 缺少逐項回應（`I-03`）要不要阻擋結案？ | 第一版 `HUMAN`，不阻擋；穩定後可讓專案在登記檔加欄位「必要」自行選擇阻擋 |
+| Q1 | 目標版本：納入進行中的 v5.9.0（下一個 beta），還是 v5.10.0？ | **已確認：v5.10.0** |
+| Q2 | Legacy 分析的逐項回應要細到「每個入口 × 每條導引」嗎？ | **已確認：每條導引一列，Evidence 列出 `LB-*`**；導引內容可自行要求逐入口。實際使用後再評估是否在 `legacy-behavior.md` 加欄位 |
+| Q3 | 寫入導引由 `adf-standard-authoring` 負責，還是新增 Skill（例如 `adf-guidance`，Skill 增為 39 支）？ | 由 `adf-standard-authoring` 負責，不增加 Skill 數量；觸發時機寫在 `core/invariants.md`。規範與導引的判斷依 6.2，同一個 Skill 依判斷結果寫成規範或導引（`MIG-*` 仍交 `adf-migration-rule-authoring`） |
+| Q4 | 缺少逐項回應（`I-03`）要不要阻擋結案？ | **已確認：第一版 `HUMAN`，不阻擋**；穩定後可讓專案在登記檔加欄位「必要」自行選擇阻擋 |
 | Q5 | 導引要不要開放 `after:` 位置？ | 不開放。執行後檢查用流程型 Hook，避免兩種機制重疊 |
 | Q6 | `GD-TEST-01` 是否保留為選填範例？ | 保留，作為「插在其他階段」的示範；內容只放骨架 |
