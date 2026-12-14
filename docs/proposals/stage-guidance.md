@@ -243,7 +243,6 @@ node <skill-root>/scripts/guidance.mjs sample <project> GD-LEGACY-01          # 
 - `report.mjs`：結案預檢欄加 `G-17`；Module 詳細頁列出適用導引與回應狀態。`report-cache.mjs` 的全域特徵已含 `standards/`，不需新增。
 - `adf-ask`：可回答「這個步驟有哪些導引」（`guidance.mjs list` 唯讀）。
 - `rule-inventory.mjs`：把導引列為候選來源，「同一導引被多個 Module 回應」的列為升格成規範或 Hook 的候選。
-- `guard.mjs`：`adf-ask` 的允許工具加入 `guidance.mjs list`（不含 `record`、`sample`）。
 
 ---
 
@@ -287,13 +286,13 @@ node <skill-root>/scripts/guidance.mjs sample <project> [<GD-*>,...|--all] [--dr
 - `record` 只新增、內容雜湊正確；`sample` 只新增、`DRAFT`、啟用 `N`、`--dry-run` 不寫入。
 - `G-17` 各狀態；`report-cache` 增量結果與完整重算逐位元組相同。
 
-`scripts/validate.js`：`I_CODES` 與 `core/module-format.md` 新章節表一致；`GUIDE_FIELDS` 與範例表頭一致；範例 `DRAFT`、全部停用；`guard.mjs` `PROFILES` 與 16.2 表一致。
+`scripts/validate.js`：`I_CODES` 與 `core/module-format.md` 新章節表一致；`GUIDE_FIELDS` 與範例表頭一致；範例 `DRAFT`、全部停用。
 
 ---
 
 ## 12. 採用時要一起改的地方
 
-- `core/module-format.md` 新增第 17 節（本提案第 2～5、8 節的正式規格）；第 6.1 節 `G-01～G-16` 改為 `G-17`；第 16.2 表 `adf-ask`。
+- `core/module-format.md` 新增第 16 節（本提案第 2～5、8 節的正式規格）；第 6.1 節 `G-01～G-16` 改為 `G-17`。
 - `core/invariants.md` 新增「專案導引」一節（第 4 節）與「使用者修正產出時詢問是否記錄導引」一條。
 - `adf-standard-authoring` 新增「專案導引」一節（第 6 節的判斷與寫入）；`adf-legacy-analysis` 的「完成條件」補一句「適用的逐項回應導引都已記錄」。
 - `resources.json`：登錄範例資源（例如 `template/guidance/*`，owner `adf-project-install`）。
