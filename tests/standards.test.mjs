@@ -17,7 +17,7 @@ function project(t,installed=true){
  if(installed) write(r,'.adf/migration.json','{"status":"verified"}');return r;
 }
 const REC=['sql-injection','data-scope','authorization','pagination','write-condition','file-path','param-token','legacy-vulnerability','xss','csrf','auth-session','mass-assignment','input-validation','personal-data','file-upload','secrets','audit-log','dependency'];
-const OPT=['date','display-parity','shared-message','redirect','xml','command','http-header','concurrency','rate-limit'];
+const OPT=['date','display-parity','shared-message','redirect','xml','command','http-header','concurrency','rate-limit','error-handling','null-empty','master-detail'];
 const sh=(r,args,extra={})=>spawnSync('bash',[script,'--project',r,...args],{encoding:'utf8',env:{...process.env,ADF_SOURCE_DIR:repo,ADF_YES:'',...extra}});
 
 test('every pack lists the official standards it installs',t=>{
@@ -26,6 +26,8 @@ test('every pack lists the official standards it installs',t=>{
  assert.deepEqual(l.packs.map(p=>p.category),[...REC.map(()=>'recommended'),...OPT.map(()=>'optional')]);
  assert.ok(l.packs.every(p=>p.state==='available'&&p.standards.every(s=>s.id&&s.target.startsWith('standards/'))));
  assert.deepEqual(l.packs[REC.length].standards.map(s=>s.id),['DEV-DATE-001','MIG-DATE-001']);
+ assert.deepEqual(l.packs.find(p=>p.id==='master-detail').standards.map(s=>[s.id,s.target]),[['DEV-UI-MD-001','standards/development/frontend/master-detail.md'],['DEV-UI-DIALOG-001','standards/development/frontend/dialog.md'],['MIG-UI-001','standards/migration/frontend/page-to-dialog.md']]);
+ assert.deepEqual(l.packs.find(p=>p.id==='null-empty').standards.map(s=>s.id),['MIG-NULL-001']);
 });
 test('selected packs are written as DRAFT with their source, nothing else changes',t=>{
  const r=project(t);const res=standardsInstall(r,['date','data-scope'],{ref:'main'});
@@ -42,6 +44,7 @@ test('recommended packs are included unless excluded; optional packs only when a
  assert.deepEqual(standardsSelect(r,{exclude:'all',add:'date'}),['date']);
  assert.deepEqual(standardsSelect(r,{add:'all'}),[...REC,...OPT]);
  assert.deepEqual(standardsSelect(r,{select:'DEV-SEC-TOKEN-001'}),['param-token']);
+ assert.deepEqual(standardsSelect(r,{select:'DEV-UI-DIALOG-001,MIG-NULL-001'}),['null-empty','master-detail']);
  assert.throws(()=>standardsSelect(r,{exclude:'date'}),/Not a recommended pack/);
  assert.throws(()=>standardsSelect(r,{add:'xss'}),/Not an optional pack/);
  assert.throws(()=>standardsSelect(r,{select:'1',exclude:'2'}),/cannot be combined/);

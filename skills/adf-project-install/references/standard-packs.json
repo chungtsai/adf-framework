@@ -216,6 +216,30 @@
       "summary": "登入、驗證碼、匯出、對外 API 依帳號與 IP 限制頻率；超過回應 429 並記錄。",
       "applies": ["NEW", "CHANGE", "MIGRATION"],
       "resources": ["standard/development/security/rate-limit.md"]
+    },
+    {
+      "id": "error-handling",
+      "category": "optional",
+      "title": "API 錯誤回應與前端呈現",
+      "summary": "API 錯誤使用統一格式與 HTTP 狀態；欄位錯誤顯示在欄位旁；系統錯誤只回共用訊息與追蹤編號；前端以共用元件呈現。",
+      "applies": ["NEW", "CHANGE", "MIGRATION"],
+      "resources": ["standard/development/error-handling.md"]
+    },
+    {
+      "id": "null-empty",
+      "category": "optional",
+      "title": "空值（移轉）：null、空字串與未傳欄位的等同",
+      "summary": "先以 Legacy 證據確認哪些欄位把 null、空字串、未傳視為相同，核准後才能在比對時正規化；代表商業語意的值不可等同。",
+      "applies": ["MIGRATION"],
+      "resources": ["standard/migration/null-empty.md"]
+    },
+    {
+      "id": "master-detail",
+      "category": "optional",
+      "title": "主從畫面：明細以 Dialog 在同一工作區處理",
+      "summary": "單純的明細查看與維護以 Dialog 呈現、不換頁並保留清單狀態；規定 Dialog 的儲存、取消與無障礙；移轉時核准把舊明細頁改為 Dialog。",
+      "applies": ["NEW", "CHANGE", "MIGRATION"],
+      "resources": ["standard/development/frontend/master-detail.md", "standard/development/frontend/dialog.md", "standard/migration/frontend/page-to-dialog.md"]
     }
   ]
 }

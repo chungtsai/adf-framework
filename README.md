@@ -78,7 +78,7 @@ ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「
 
 ## v5.3 重點
 - 一鍵安裝與一鍵更新：`install.sh`／`update.sh`（Windows 為 `.ps1`），一行指令完成安裝或更新、逐檔比對與 VERIFY，失敗自動還原。
-- 專案起始規範 27 項：18 項安全性建議項目（預設全部安裝、以編號排除）與 9 項選填項目（以編號加入），以 `standards.sh`／`standards.ps1` 寫入專案 `standards/`；之後可用提示詞請 `adf-standard-authoring` 再加入。
+- 專案起始規範 30 項：18 項安全性建議項目（預設全部安裝、以編號排除）與 12 項選填項目（以編號加入），以 `standards.sh`／`standards.ps1` 寫入專案 `standards/`；之後可用提示詞請 `adf-standard-authoring` 再加入。
 - 操作台網站新增一鍵安裝與更新、專案規範安裝與日常提示詞。
 - Skill 名稱、數量、Work Type、Gate 規則與 Module 文件格式都不變。由 v5.2 升級見 [v5.2 → v5.3 SOP](docs/upgrades/5.2-to-5.3.md)，版本說明見 [docs/releases/5.3.md](docs/releases/5.3.md)。
 
@@ -460,6 +460,9 @@ ADF 安裝完成後，選擇要採用的起始規範，寫入專案 `standards/`
 | 25 | HTTP 安全標頭與伺服器設定 | `DEV-SEC-HEADER-001` | 全部 |
 | 26 | 重複送出與同時修改 | `DEV-SEC-CONC-001` | 全部 |
 | 27 | 請求頻率限制 | `DEV-SEC-RATE-001` | 全部 |
+| 28 | API 錯誤回應與前端呈現 | `DEV-ERR-001` | 全部 |
+| 29 | 空值（移轉）：null、空字串與未傳欄位的等同 | `MIG-NULL-001` | MIGRATION |
+| 30 | 主從畫面：明細以 Dialog 在同一工作區處理 | `DEV-UI-MD-001`、`DEV-UI-DIALOG-001`、`MIG-UI-001` | 全部 |
 
 ```bash
 # macOS / Linux：列出規範 → 輸入要排除的建議項目 → 輸入要加入的選填項目 → 選 DRAFT／APPROVED → 確認後寫入
