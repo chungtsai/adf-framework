@@ -46,8 +46,9 @@ description: 從 Legacy 原始碼（JSP、Servlet、Service、DAO、SQL、設定
    - `UNKNOWN`：只能由命名、註解或慣例推測，或依賴「無法取得清單」中的來源。
    入口開啟或呼叫範圍外的其他程式（例如清單點擊進入另一個功能的明細）時，登錄一列 `LB-*` 記錄目標程式、URL 與傳遞的參數，不追進目標程式；設計階段據此填 Module Links，目標尚未移轉時以 `PENDING` 處理（`core/module-format.md` 11.5）。
    安全弱點（SQL 串接、未檢查權限等）照實登錄並另標 Finding，交給 `MIG-SEC-001` 處理，不在本 Stage 修正。
-5. **提問**：把所有 `UNKNOWN` 與「無法取得清單」整理成 Evidence-Guided Q&A 問題，附上已讀到的證據與候選答案。高風險（交易、權限、金額、副作用）逐題確認。
-6. **格式自檢與交付審查**：寫入 `analysis/legacy-behavior.md` 後執行 `module-check.mjs` 依 `core/module-format.md` 核對入口對齊、8 類盤點值與 `LB-*` 欄位完整性；問題清除後把 manifest `review.status` 設為 `READY_FOR_REVIEW`，送 Legacy Analysis Human Gate；Human 明確確認後才設為 `APPROVED`，並把 `status.analysis` 改為 `done`。
+5. **專案導引**：專案登記了本階段的導引（例如 `GD-LEGACY-01`：本專案的共用 Util、框架設定檔、DB 物件命名）時，對每個入口照導引追查，發現的行為照常登錄為 `LB-*`；完成前以 `guidance.mjs record` 逐條記錄回應，Evidence 列出對應的 `LB-*` 或檢查過的 `檔案:行號`。
+6. **提問**：把所有 `UNKNOWN` 與「無法取得清單」整理成 Evidence-Guided Q&A 問題，附上已讀到的證據與候選答案。高風險（交易、權限、金額、副作用）逐題確認。
+7. **格式自檢與交付審查**：寫入 `analysis/legacy-behavior.md` 後執行 `module-check.mjs` 依 `core/module-format.md` 核對入口對齊、8 類盤點值與 `LB-*` 欄位完整性；問題清除後把 manifest `review.status` 設為 `READY_FOR_REVIEW`，送 Legacy Analysis Human Gate；Human 明確確認後才設為 `APPROVED`，並把 `status.analysis` 改為 `done`。Human Gate 或之後的比對、測試指出 Legacy 漏項時，補登 `LB-*` 後詢問是否把這類追查重點記成導引（`before:analysis`），交 `adf-standard-authoring` 判斷，讓之後的 Module 不再漏掉。
 
 ## 輸出
 - `analysis/legacy-behavior.md`：入口表、8 類盤點表、`LB-*` 行為清單、無法取得清單、Finding。
@@ -59,6 +60,7 @@ description: 從 Legacy 原始碼（JSP、Servlet、Service、DAO、SQL、設定
 - 每個入口的 8 類盤點都有狀態，沒有空白。
 - 每個 `LB-*` 都有證據位置；`CONFIRMED` 的證據必須是程式碼，不是註解或命名。
 - 所有 `UNKNOWN` 都有對應問題，高風險問題沒有 `OPEN`。
+- 適用本階段的「逐項回應」導引都已記錄回應（`core/module-format.md` 第 16 節）。
 - Legacy Analysis Human Gate 已明確確認。
 
 ## 禁止事項

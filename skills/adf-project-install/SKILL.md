@@ -19,6 +19,11 @@ description: 導入 ADF v5.1、將 v5.0 手動或 clone 導入轉為專案層級
 - 執行與記錄：`node <本Skill>/scripts/hooks.mjs run <project> --module modules/<id> --at <插入點>`；流程型以 `record` 記錄；`module-check.mjs --gate` 會重新執行必要的指令型 Hook（`G-13`）。
 - 範例預設不安裝：`hooks.mjs sample <project>` 只列出；指定範例（或 `--all`）才寫入，寫入前詢問 `[y/N]`，一律 `DRAFT` 且全部停用。範例來源：`template/hooks/standards/hooks.md` 與同目錄的流程檔、腳本。
 
+## 專案導引
+- 專案可在 `standards/guidance.md` 登記導引，插在任一階段之前（`before:<階段>`），讓 Skill 開始前先讀專案累積的做法與追查重點。格式、讀取時機、回應紀錄與判定見 `core/module-format.md` 第 16 節。
+- 讀取：`node <本Skill>/scripts/guidance.mjs list <project> --module modules/<id> --at before:<階段> --skill <skill-id>`；「逐項回應」導引以 `record` 寫入 Module 的 `verification/guidance.md`；`module-check.mjs` 檢查 `I-01～I-08` 與 `G-17`（缺少回應不阻擋結案，交 Human）。
+- 範例預設不安裝：`guidance.mjs sample <project>` 只列出；指定範例（或 `--all`）才寫入，寫入前詢問 `[y/N]`，一律 `DRAFT` 且全部停用。範例來源：`template/guidance/standards/guidance.md` 與同目錄的內容檔（建議 `GD-LEGACY-01`，Legacy 分析的追查重點）。
+
 ## 歸位與限制
 - 官方範本及 Review 唯一來源見 [資源清單](references/resources.json)。使用 `resolve <project> <resource-key>` 取得位置；本專案缺少來源或版本不相容時，提示 npx 安裝，不回退到全域，不跳過 Review。
 - 不保留官方或客製範本副本。舊 `.adf/templates/` 原版可備份後移除；未知或客製內容先由 Human 確認必要資訊已歸入 `standards/` 或需求文件，留下來源與目的雜湊紀錄，不能直接刪除。

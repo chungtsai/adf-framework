@@ -99,7 +99,7 @@
 ### 6.1 執行方式
 ```bash
 node <skill-root>/scripts/module-check.mjs modules/<module-id>          # 產出階段自檢與覆蓋率
-node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate   # 結案預檢（G-01～G-16）
+node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate   # 結案預檢（G-01～G-17）
 node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate --no-rerun-hooks   # 唯讀預檢：不重新執行 Hook、不寫檔（adf-ask）
 node <skill-root>/scripts/module-check.mjs modules/<module-id> --json   # 機器可讀 JSON（format 1）
 node <skill-root>/scripts/standards-impact.mjs <project> [--standard <ID>]   # 規範對所有 Module 的影響（第 9 節）
@@ -114,7 +114,7 @@ node <skill-root>/scripts/standards-impact.mjs <project> [--standard <ID>]   # �
 - **測試報告與 E2E（`T-01～T-12`）**：見第 12 節；檢查 `verification/test-report-<work_item.id>.md` 的存在性、格式、有效證據、禁止編譯充數、產品 E2E 必要測試、證據檔案（log／圖片／報告）實體存在與內容說明，以及 `TC-*`／`traceability.md` 一致性。
 - **專案通用語言（`U-01～U-06`）**：見第 15 節；專案根目錄沒有 `glossary.md` 時不檢查。
 - **覆蓋率**：計算 Requirement、Rule（BR/VAL/Q/UI）、Scenario、本次變更、Legacy 行為、驗收、執行結果；只計已核准（`APPROVED`/`VERIFIED`）TC；分母為 0 寫「不適用」，百分比無條件捨去。
-- **結案預檢（`G-01～G-16`）**：依序檢查格式與連結、Review/Approval、Blockers、Stage 狀態、未定案項目（含等待移轉的模組關聯，11.5）、測試執行結果、Traceability、Legacy 比對（含比對依據的 `MIG-*` 版本，`S-07`／`S-08`）、Functional Scenario、規格書、驗收、Standards 適用性與版本（`CONFLICT` 與 `S-01～S-06`、`S-09`）、專案自訂 Hook、測試報告與 E2E 驗證、自動駕駛決策與先行 Stage（第 14 節）、通用語言（第 15 節）。`G-01` 不計 `H-*`（由 `G-13` 判定）與 `T-*`（由 `G-14` 判定）。
+- **結案預檢（`G-01～G-17`）**：依序檢查格式與連結、Review/Approval、Blockers、Stage 狀態、未定案項目（含等待移轉的模組關聯，11.5）、測試執行結果、Traceability、Legacy 比對（含比對依據的 `MIG-*` 版本，`S-07`／`S-08`）、Functional Scenario、規格書、驗收、Standards 適用性與版本（`CONFLICT` 與 `S-01～S-06`、`S-09`）、專案自訂 Hook、測試報告與 E2E 驗證、自動駕駛決策與先行 Stage（第 14 節）、通用語言（第 15 節）、專案導引（第 16 節）。`G-01` 不計 `H-*`（由 `G-13` 判定）、`T-*`（由 `G-14` 判定）與 `I-*`（由 `G-17` 判定）。
 
 ### 6.2 強制檢核與 Exit Code 處置
 
@@ -359,7 +359,7 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 ### 10.3 畫面
 
 - **頁首**：資料時間與相對時間（超過 24 小時標示「可能已過時」）、標籤、來源、git commit；版本選單（切換後整個畫面換成該版本，記在網址 `#view@<id>`）；「更新資料」按鈕（只在伺服器模式可用，只重算有變化的 Module）與「完整重算」按鈕（有資料後顯示，10.9）；「匯出 Excel」按鈕（10.7）。
-- **總覽／Module 進度／Module 詳細／網站地圖**：沿用 v5.8.0 的內容（Stage 流程、Review、Blockers、覆蓋率、測試執行、`G-01～G-16`、ID 狀態分布、檢查發現、檔案清單）。Module 詳細另有「資料表（Table Usage）」與「追溯圖」連結。Work Type 不需要的檔案不存在時，檔案清單標示「<Work Type> 不需要」而不是「尚未建立」，覆蓋率分母為 0 時同樣標示（`report.mjs` 的 `NOT_NEEDED`：MIGRATION 不需要 `spec/requirements.md` 與 Requirement 覆蓋率；NEW／CHANGE 不需要 `analysis/legacy-behavior.md`、`verification/comparison.md`）；檔案已存在時照常列出。
+- **總覽／Module 進度／Module 詳細／網站地圖**：沿用 v5.8.0 的內容（Stage 流程、Review、Blockers、覆蓋率、測試執行、`G-01～G-17`、ID 狀態分布、檢查發現、檔案清單）。Module 詳細另有「資料表（Table Usage）」與「追溯圖」連結。Work Type 不需要的檔案不存在時，檔案清單標示「<Work Type> 不需要」而不是「尚未建立」，覆蓋率分母為 0 時同樣標示（`report.mjs` 的 `NOT_NEEDED`：MIGRATION 不需要 `spec/requirements.md` 與 Requirement 覆蓋率；NEW／CHANGE 不需要 `analysis/legacy-behavior.md`、`verification/comparison.md`）；檔案已存在時照常列出。
 - **追溯圖**：需求與測試的連結圖，見 10.6。
 - **模組關聯**：Module 之間的關聯圖與「被誰使用」，見 10.8；Module 詳細另有「模組關聯」區塊。
 - **資料表**：資料表與 Module 雙向查詢與 CRUD 矩陣，見 10.5。
@@ -414,7 +414,7 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 | 總覽 | 專案、資料時間、標籤、commit、總數與結案預檢分布 |
 | Module | 每個 Module 的 Work Item、完成 %、目前 Stage、結案預檢、錯誤／警告／Blockers、下一步 |
 | Stage | Module × Stage 狀態 |
-| 結案預檢 | Module × `G-01～G-16` 的狀態與說明 |
+| 結案預檢 | Module × `G-01～G-17` 的狀態與說明 |
 | 覆蓋率 | Requirement、各 Rule、FS、本次變更、Legacy、驗收的涵蓋數與未涵蓋 ID |
 | 需求追溯 | 追溯圖的每個節點：類型、說明、狀態、上游、下游、相關測試、已核准數、是否缺口、執行結果、檔案位置 |
 | 追溯連結 | 追溯圖的每條連結（上游 ID → 下游 ID） |
@@ -828,3 +828,110 @@ node <Skill 目錄>/adf-project-install/scripts/glossary.mjs init <project>     
 ```
 
 工具只讀取或由範本建立檔案，不修改既有內容；術語與變更紀錄由執行 Skill 的 AI 依本節寫入，Human 確認。進度報表依 `glossary.md` 的檔案特徵決定是否重算（10.9）。
+
+## 16. 專案導引（Stage Guidance，v5.10.0 起）
+
+使用者對某個步驟的產出不滿意而修正時，把「這一步要怎麼做、要注意哪裡」記成**導引**，讓之後的 Module 在同一步驟開始前先讀。導引登記在專案 `standards/guidance.md`，可以插在任何階段之前（`before:<階段>`，階段同 8.2）；ADF 只規定登記格式、插入點、讀取時機、回應紀錄與檢查代碼，內容由專案累積。工具：`adf-project-install/scripts/guidance.mjs`（由 `module-check.mjs` 匯入做 `I-01～I-08` 與 `G-17`）。**專案沒有 `standards/guidance.md`（或不是 `APPROVED`）時檢查結果不變（`G-17` 為 `NOT_APPLICABLE`）。**
+
+### 16.1 原則
+
+- **只在執行前**：只允許 `before:<階段>`，不接受 `after:` 與 `before:completion`。執行後是否做到由 Hook（第 8 節）檢查，兩者不重疊。
+- **依行為設計，不是每個步驟都要有**：沒有登記導引的階段完全不受影響。ADF 推薦的範例只有 Legacy 程式分析（`before:analysis`、`adf-legacy-analysis`），其他階段由專案視需要自行插入。
+- **導引不能放寬任何規定**：與 `core/invariants.md`、Skill 的「禁止事項」或 `APPROVED` 規範衝突時，以後者為準，並向 Human 回報衝突。
+- **輕量**：導引不升版、不做影響分析，修改歷程靠 git；回應紀錄以內容雜湊偵測「回應後導引被修改」（`I-04`）。需要版本與影響分析時升格為規範（16.7）。
+- **AI 不能核准或關掉導引**：AI 寫入的導引一律 `DRAFT`、「啟用」`N`；改為 `APPROVED`、啟用 `Y` 由 Human 修改。本次範圍內刪除、停用或縮小導引交 Human 確認（`I-06`）。
+- 生效條件：`standards/guidance.md` 為 `APPROVED`、該列「啟用」為 `Y`、內容檔存在且 frontmatter `status` 不是 `DRAFT`（內容檔可省略 frontmatter）。導引檔不寫 `id`，不會被當成 `DEV-*`／`MIG-*` 規範（第 9 節）。
+
+### 16.2 導引清單欄位（`standards/guidance.md` 的 `## 導引清單`）
+
+| 欄位 | 說明 |
+|---|---|
+| `導引` | **必填**。`GD-<名稱>-<nn>`，專案內唯一 |
+| `位置` | **必填**。`before:<階段>`；階段同 8.2，不接受 `after:` 與 `before:completion` |
+| `啟用` | **必填**。`Y`／`N` |
+| `逐項回應` | **必填**。`Y`：該階段完成前必須以 `guidance.mjs record` 留下回應；`N`：只要求讀取 |
+| `適用 Skill` | 空白＝該階段的所有 Skill；填寫時只能是 8.2 表中對應該階段的 Skill，逗號分隔 |
+| `適用` | **必填**。`NEW`、`CHANGE`、`MIGRATION` 的組合或 `全部` |
+| `內容` | **必填**。導引內容檔，相對於 `standards/`，必須在 `standards/guidance/` 下 |
+| `說明` | **必填**。一句話，顯示在 `list` 摘要與報表 |
+
+內容檔（`standards/guidance/<名稱>.md`）建議依序寫「何時適用」「要做什麼」「範例」「怎麼回應」「來源」；工具原樣印出全文。同一位置的導引內容合計超過 8,000 字時回報 `I-08`，提醒整併或升格。
+
+### 16.3 回應紀錄欄位（Module `verification/guidance.md` 的 `## 導引回應紀錄`）
+
+| 欄位 | 說明 |
+|---|---|
+| `Work Item` | **必填**。Active Work Item |
+| `導引` | **必填**。`GD-*` |
+| `位置` | **必填**。記錄當下導引的位置 |
+| `Result` | **必填**。`APPLIED`（已依導引檢查或套用）、`NOT_APPLICABLE`（本 Module 不適用）、`UNAVAILABLE`（來源無法取得） |
+| `內容雜湊` | **必填**。記錄當下內容檔的 SHA-256 前 12 碼，由工具計算 |
+| `時間` | 記錄時間（UTC） |
+| `Evidence` | **必填**。`APPLIED` 時列出對應的 Artifact ID（`LB-*`、`TC-*` 等）或 `檔案:行號`；其他結果寫原因 |
+
+- 只由 `guidance.mjs record` 寫入，只新增、不修改既有列；同一 Work Item、同一導引以最後一列為準。第一次記錄時自動建立檔案。
+- 每條導引一列即可；需要逐入口確認時，由導引內容要求並在 Evidence 列出對應的 `LB-*`。
+
+### 16.4 檢查代碼
+
+| 代碼 | 條件 | 等級 |
+|---|---|---|
+| `I-01` | 導引登記檔格式錯誤（缺欄、ID 重複、位置不是 before:<階段>、Y／N、適用、適用 Skill 不存在或不屬於該階段） | `ERROR` |
+| `I-02` | 導引內容檔不存在、不在 standards/guidance/ 下或經過 symlink | `ERROR` |
+| `I-03` | 階段已完成，適用的「逐項回應」導引沒有本 Work Item 的回應（本 Work Item 期間才登記時為 INFO） | `WARN` |
+| `I-04` | 回應紀錄的內容雜湊與目前內容檔不同（回應後導引被修改） | `WARN` |
+| `I-05` | APPLIED 沒有引用 Artifact ID 或檔案位置、引用的 ID 不存在，或其他結果沒有寫原因 | `WARN` |
+| `I-06` | 本次範圍內刪除、停用或縮小導引（逐項回應改為 N、適用範圍縮小、位置變更、guidance.md 不再是 APPROVED） | `WARN` |
+| `I-07` | 回應紀錄中有未登記的導引 | `WARN` |
+| `I-08` | 啟用的導引內容仍為 DRAFT 或含範例佔位字，或同一位置的導引內容超過長度上限 | `INFO` |
+
+- `I-01`／`I-02` 只在 `standards/guidance.md` 為 `APPROVED` 時檢查，`ERROR` 由 `G-17` 判定（不計入 `G-01`）。`I-06` 比對 `work_item.base_ref` 時的登記檔；沒有版控時不檢查，`I-03` 一律為 `INFO`。
+- `I-05` 只檢查本 Module 定義的 ID（`REQ`、`LB`、`BR`、`VAL`、`Q`、`UI`、`FS`、`TC`）；`DEV-*`、`MIG-*` 等引用不檢查。
+
+### 16.5 結案預檢（`G-17`）
+
+| 條件 | 結果 |
+|---|---|
+| 專案沒有 `standards/guidance.md`，或不是 `APPROVED`（且本次沒有 `I-06`） | `NOT_APPLICABLE` |
+| `I-01`／`I-02` | `BLOCKED` |
+| `I-03`（`WARN`）、`I-04`、`I-05`、`I-06`，或回應為 `NOT_APPLICABLE`／`UNAVAILABLE` | `HUMAN` |
+| 其他 | `PASS` |
+
+缺少回應**不阻擋結案**，交 Human 確認是否補做。
+
+### 16.6 讀取時機與工具（`guidance.mjs`）
+
+```bash
+node <Skill 目錄>/adf-project-install/scripts/guidance.mjs list   <project> --module modules/<id> --at before:<階段> --skill <skill-id> [--json]   # 進入階段前讀取適用的導引
+node <Skill 目錄>/adf-project-install/scripts/guidance.mjs record <project> --module modules/<id> --guide <GD-*> --result APPLIED|NOT_APPLICABLE|UNAVAILABLE --evidence <說明>
+node <Skill 目錄>/adf-project-install/scripts/guidance.mjs sample <project> [GD-*,...|--all] [--dry-run] [--yes]                                     # 範例，預設不安裝
+```
+
+- **讀取**：專案有 `APPROVED` 的 `standards/guidance.md` 時，每支 Skill 進入其階段前執行 `list`，讀完印出的每條導引再開始（`core/invariants.md`）。`list` 依位置、啟用、適用 Skill、Active Work Item 的 Work Type 篩選；階段為 `not_applicable` 時不列出。
+- `list` 的 exit code：`0` 已列出（或沒有導引）；`3` 有「逐項回應」導引尚未記錄（提醒，不阻擋）；`2` 工具無法執行或登記檔有格式錯誤。
+- **回應**：「逐項回應」為 `Y` 的導引，把階段標為完成前以 `record` 記錄；內容雜湊由工具計算。
+- `list` 完全唯讀；`record` 只寫 Module 的 `verification/guidance.md`；`sample` 只新增 `standards/` 下的檔案。進度報表依 `standards/` 與 Module 資料夾的檔案特徵決定是否重算（10.9），`rule-inventory.mjs` 把被 2 個以上 Module 以 `APPLIED` 回應的導引列為升格候選（8.7）。
+
+### 16.7 規範還是導引
+
+**規範規定「產出必須是什麼」，導引說明「這一步要怎麼做、要注意哪裡」。**依序問三個問題，第一個回答「是」就寫成規範（`DEV-*`／`MIG-*`，第 9 節），三個都不是才寫成導引：
+
+1. 違反時，產出是不是錯的（會被當成缺陷或不合規退回）？
+2. 改了以後，已完成的 Module 要不要回頭檢查？
+3. 能不能寫成「產出要符合什麼」的判定條件，而且每個 Module 都要一樣？（能機械判定的再交 `adf-rule-automation` 做成 Hook）
+
+- 拿不準時先寫成導引；多個 Module 都回應同一條導引、有人開始把「沒照導引做」當成缺陷退回，或需要已完成的 Module 跟著改時，再升格為規範。
+- 同一件事可以兩者都有：規範定義結果，導引補充怎麼做到（例如 `MIG-*` 規定民國年改存西元，導引寫本專案的轉換集中在哪個共用程式）。導引不能改變或放寬規範。
+- 建立或修改導引由 `adf-standard-authoring` 負責；它依上面三個問題提出建議與理由，由 Human 選擇。
+
+### 16.8 範例導引（預設不安裝）
+
+`adf-project-install/assets/guidance/` 提供兩個範例骨架（`template/guidance/*`）：
+
+| 範例 | 位置 | 適用 Skill | 逐項回應 | 用途 |
+|---|---|---|---|---|
+| `GD-LEGACY-01` | `before:analysis` | `adf-legacy-analysis` | `Y` | 建議：本專案 Legacy 特有的追查重點（共用 Util、框架設定檔、DB 物件命名、例外處理慣例），補 8 類必查清單之外的漏項 |
+| `GD-TEST-01` | `before:test_generation` | — | `Y` | 選填：示範插在其他階段之前，本專案測試案例一定要涵蓋的情境 |
+
+- 寫入的 `standards/guidance.md` 與內容檔一律 `status: DRAFT`、啟用 `N`；只新增，已存在時只印出登記列。內容檔帶 `<填寫…>` 佔位字，Human 依專案實況填寫後才啟用（仍含佔位字時回報 `I-08`）。
+- 沒有互動終端又沒有 `--yes`（或 `ADF_YES=1`）時停止，不寫入。需要專案已安裝 ADF（有 `.adf/migration.json`）。

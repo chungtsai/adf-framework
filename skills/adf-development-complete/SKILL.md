@@ -20,7 +20,7 @@ description: 只有所有適用 Gate、Test、Traceability 與 Blocker 都完成
 
 - 進入任何結案判斷前，必須先執行 `node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate`，並依 `core/module-format.md` 處置結果：
   - `exit 2`（工具無法執行或 YAML 超出子集）：立即停止，修正路徑或 `manifest.yaml` 語法後重跑。
-  - `exit 1`（`BLOCKED`）：強制阻擋結案，逐項列出 `G-01～G-16` 阻擋原因、問題分類（A 類純格式／B 類追溯未對齊／C 類實質缺漏）與建議回退 Skill；AI 不得自行繞過。
+  - `exit 1`（`BLOCKED`）：強制阻擋結案，逐項列出 `G-01～G-17` 阻擋原因、問題分類（A 類純格式／B 類追溯未對齊／C 類實質缺漏）與建議回退 Skill；AI 不得自行繞過。
   - `exit 3`（`HUMAN_REQUIRED`）：列出所有 `HUMAN` 項目，交由 Human 逐項確認適用性或補做決策。
   - `exit 0`（`READY`）：呈現覆蓋率與預檢摘要後，進入最終 Human Completion Gate。
 - `--gate` 會重新執行專案 `standards/hooks.md` 登記的必要指令型 Hook（`G-13`，見 `core/module-format.md` 第 8 節）；`before:completion` 的流程型 Hook 需先依流程檔執行並記錄。
@@ -54,6 +54,11 @@ description: 只有所有適用 Gate、Test、Traceability 與 Blocker 都完成
 
 - Completion 前確認專案 `glossary.md` 已有本 Work Item 的變更紀錄（沒有新增或修改術語也要有一列 `NONE`），`G-16` 不得為 `BLOCKED`。
 - 本次新增或修改、仍為 `DRAFT` 的術語（`G-16` 為 `HUMAN`）逐條請 Human 確認定義後才改為 `APPROVED`；AI 不得自行改狀態。
+
+## Guidance Gate
+
+- 專案有 `APPROVED` 的 `standards/guidance.md` 時，確認適用本 Work Item 的「逐項回應」導引都已以 `guidance.mjs record` 記錄（`G-17`，見 `core/module-format.md` 第 16 節）。
+- `G-17` 為 `HUMAN`（缺少回應、回應後導引被修改、`NOT_APPLICABLE`／`UNAVAILABLE`、本次停用或縮小導引）時逐項交 Human 確認是否補做；缺少回應不阻擋結案，但不得代替 Human 判斷或自行補寫 Evidence。
 
 ## Test Report & E2E Gate
 

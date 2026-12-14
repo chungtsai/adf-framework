@@ -74,6 +74,12 @@ Module 預設使用以下 Artifact（路徑相對於 Module 根目錄）：
 - exit `1` 時不得進入該階段或標為完成，依流程檔修正後重新執行；exit `3` 時依流程檔執行流程型 Hook，以 `hooks.mjs record` 記錄，需要 Human 判斷的交給 Human。
 - 不得為了通過而修改 `standards/hooks.md`、流程檔或 Hook 腳本，也不得手寫指令型 Hook 的結果；確認是誤判時以 `WAIVED` 記錄並交 Human 核准。
 
+## 專案導引
+- 專案有 `standards/guidance.md` 且為 `APPROVED` 時，每支 Skill 進入其階段前執行 `guidance.mjs list <project> --module <module> --at before:<階段> --skill <skill-id>`，讀完印出的每條導引再開始；規格見 `core/module-format.md` 第 16 節。
+- 產出時遵守導引；導引與本檔、Skill 的禁止事項或 `APPROVED` 規範衝突時，以後者為準並向 Human 回報衝突。「逐項回應」導引在把階段標為完成前以 `guidance.mjs record` 記錄，`APPLIED` 的 Evidence 寫對應的 Artifact ID 或 `檔案:行號`。
+- 使用者修正產出、指出漏項或表示不滿意時，修正後詢問一次是否記成導引，讓之後的 Module 在這個步驟先參考；同意時交 `adf-standard-authoring` 判斷是修改既有導引、新增導引，或應寫成規範或 Hook。使用者不需要時不再追問同一件事。
+- 不得為了省略回應而停用、刪除或縮小導引，也不得把導引改為 `APPROVED` 或啟用；這些由 Human 決定。
+
 ## 識別碼與語言
 - 穩定識別碼維持英文：`REQ-*`、`LB-*`、`BR-*`、`VAL-*`、`Q-*`、`UI-*`、`FS-*`、`TC-*`、`TR-*`（測試報告執行紀錄 ID，單一報告檔內唯一）、`AC-*`、`DEC-*`（決策紀錄，Module 內唯一）、`DEV-*`、`MIG-*`。
 - 刪除項目時保留該列並將 `Status` 改為 `REMOVED`（寫明原因與 Work Item ID），不重複使用已刪除 ID。

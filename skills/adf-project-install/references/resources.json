@@ -260,6 +260,18 @@
       "skill": "adf-project-install",
       "path": "assets/hooks/tools/adf/hooks/mybatis-dollar.mjs"
     },
+    "template/guidance/standards/guidance.md": {
+      "skill": "adf-project-install",
+      "path": "assets/guidance/standards/guidance.md"
+    },
+    "template/guidance/standards/guidance/legacy-tracing.md": {
+      "skill": "adf-project-install",
+      "path": "assets/guidance/standards/guidance/legacy-tracing.md"
+    },
+    "template/guidance/standards/guidance/test-musts.md": {
+      "skill": "adf-project-install",
+      "path": "assets/guidance/standards/guidance/test-musts.md"
+    },
     "template/autopilot/policy.yaml": {
       "skill": "adf-autopilot",
       "path": "assets/policy.yaml"
