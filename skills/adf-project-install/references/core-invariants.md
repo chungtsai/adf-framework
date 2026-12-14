@@ -74,6 +74,11 @@ Module 預設使用以下 Artifact（路徑相對於 Module 根目錄）：
 - exit `1` 時不得進入該階段或標為完成，依流程檔修正後重新執行；exit `3` 時依流程檔執行流程型 Hook，以 `hooks.mjs record` 記錄，需要 Human 判斷的交給 Human。
 - 不得為了通過而修改 `standards/hooks.md`、流程檔或 Hook 腳本，也不得手寫指令型 Hook 的結果；確認是誤判時以 `WAIVED` 記錄並交 Human 核准。
 
+## Skill 保護（Claude Code hook）
+- 受保護的 Skill（`core/module-format.md` 第 16 節）在 Claude Code 由 frontmatter hook 強制寫入範圍與可執行的工具。
+- 被保護機制拒絕（`[ADF guard]`）時不得改用其他工具、指令、腳本或分段寫入達成同樣的修改，也不得修改 `guard.mjs` 或 Skill frontmatter 解除保護；需要修改時告知使用者改用負責的 Skill。
+- Stop 檢查回報執行期間有檔案變更時，向使用者列出變更並詢問是否還原，不得自行還原或宣告完成。
+
 ## 識別碼與語言
 - 穩定識別碼維持英文：`REQ-*`、`LB-*`、`BR-*`、`VAL-*`、`Q-*`、`UI-*`、`FS-*`、`TC-*`、`TR-*`（測試報告執行紀錄 ID，單一報告檔內唯一）、`AC-*`、`DEC-*`（決策紀錄，Module 內唯一）、`DEV-*`、`MIG-*`。
 - 刪除項目時保留該列並將 `Status` 改為 `REMOVED`（寫明原因與 Work Item ID），不重複使用已刪除 ID。

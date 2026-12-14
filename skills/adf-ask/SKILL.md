@@ -1,6 +1,31 @@
 ---
 name: adf-ask
 description: 唯讀查看 ADF 專案進度、Blocker、Review Gate 與下一個建議 Skill，以文字回覆。在想知道 Module 卡在哪、下一步做什麼時使用；要開啟進度報表網頁時改由使用者輸入 /adf-report，adf-ask 不開網頁。
+hooks:
+  PreToolUse:
+    - matcher: "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell"
+      hooks:
+        - type: command
+          command: 'node "${CLAUDE_PROJECT_DIR}/.claude/skills/adf-project-install/scripts/guard.mjs" pre adf-ask'
+          timeout: 15
+  Stop:
+    - hooks:
+        - type: command
+          command: 'node "${CLAUDE_PROJECT_DIR}/.claude/skills/adf-project-install/scripts/guard.mjs" stop adf-ask'
+          timeout: 60
+        - type: agent
+          once: true
+          timeout: 120
+          prompt: |
+            你是 ADF Skill adf-ask 的唯讀稽核員。Hook 輸入：$ARGUMENTS
+            1. 輸入的 stop_hook_active 為 true 時直接回傳 {"ok": true}。
+            2. 以 Grep／Read 讀取 transcript_path（JSONL），只看最後一則使用者輸入之後的紀錄；這段期間沒有呼叫 adf-ask（Skill 工具或使用者輸入 /adf-ask）時回傳 {"ok": true}。
+            3. 逐項確認這段期間：
+               - 沒有以 Write、Edit、NotebookEdit 或會寫檔的指令修改任何檔案。
+               - 沒有呼叫建議的下一支 Skill，也沒有代替使用者回覆審查包或核准任何 Artifact。
+               - 沒有開啟報表網頁、瀏覽器或啟動本機伺服器（report.mjs 只以 --json 執行）。
+               - 最後的回覆只建議一個下一步（一支 ADF Skill 或 Human Review）。
+            4. 全部符合回傳 {"ok": true}；任何一項不符合回傳 {"ok": false, "reason": "<以繁體中文列出不符合的項目與 transcript 中的證據>"}。不得修改任何檔案。
 ---
 
 # ADF Ask

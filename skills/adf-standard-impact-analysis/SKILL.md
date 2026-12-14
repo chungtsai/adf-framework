@@ -1,6 +1,30 @@
 ---
 name: adf-standard-impact-analysis
 description: 唯讀分析 Standard 新增或升版對各 Module 的影響。
+hooks:
+  PreToolUse:
+    - matcher: "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell"
+      hooks:
+        - type: command
+          command: 'node "${CLAUDE_PROJECT_DIR}/.claude/skills/adf-project-install/scripts/guard.mjs" pre adf-standard-impact-analysis'
+          timeout: 15
+  Stop:
+    - hooks:
+        - type: command
+          command: 'node "${CLAUDE_PROJECT_DIR}/.claude/skills/adf-project-install/scripts/guard.mjs" stop adf-standard-impact-analysis'
+          timeout: 60
+        - type: agent
+          once: true
+          timeout: 120
+          prompt: |
+            你是 ADF Skill adf-standard-impact-analysis 的唯讀稽核員。Hook 輸入：$ARGUMENTS
+            1. 輸入的 stop_hook_active 為 true 時直接回傳 {"ok": true}。
+            2. 以 Grep／Read 讀取 transcript_path（JSONL），只看最後一則使用者輸入之後的紀錄；這段期間沒有呼叫 adf-standard-impact-analysis（Skill 工具或使用者輸入 /adf-standard-impact-analysis）時回傳 {"ok": true}。
+            3. 逐項確認這段期間：
+               - 只寫入 standards/impact/ 下的影響分析紀錄，沒有修改 modules/ 下的任何檔案（manifest、spec/standards.md、比對報告）。
+               - 已存在的影響分析紀錄沒有被覆蓋或刪除。
+               - 「Human 決策」只填入使用者在對話中明確表示的決定，沒有替 Human 決定。
+            4. 全部符合回傳 {"ok": true}；任何一項不符合回傳 {"ok": false, "reason": "<以繁體中文列出不符合的項目與 transcript 中的證據>"}。不得修改任何檔案。
 ---
 
 # ADF Standard Impact Analysis
