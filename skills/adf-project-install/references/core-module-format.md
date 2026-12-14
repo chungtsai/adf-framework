@@ -935,3 +935,81 @@ node <Skill 目錄>/adf-project-install/scripts/guidance.mjs sample <project> [G
 
 - 寫入的 `standards/guidance.md` 與內容檔一律 `status: DRAFT`、啟用 `N`；只新增，已存在時只印出登記列。內容檔帶 `<填寫…>` 佔位字，Human 依專案實況填寫後才啟用（仍含佔位字時回報 `I-08`）。
 - 沒有互動終端又沒有 `--yes`（或 `ADF_YES=1`）時停止，不寫入。需要專案已安裝 ADF（有 `.adf/migration.json`）。
+
+## 17. 模組地圖（Module Map，v5.11.0 起）
+
+專案初始化前（或後來導入時）先盤點整個專案，決定 Module 怎麼切、各自負責哪些程式、先做哪個，寫成專案根目錄的 `module-map.md`。工具是 `adf-project-install/scripts/module-map.mjs`，由 `adf-feature-init` 在建立 Module 前使用。**沒有 `module-map.md` 的專案，所有檢查結果與 v5.10.0 相同。**
+
+### 17.1 專案狀態與切分策略
+
+| 狀態 | 判斷 | 盤點做什麼 |
+|---|---|---|
+| `A` 空專案 | 沒有原始碼、沒有 `modules/` | 依需求文件或使用者列出的作業清單（`plan --from`）產生候選，情境為 `NEW`，範圍 `待定` |
+| `B` 後來導入 | 有原始碼，`modules/` 沒有 Module | 掃描程式入口（ASP／JSP／PHP 頁面、`views/`／`pages/` 下的 Vue／React 畫面、Spring／ASP.NET Controller 與路由）、選單設定、include 與 SQL 中的資料表，依證據分組；Legacy 目錄的程式建議 `MIGRATION`，只有現行程式的建議 `BASELINE_ADOPTION`，新舊都有時提醒確認是否改為 `RETROFIT_VERIFY` |
+| `C` 已有 Module | `modules/` 已有 Module | 同 B，另列出既有 Module（`ACTIVE`）與還沒有 Module 負責的程式；不修改既有 Module |
+
+| 策略 | 名稱 | 一個 Module 是 | 適合 |
+|---|---|---|---|
+| `S1` | 依作業 | 一個選單作業或一組緊密相關的畫面 | 移轉、後來導入、多人並行（建議預設） |
+| `S2` | 依業務領域 | 一個業務領域的全部作業 | 空專案的小型系統（作業約 10 個以內）、一人開發 |
+| `S3` | 依程式結構 | 一個程式套件或目錄 | 沒有選單、畫面或路由可依據，或純後端服務 |
+
+- **推薦**：有畫面入口時推薦 `S1`；只有 API 時推薦 `S3`；空專案推薦 `S1`。工具同時印出三種策略的比較與推薦理由，由 Human 選擇（`plan --strategy`）。
+- **S1 分組**：選單上的每個作業一個候選；同目錄、檔名前綴相同的輔助頁（例如 `apply.asp` 與 `apply_save.asp`）併入同一個作業；Legacy 頁面與 Target 的同名 Controller、畫面（去掉 `Controller`／`Service`／`Mapper` 等字尾後同名）併入同一個候選。有選單設定時，不在選單上的頁面列入「未分配」，不自行建立 Module。
+- **共用 Module**：被 3 個以上頁面 include 的檔案列為候選 `common`（優先順序 `0`），只是工具函式時由 Human 改列「未分配」。
+- **辨識限制**：只依檔名、include、選單與 SQL 字串判斷，不執行程式；資料表名稱只取含 `_`、全大寫或帶 schema 的名稱。辨識不到的框架只依目錄結構建議 `S3`，由 AI 依 Skill 步驟補充並標 `REVIEW_REQUIRED`。不掃描 `node_modules`、`modules/`、`standards/`、`docs/`、測試與建置輸出目錄，也不跟隨 symlink。
+
+### 17.2 `## 模組清單` 欄位
+
+| 欄位 | 必要 | 說明 |
+|---|---|---|
+| `Module` | 是 | Module ID（`modules/` 下的資料夾名稱，英文小寫、數字與 `-`），地圖內唯一 |
+| `名稱` | 是 | 作業或功能名稱（與 `glossary.md` 的標準術語一致） |
+| `範圍` | 是 | 負責的程式檔、目錄（結尾 `/`）或萬用字元（`*`、`**`），逗號或頓號分隔，`#` 之後為說明；還沒有程式時寫 `待定` |
+| `情境` | 是 | `NEW`、`MIGRATION`、`BASELINE_ADOPTION`、`RETROFIT_VERIFY`；`adf-feature-init` 依此與 `core/invariants.md`「Work Model」填 manifest |
+| `優先順序` | 否 | 數字越小越先做；共用 Module 通常為 0 |
+| `依賴` | 否 | 預估會使用的其他 Module，逗號分隔；建立後以 `### Module Links` 為準 |
+| `依據` | 否 | 選單設定、路由或 `檔案:行號`、需求文件位置 |
+| `Status` | 是 | `PLANNED`（尚未建立）、`ACTIVE`（已建立）、`DROPPED`（決定不做，保留該列）；`modules/<id>` 存在時工具一律視為已建立 |
+
+- frontmatter：`status`（`DRAFT`／`APPROVED`）、`strategy`（`S1`～`S3`）、選填 `max_entries`（預設 8）、`max_tables`（預設 6）作為粒度提示的上限。
+- 範圍寫法：`legacy/leave/query.asp`（檔案）、`legacy/leave/`（目錄）、`src/**/Leave*.java`（`*` 不跨目錄、`**` 跨目錄）；`#` 之後是說明。同一個程式入口只能屬於一個 Module（`DROPPED` 的列除外）。
+
+### 17.3 `## 未分配` 欄位
+
+| 欄位 | 必要 | 說明 |
+|---|---|---|
+| `範圍` | 是 | 盤點找到、但還沒有 Module 負責的程式檔、目錄或萬用字元 |
+| `原因` | 是 | 為什麼不分配（例如沒有選單入口、只有管理員使用、待確認是否移轉） |
+| `處理` | 否 | Human 的決定（不移轉、之後另建 Module、併入某 Module） |
+
+盤點找到但決定不建立 Module 的程式（管理員工具、已停用、不移轉）都要列在這裡，不得默默略過。
+
+### 17.4 檢查代碼
+
+| 代碼 | 等級 | 說明 |
+|---|---|---|
+| `K-01` | WARN | module-map.md 格式錯誤（找不到表、缺欄位、Module 重複或格式不符、必填空白、值不在允許值內） |
+| `K-02` | WARN | modules/ 有這個 Module，但模組地圖沒有列出 |
+| `K-03` | INFO | 模組地圖中 PLANNED 的 Module 尚未建立（進度提示） |
+| `K-04` | WARN | 盤點到的程式入口沒有任何 Module 負責，也不在「未分配」 |
+| `K-05` | WARN | 兩個 Module 的範圍重疊（同一個程式入口由兩個 Module 負責） |
+| `K-06` | INFO | 粒度提示：Module 的入口或資料表超過上限（可能過大），或只有一個入口且資料表都與另一個 Module 相同（可能過細） |
+
+- `K-*` 全部**不阻擋結案**，也不計入 `G-01`。`module-check.mjs` 只在專案有 `module-map.md` 且沒有列出本 Module 時回報 `K-02`；其他代碼由 `module-map.mjs check` 報告。
+- `K-06` 的「可能過細」只對沒有選單依據的候選提示（選單上的作業是刻意切開的）。
+
+### 17.5 指令與流程
+
+```bash
+node <skill-root>/scripts/module-map.mjs scan <project> [--legacy <dir,...>] [--json]            # 唯讀：狀態、技術、入口、推薦策略與候選
+node <skill-root>/scripts/module-map.mjs plan <project> [--strategy S1|S2|S3] [--from <作業清單>] [--write]   # 產生 DRAFT 草稿
+node <skill-root>/scripts/module-map.mjs check <project> [--json]                                 # 唯讀：K-01～K-06
+```
+
+- `--legacy`：指定 Legacy 程式所在的目錄（預設為頂層或第二層名為 `legacy`／`old`／`classic` 的目錄）。
+- `--from`：作業清單，每行 `<module-id> <名稱>` 或只有 `<名稱>`（Module ID 先以 `module-NN` 佔位，由 Human 命名）。
+- `plan` 預設只印出草稿；`--write` 才寫入，`module-map.md` 已存在時不覆寫，改列出地圖沒有涵蓋的候選。
+- exit code：`0` 正常；`1` 格式錯誤（`K-01`）；`2` 參數錯誤或找不到專案；`3` 有需要 Human 確認的提示（`K-02`／`K-04`／`K-05`）。
+- **流程**：安裝 ADF 後、建立第一個 Module 前，`adf-feature-init` 執行 `scan` 說明推薦策略與理由，Human 選擇後以 `plan --write` 產生草稿；Human 確認名稱、範圍、情境與優先順序後改為 `APPROVED`。之後建立 Module 時依地圖填 Module ID、名稱與情境（仍由使用者確認）；要建立的 Module 不在地圖時先詢問是否加入。工具與 AI 寫入一律 `DRAFT`。
+- 報表依 `module-map.md` 的檔案特徵決定是否重算（10.9）。

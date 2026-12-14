@@ -9,7 +9,7 @@
 # 寫入任何檔案前會列出摘要並詢問確認；-Yes 或 ADF_YES=1 可略過（CI 使用）。
 param(
   [string]$Agent = $(if ($env:ADF_AGENT) { $env:ADF_AGENT } else { 'claude-code' }),
-  [string]$Version = $(if ($env:ADF_VERSION) { $env:ADF_VERSION } else { 'v5.10.0' }),
+  [string]$Version = $(if ($env:ADF_VERSION) { $env:ADF_VERSION } else { 'v5.11.0' }),
   [string]$Project = '.',
   [switch]$Copy,
   [switch]$Yes = [bool]$env:ADF_YES
@@ -136,5 +136,5 @@ try {
 
 Say "完成：ADF $Version 已安裝並通過 VERIFY。"
 Say "建議 commit：skills-lock.json、$inst/、.adf/"
-Say '下一步：在 Agent 中呼叫 adf-ask 或 adf-develop（NEW）開始第一個 Module。'
+Say '下一步：在 Agent 中請 adf-feature-init 盤點專案模組（推薦切分策略並產生 module-map.md），再以 adf-ask 或 adf-develop（NEW）開始第一個 Module。'
 Say '可選：安裝起始規範（民國年→西元年、顯示、SQL Injection、資料範圍）：irm https://raw.githubusercontent.com/chungtsai/adf-framework/main/scripts/standards.ps1 | iex'

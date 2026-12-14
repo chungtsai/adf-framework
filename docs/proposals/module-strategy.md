@@ -1,6 +1,6 @@
 # 提案：專案模組盤點與切分策略（Module Map，`module-map.md` 與 `module-map.mjs`）
 
-> 狀態：**設計中，待確認 Q1～Q4**。本文件是設計紀錄，實作後以正式規範（`core/module-format.md` 新章節）為準。
+> 狀態：**已實作（v5.11.0）**。Q1～Q4 依建議確認：v5.11.0、不新增 Skill（`adf-feature-init` 負責、工具在 `adf-project-install/scripts/module-map.mjs`）、預設 S1、第一版不含報表區塊與自動駕駛排程。正式規範是 `core/module-format.md` 第 17 節，與本文件不同時以正式規範為準（例如 `module-check.mjs` 只做 `K-02`；`K-06` 的「可能過細」只對沒有選單依據的候選提示）。
 
 ---
 

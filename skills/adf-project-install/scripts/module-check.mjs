@@ -7,6 +7,7 @@
 // 測試報告與 E2E（T-*：verification/test-report-<work_item.id>.md）由 test-report.mjs 的 testReportChecks 檢查，併入 G-14。
 // 自動駕駛的決策紀錄（P-*：decisions/<work_item.id>.md）與先行 Stage（provisional）由 decisions.mjs 的 decisionChecks 檢查，併入 G-15。
 // 專案通用語言（U-*：專案根目錄 glossary.md）由 glossary.mjs 的 glossaryChecks 檢查，併入 G-16。
+// 模組地圖（K-02：專案根目錄 module-map.md 沒有列出本 Module）由 module-map.mjs 的 mapChecks 檢查，只提示、不併入結案預檢。
 // 專案導引（I-*：standards/guidance.md 與 Module 的 verification/guidance.md）由 guidance.mjs 的 guidanceChecks 檢查，併入 G-17。
 // 用法：node module-check.mjs <module-dir> [--project <專案根目錄>] [--json] [--no-git] [--gate] [--no-rerun-hooks]
 // exit code：0 沒有 ERROR；1 有 ERROR；2 工具無法執行（找不到 Module、manifest 超出 YAML 子集等）
@@ -24,6 +25,7 @@ import {almChecks} from './alm-mapping.mjs';
 import {decisionChecks} from './decisions.mjs';
 import {glossaryChecks} from './glossary.mjs';
 import {guidanceChecks, GUIDANCE_FILE} from './guidance.mjs';
+import {mapChecks} from './module-map.mjs';
 
 export const FORMAT = 1;
 
@@ -930,7 +932,7 @@ export function checkModule(moduleDir, opts = {}) {
   // X-*：模組關聯（core/module-format.md 第 11 節）；其他 Module 的 ID 以不含關聯、Hook、規範與版控的檢查取得（避免遞迴）
   let pendingLinks = [];
   if (manifest && opts.links !== false) {
-    const defsOf = d => memo(cache, 'defs', d, () => checkModule(d, {project: project || undefined, links: false, git: false, hooks: false, standards: false, manifest: false, testReport: false, alm: false, decisions: false, glossary: false, guidance: false, cache}).defs);
+    const defsOf = d => memo(cache, 'defs', d, () => checkModule(d, {project: project || undefined, links: false, git: false, hooks: false, standards: false, manifest: false, testReport: false, alm: false, decisions: false, glossary: false, guidance: false, moduleMap: false, cache}).defs);
     const readLinks = d => memo(cache, 'links', d, () => readModuleLinks(d));
     const lc = linkChecks({dir, defs, manifest, defsOf, readLinks});
     findings.push(...lc.findings);
@@ -975,6 +977,9 @@ export function checkModule(moduleDir, opts = {}) {
     findings.push(...ic.findings);
     guidanceGate = ic.gate;
   }
+
+  // K-02：模組地圖（core/module-format.md 第 17 節）；專案沒有 module-map.md 時不檢查，其他 K-* 由 module-map.mjs check 報告
+  if (manifest && opts.moduleMap !== false && project) findings.push(...mapChecks({root: fs.realpathSync(project), module: path.basename(dir), cache}).findings);
 
   // R-08：規格書（Read Model）
   const spec = read('specification.md');
@@ -1231,7 +1236,7 @@ export function moduleAt(top, rel, commit, opts = {}) {
       fs.mkdirSync(path.dirname(target), {recursive: true});
       fs.writeFileSync(target, content);
     }
-    return checkModule(tmp, {git: false, secrets: false, manifest: false, project: tmp, hooks: false, alm: false, glossary: false, guidance: false, ...opts, cache: undefined});
+    return checkModule(tmp, {git: false, secrets: false, manifest: false, project: tmp, hooks: false, alm: false, glossary: false, guidance: false, moduleMap: false, ...opts, cache: undefined});
   } finally { fs.rmSync(tmp, {recursive: true, force: true}); }
 }
 

@@ -14,6 +14,9 @@ description: 導入 ADF v5.1、將 v5.0 手動或 clone 導入轉為專案層級
 6. 執行 `VERIFY <project>`，確認資源完整、無版本混用、範本清理及保護資料未改變。失敗不可標示完成。
 7. 需要回復時執行 `RESTORE <project> <backup-id>`；回復前檢查新異動，遇到衝突停止。還原 Skill 版本依外部安裝前備份與原始來源紀錄，腳本不修改安裝工具 lockfile。
 
+## 模組地圖
+- 安裝與 VERIFY 完成後，建立第一個 Module 前建議盤點專案：`node <本Skill>/scripts/module-map.mjs scan <project>` 推薦切分策略與候選 Module，`plan --write` 產生 `module-map.md` 草稿，`check` 比對地圖與 `modules/`（`K-01～K-06`，不阻擋結案）。流程由 `adf-feature-init` 執行，格式見 `core/module-format.md` 第 17 節。
+
 ## 專案自訂 Hook
 - 專案可在 `standards/hooks.md` 登記階段前後要執行的檢查（指令型：專案的 `.mjs`／bat／sh／ps1；流程型：依流程檔執行）。格式、插入點與判定見 `core/module-format.md` 第 8 節。
 - 執行與記錄：`node <本Skill>/scripts/hooks.mjs run <project> --module modules/<id> --at <插入點>`；流程型以 `record` 記錄；`module-check.mjs --gate` 會重新執行必要的指令型 Hook（`G-13`）。

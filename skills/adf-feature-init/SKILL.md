@@ -19,8 +19,17 @@ description: 初始化或重用 ADF Module 結構與 manifest。
 ## 本 Skill 官方資源
 - `template/manifest.yaml` → `assets/manifest.yaml`。
 - `template/glossary.md` → `assets/glossary.md`（專案層通用語言，見 `core/module-format.md` 第 15 節）。
+- `template/module-map.md` → `assets/module-map.md`（專案層模組地圖，見 `core/module-format.md` 第 17 節）。
 
 先確認專案已導入；專案安裝由 adf-project-install 負責。從資源清單解析所有 Module 範本，來源缺少時提示安裝。只建立新的 Module；CHANGE 不覆寫既有文件或 manifest。
+
+## 建立第一個 Module 前：模組盤點
+專案剛安裝 ADF（空專案或後來導入）、還沒有 `module-map.md` 時，建立第一個 Module 前先盤點：
+1. 執行 `node <Skill 目錄>/adf-project-install/scripts/module-map.mjs scan <project>`（唯讀），向使用者說明專案狀態（A 空專案／B 後來導入／C 已有 Module）、推薦的切分策略（S1 依作業／S2 依業務領域／S3 依程式結構）與理由、候選 Module、未分配的程式與粒度提示。Legacy 不在 `legacy`／`old`／`classic` 目錄時以 `--legacy <dir>` 指定。
+2. 空專案先依需求文件或使用者描述整理作業清單（每行 `<module-id> <名稱>`），以 `plan --from <清單>` 產生候選；不自行虛構作業。
+3. 由使用者選擇策略後執行 `plan <project> --strategy <S1|S2|S3> --write` 產生 `module-map.md`（`DRAFT`）。工具辨識不到或分組有疑問的項目，依程式證據補充並標 `REVIEW_REQUIRED` 提問；名稱改用 `glossary.md` 的標準術語。
+4. 使用者確認名稱、範圍、情境與優先順序後，由使用者把 `status` 改為 `APPROVED`。使用者表示不需要地圖時直接建立 Module，不再追問。
+5. 有 `module-map.md` 時，建立 Module 依地圖的 Module ID、名稱與「情境」填 manifest；要建立的 Module 不在地圖中時，先詢問是否加入地圖（新增一列 `PLANNED`）。建立後執行 `module-map.mjs check <project>`，回報 `K-*` 提示。
 
 既有系統導入時，`work_item.type`、`work_item.intents`、`module.origin`、`behavior.change_allowed` 依 `core/invariants.md`「Work Model」的情境表填寫，並依 manifest 範本末端的註解調整 `status` 與 `review.approval.required`。使用者沒說清楚有沒有 Legacy 時先詢問，不自行選擇情境。
 

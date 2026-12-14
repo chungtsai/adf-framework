@@ -271,7 +271,7 @@ footer{color:#88a8b7;font-size:13px}
     </div>
   </section>
 
-  <footer>內容依 ADF v5.10.0 的 SKILL.md、官方範本與 <code>core/invariants.md</code>、<code>core/module-format.md</code> 整理；此頁是互動導覽，不執行 Skill，也不會寫入任何專案檔案。範例案例、ID 與數值皆為示意。Stage 與 Gate 位置為示意，實際以 <code>adf-develop</code> 與 <code>module-check.mjs --gate</code> 依 Artifact 與 Review 狀態判斷的結果為準。</footer>
+  <footer>內容依 ADF v5.11.0 的 SKILL.md、官方範本與 <code>core/invariants.md</code>、<code>core/module-format.md</code> 整理；此頁是互動導覽，不執行 Skill，也不會寫入任何專案檔案。範例案例、ID 與數值皆為示意。Stage 與 Gate 位置為示意，實際以 <code>adf-develop</code> 與 <code>module-check.mjs --gate</code> 依 Artifact 與 Review 狀態判斷的結果為準。</footer>
 </div>
 
 <script>
@@ -300,6 +300,7 @@ const ART={
   stdfile:{p:'standards/DEV-DATE-001.md',id:'專案規範'},
   impact:{p:'規範影響報告',id:'各 Module 的影響'},
   ask:{p:'adf-ask 回報',id:'唯讀狀態報告',kind:'done'},
+  mmap:{p:'module-map.md',id:'模組地圖 · S1／S2／S3'},
   guide:{p:'standards/guidance.md',id:'專案導引 GD-*'},
   guiderec:{p:'verification/guidance.md',id:'導引回應紀錄'},
   mcheck:{p:'module-check --gate 報告',id:'L-*/M-*/R-* · G-01～G-17',kind:'done'}
@@ -1175,10 +1176,52 @@ status: {S}
 | G-16 | 通用語言 | PASS | 已記錄本次 Work Item 的變更 |
 | G-17 | 專案導引 | PASS | 適用的導引 1 條，逐項回應都已記錄 |
 - 回應後導引被修改（I-04）、缺少回應（I-03）或本次停用導引（I-06）時 G-17 為 HUMAN，交 Human 確認，不阻擋結案。`
+ }},/* ---------------- 13 MODULE MAP ---------------- */
+{id:'modulemap',group:'其他',no:'13',name:'剛導入：先盤點模組',desc:'推薦切分策略，產生模組地圖',tag:'MODULE MAP · v5.11',entry:'adf-feature-init',
+ caseT:'人事系統移轉前先決定 Module 怎麼切',caseD:'舊人事系統（ASP）有請假申請、請假查詢、加班查詢等作業，新系統（Spring Boot）已先做了請假查詢 API。剛安裝 ADF，還沒有任何 Module，不確定要一個系統一個 Module，還是一個作業一個 Module。',
+ summary:'安裝後、建立第一個 Module 前，先由工具盤點專案、推薦切分策略與候選 Module；Human 確認後寫成 module-map.md，之後每個 Module 都依地圖建立。',
+ mf:['module-map.md（Human 確認後 APPROVED）','策略：S1 依作業（建議）／S2 依業務領域／S3 依程式結構','K-01～K-06 只提示，不阻擋結案'],
+ caution:'工具只依檔名、include、選單與 SQL 字串分組，不執行程式；分組有疑問的項目由 AI 依程式證據補充並標 REVIEW_REQUIRED，名稱用 glossary.md 的標準術語。AI 寫入的地圖一律 DRAFT，只有 Human 能改為 APPROVED。',
+ stages:[
+  {sk:'module-map.mjs scan',t:'盤點專案',d:'唯讀：判斷專案狀態，掃描頁面、Controller、選單設定、include 與資料表。',p:[],
+   out:'專案狀態 B（後來導入）、技術 ASP／Java；畫面入口 5 個、API 1 個、有選單設定、有 Legacy 程式。',ex:'找到 5 個畫面入口與選單設定：建議 S1 依作業'},
+  {kind:'branch',sk:'Human 選擇',t:'選擇切分策略',d:'工具列出三種策略的比較與推薦理由，由 Human 決定。點一個選項看結果。',out:'選定的策略，下一步依此產生草稿。',ex:'本例選 S1 依作業',
+   options:[['S1 依作業（建議）','一個選單作業一個 Module：leave-apply、leave-query、ot-query；可多人並行，移轉與驗收直接對應 Legacy 頁面。'],
+    ['S2 依業務領域','leave、ot 兩個 Module；適合作業少、一人開發，但同一時間只能有一個 Work Item。'],
+    ['S3 依程式結構','依目錄或套件分組；適合沒有選單或畫面可依據的純後端服務。']]},
+  {sk:'module-map.mjs plan --write',t:'產生模組地圖草稿',d:'依選擇的策略分組：輔助頁併入作業、Legacy 頁面與同名 Controller 併在一起、共用程式列為候選、不在選單上的頁面列入未分配。',p:['mmap'],
+   out:'module-map.md（DRAFT）：4 個候選 Module 與 1 項未分配；leave-query 標示「Target 已有對應程式，若已完成移轉改為 RETROFIT_VERIFY」。',ex:'common（db.inc 被 3 個頁面引用）優先順序 0'},
+  {kind:'gate',sk:'Human Gate',t:'確認並核准地圖',d:'確認名稱、範圍、情境與優先順序；不建立 Module 的程式寫明原因。',
+   out:'module-map.md 改為 APPROVED。',ex:'common 只是資料庫連線工具 → 移到未分配；legacy/tools/fix.asp 記「管理員工具，不移轉」'},
+  {sk:'adf-feature-init',t:'依地圖建立第一個 Module',d:'Module ID、名稱與情境依地圖填 manifest；不在地圖中的 Module 先詢問是否加入。',p:['manifest'],
+   out:'modules/leave-apply/manifest.yaml（MIGRATION），地圖的該列視為已建立。',ex:'module.id: leave-apply、work_item.type: MIGRATION'},
+  {sk:'module-map.mjs check',t:'檢查地圖與專案',d:'唯讀：比對地圖、modules/ 與程式入口。',p:[],
+   out:'K-03 提示 leave-query、ot-query 尚未建立；沒有 K-04（每個程式都有 Module 負責或在未分配）。',ex:'[K-03] INFO module-map.md:19 leave-query（請假查詢）尚未建立'},
+  {kind:'exit',sk:'結果',t:'依優先順序逐一移轉',d:'接著依地圖的優先順序執行 adf-migrate；新的程式沒有 Module 負責時，check 會提示（K-04）。'}
+ ],
+ files:{
+  mmap:`---
+status: {S}
+strategy: S1
+---
+# 模組地圖
+
+## 模組清單
+| Module | 名稱 | 範圍 | 情境 | 優先順序 | 依賴 | 依據 | Status |
+|---|---|---|---|---|---|---|---|
+| leave-apply | 請假申請 | legacy/leave/apply.asp、legacy/leave/apply_save.asp | MIGRATION | 1 |  | legacy/menu.xml:2 | PLANNED |
+| leave-query | 請假查詢 | legacy/leave/query.asp、src/main/java/com/acme/leave/LeaveQueryController.java | MIGRATION | 2 |  | legacy/menu.xml:3；route /api/leave/query | PLANNED |
+| ot-query | 加班查詢 | legacy/ot/query.asp | MIGRATION | 3 |  | legacy/menu.xml:4 | PLANNED |
+
+## 未分配
+| 範圍 | 原因 | 處理 |
+|---|---|---|
+| legacy/common/db.inc | 資料庫連線工具，不需要 Module | 移轉時由各 Module 改用新系統的資料存取 |
+| legacy/tools/fix.asp | 沒有選單入口，管理員工具 | 不移轉 |`
  }}
 ];
 
-const TRIG={"guidance": {"prompt": "這次【leave-query】的 Legacy 分析漏了【DateUtil.toRoc() 的民國年轉換】，已補上 LB-005。\n用 adf-standard-authoring 判斷這件事應該寫成規範、專案導引還是 Hook：先查 standards/ 與 standards/guidance.md 有沒有相關的條目，用三個問題說明理由。是導引的話建議插在哪個階段之前、要不要逐項回應，寫成 DRAFT、啟用 N 給我審查，不要自行核准。", "prep": ["ADF v5.10.0 以上", "這次修正的內容與發生的步驟"], "ex": "先判斷寫在哪裡，導引草稿交人審"}, "new": {"prompt": "用 adf-develop 開一個 NEW Module：【leave-request】（【請假申請】）。需求來源：【docs/需求/線上請假.docx】，重點是【員工線上申請、主管簽核、特休不足不可送出】。\n先做 feature-init 和 requirement-analysis，產出 REQ-* 就停，不要寫程式。需求不清楚的地方一問一答問我。", "prep": ["需求文件或需求描述", "Module 代號與名稱"], "ex": "指定 NEW、Module、需求來源，做到 REQ-* 就停"}, "change": {"prompt": "用 adf-develop 在 modules/【leave-request】（【請假申請】）開一個 CHANGE（FEATURE）：新增【上午／下午半天假，以 0.5 天扣特休】。需求來源：【Redmine #5120】。\n必須保留：【REQ-001 申請與簽核、REQ-002 查詢本人假單】。先記錄 Requirement Delta、找出受影響的規則與 Regression 範圍就停。", "prep": ["單號或需求描述", "已有核准 Baseline 的 Module", "必須保留的行為"], "ex": "指定 CHANGE（FEATURE）與必須保留的行為"}, "migration": {"prompt": "用 adf-migrate 開始移轉【請假查詢】：Legacy 在【legacy/leave/query.asp、LeaveDao.asp】，Target 是【Spring Boot + Vue】，Module 用【leave-query】（【請假查詢】）。\n先做 adf-legacy-analysis：每個入口追到最終 SQL 或副作用，建立 analysis/legacy-behavior.md（LB-* 附檔案:行號）。看不懂的地方標 UNKNOWN 問我，不要猜。做完分析就停。", "prep": ["Legacy 原始碼路徑", "DB 物件定義（Stored Procedure 等）", "Target 技術架構"], "ex": "指定 Legacy 位置與 Target，先做行為分析"}, "retrofit": {"prompt": "【請假查詢】已經移轉到新系統，舊系統【legacy/leave/query.asp】還能執行，新系統在【LeaveQueryController.java】。\n用 adf-retrofit-verification 對 modules/【leave-query】（【請假查詢】）做事後驗證：先 VERIFY ONLY，用同一批案例跑新舊兩邊，差異只分類不修改程式。", "prep": ["新舊系統都能執行的環境", "可共用的測試資料"], "ex": "指定 VERIFY ONLY，差異只分類不修改"}, "adoption": {"prompt": "modules/【overtime-request】（【加班申請】）只有現行程式，沒有舊系統也沒有規格。Target 程式在【src/overtime/、web/overtime/】，只分析這些位置。\n用 adf-baseline-adoption 從現行程式反向整理候選需求與規則，全部標 OBSERVED；整理完交給我審查，我核准後才建立 Baseline 與 Regression Test。", "prep": ["現行程式位置", "能回答業務問題的人"], "ex": "指定只分析現行程式，核准前不建立 Baseline"}, "bugfix": {"prompt": "modules/【leave-request】（【請假申請】）有 Bug：【請 11/30～12/01 兩天假只扣 1 天特休】。重現步驟：【登入 → 請假 → 特休 11/30～12/01 → 送出】。\n用 adf-develop 開 CHANGE（BUGFIX）：先找出是 Rule、Design 還是程式的問題，補一個會失敗的測試案例再修，修完跑 Regression。", "prep": ["重現步驟、預期與實際結果", "錯誤截圖或 log（如有）"], "ex": "附重現步驟，先補失敗的測試再修"}, "security": {"prompt": "【資安檢測報告 #SEC-2026-11】指出 modules/【leave-request】（【請假申請】）的【GET /api/leave?empId=】可以查看他人假單。\n用 adf-develop 開 CHANGE（SECURITY_FIX）：先用 adf-security-analysis 分析，正常查詢行為要保留；修完用 adf-security-verification 驗證，並跑 Regression。", "prep": ["報告編號與內容", "受影響的 API 或類別"], "ex": "附報告編號，並要求保留正常行為"}, "refactor": {"prompt": "用 adf-develop 在 modules/【leave-request】（【請假申請】）開 CHANGE（REFACTOR）：把【LeaveService.days()】拆成獨立類別，不允許任何行為改變。\n先用 adf-refactor-analysis 建立行為基線和 Characterization Test，給我看過再動程式。", "prep": ["要重構的類別", "可執行測試的環境"], "ex": "明說「不允許任何行為改變」"}, "standard": {"prompt": "用 adf-standard-authoring 新增一條 DEV-*：【畫面與匯出檔的日期一律 yyyy-MM-dd】，適用【所有作業】。寫好給我審查，不要自行核准。\n核准後再用 adf-standard-impact-analysis 列出受影響的 Module，只分析不修改。", "prep": ["規範內容與適用範圍"], "ex": "先寫規範給人審，核准後才分析影響"}, "unsure": {"prompt": "用 adf-ask 看 modules/【leave-request】（【請假申請】）：先執行 module-check.mjs --gate --json，告訴我目前卡在哪、有沒有等我回答的 REVIEW_REQUIRED 問題？只給一個建議的下一步，不要修改任何檔案。", "prep": ["Module 名稱", "Node 18 以上"], "ex": "adf-ask 是唯讀，會先以 module-check --gate 診斷"}, "mcheck": {"prompt": "請執行 node .claude/skills/adf-project-install/scripts/module-check.mjs modules/【leave-request】 --gate，依 core/module-format.md 把錯誤、警告與 G-01～G-17 結案預檢分成 A 類（純格式）、B 類（追溯未對齊）、C 類（實質缺漏）三類說明，並指出各自對應的調整策略與 Skill。不要修改任何文件。", "prep": ["ADF v5.8.0 以上", "Node 18 以上", "Module 路徑"], "ex": "先以 --gate 取得客觀報告，再依 A／B／C 類分流處理"}};
+const TRIG={"modulemap": {"prompt": "剛安裝 ADF，這個專案還沒有 Module。用 adf-feature-init 盤點專案模組：先執行 module-map.mjs scan，說明專案狀態、推薦的切分策略與理由、候選 Module、建議的情境、共用程式與未分配的程式。Legacy 在【legacy/】。\n先不要寫入；我選好策略後再用 plan --write 產生 module-map.md（DRAFT）給我審查，核准後再建立第一個 Module。", "prep": ["ADF v5.11.0 以上", "Legacy 程式的目錄（不在 legacy／old／classic 時要說明）"], "ex": "先盤點與推薦，選好策略才寫入"}, "guidance": {"prompt": "這次【leave-query】的 Legacy 分析漏了【DateUtil.toRoc() 的民國年轉換】，已補上 LB-005。\n用 adf-standard-authoring 判斷這件事應該寫成規範、專案導引還是 Hook：先查 standards/ 與 standards/guidance.md 有沒有相關的條目，用三個問題說明理由。是導引的話建議插在哪個階段之前、要不要逐項回應，寫成 DRAFT、啟用 N 給我審查，不要自行核准。", "prep": ["ADF v5.10.0 以上", "這次修正的內容與發生的步驟"], "ex": "先判斷寫在哪裡，導引草稿交人審"}, "new": {"prompt": "用 adf-develop 開一個 NEW Module：【leave-request】（【請假申請】）。需求來源：【docs/需求/線上請假.docx】，重點是【員工線上申請、主管簽核、特休不足不可送出】。\n先做 feature-init 和 requirement-analysis，產出 REQ-* 就停，不要寫程式。需求不清楚的地方一問一答問我。", "prep": ["需求文件或需求描述", "Module 代號與名稱"], "ex": "指定 NEW、Module、需求來源，做到 REQ-* 就停"}, "change": {"prompt": "用 adf-develop 在 modules/【leave-request】（【請假申請】）開一個 CHANGE（FEATURE）：新增【上午／下午半天假，以 0.5 天扣特休】。需求來源：【Redmine #5120】。\n必須保留：【REQ-001 申請與簽核、REQ-002 查詢本人假單】。先記錄 Requirement Delta、找出受影響的規則與 Regression 範圍就停。", "prep": ["單號或需求描述", "已有核准 Baseline 的 Module", "必須保留的行為"], "ex": "指定 CHANGE（FEATURE）與必須保留的行為"}, "migration": {"prompt": "用 adf-migrate 開始移轉【請假查詢】：Legacy 在【legacy/leave/query.asp、LeaveDao.asp】，Target 是【Spring Boot + Vue】，Module 用【leave-query】（【請假查詢】）。\n先做 adf-legacy-analysis：每個入口追到最終 SQL 或副作用，建立 analysis/legacy-behavior.md（LB-* 附檔案:行號）。看不懂的地方標 UNKNOWN 問我，不要猜。做完分析就停。", "prep": ["Legacy 原始碼路徑", "DB 物件定義（Stored Procedure 等）", "Target 技術架構"], "ex": "指定 Legacy 位置與 Target，先做行為分析"}, "retrofit": {"prompt": "【請假查詢】已經移轉到新系統，舊系統【legacy/leave/query.asp】還能執行，新系統在【LeaveQueryController.java】。\n用 adf-retrofit-verification 對 modules/【leave-query】（【請假查詢】）做事後驗證：先 VERIFY ONLY，用同一批案例跑新舊兩邊，差異只分類不修改程式。", "prep": ["新舊系統都能執行的環境", "可共用的測試資料"], "ex": "指定 VERIFY ONLY，差異只分類不修改"}, "adoption": {"prompt": "modules/【overtime-request】（【加班申請】）只有現行程式，沒有舊系統也沒有規格。Target 程式在【src/overtime/、web/overtime/】，只分析這些位置。\n用 adf-baseline-adoption 從現行程式反向整理候選需求與規則，全部標 OBSERVED；整理完交給我審查，我核准後才建立 Baseline 與 Regression Test。", "prep": ["現行程式位置", "能回答業務問題的人"], "ex": "指定只分析現行程式，核准前不建立 Baseline"}, "bugfix": {"prompt": "modules/【leave-request】（【請假申請】）有 Bug：【請 11/30～12/01 兩天假只扣 1 天特休】。重現步驟：【登入 → 請假 → 特休 11/30～12/01 → 送出】。\n用 adf-develop 開 CHANGE（BUGFIX）：先找出是 Rule、Design 還是程式的問題，補一個會失敗的測試案例再修，修完跑 Regression。", "prep": ["重現步驟、預期與實際結果", "錯誤截圖或 log（如有）"], "ex": "附重現步驟，先補失敗的測試再修"}, "security": {"prompt": "【資安檢測報告 #SEC-2026-11】指出 modules/【leave-request】（【請假申請】）的【GET /api/leave?empId=】可以查看他人假單。\n用 adf-develop 開 CHANGE（SECURITY_FIX）：先用 adf-security-analysis 分析，正常查詢行為要保留；修完用 adf-security-verification 驗證，並跑 Regression。", "prep": ["報告編號與內容", "受影響的 API 或類別"], "ex": "附報告編號，並要求保留正常行為"}, "refactor": {"prompt": "用 adf-develop 在 modules/【leave-request】（【請假申請】）開 CHANGE（REFACTOR）：把【LeaveService.days()】拆成獨立類別，不允許任何行為改變。\n先用 adf-refactor-analysis 建立行為基線和 Characterization Test，給我看過再動程式。", "prep": ["要重構的類別", "可執行測試的環境"], "ex": "明說「不允許任何行為改變」"}, "standard": {"prompt": "用 adf-standard-authoring 新增一條 DEV-*：【畫面與匯出檔的日期一律 yyyy-MM-dd】，適用【所有作業】。寫好給我審查，不要自行核准。\n核准後再用 adf-standard-impact-analysis 列出受影響的 Module，只分析不修改。", "prep": ["規範內容與適用範圍"], "ex": "先寫規範給人審，核准後才分析影響"}, "unsure": {"prompt": "用 adf-ask 看 modules/【leave-request】（【請假申請】）：先執行 module-check.mjs --gate --json，告訴我目前卡在哪、有沒有等我回答的 REVIEW_REQUIRED 問題？只給一個建議的下一步，不要修改任何檔案。", "prep": ["Module 名稱", "Node 18 以上"], "ex": "adf-ask 是唯讀，會先以 module-check --gate 診斷"}, "mcheck": {"prompt": "請執行 node .claude/skills/adf-project-install/scripts/module-check.mjs modules/【leave-request】 --gate，依 core/module-format.md 把錯誤、警告與 G-01～G-17 結案預檢分成 A 類（純格式）、B 類（追溯未對齊）、C 類（實質缺漏）三類說明，並指出各自對應的調整策略與 Skill。不要修改任何文件。", "prep": ["ADF v5.8.0 以上", "Node 18 以上", "Module 路徑"], "ex": "先以 --gate 取得客觀報告，再依 A／B／C 類分流處理"}};
 S.forEach(s=>{
   const t=TRIG[s.id];
   s.stages.unshift({kind:'trigger',sk:'對 Claude Code 說',t:'觸發這個情境',d:'用提示詞指定 Skill、範圍與停止點；【】內換成你的實際內容。',
