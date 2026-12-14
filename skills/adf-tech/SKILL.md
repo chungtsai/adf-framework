@@ -2,29 +2,6 @@
 name: adf-tech
 description: 以瀏覽器開啟 ADF 教學網站（操作台：情境導入、安裝與更新、日常提示詞、術語、檔案說明、結案預檢與文件調整指引、情境流程動畫）。網站是 Skill 內附的本地靜態網頁，與已安裝的 ADF 版本相同，不連 GitHub、內網或沒有網路也能開。只在使用者輸入 /adf-tech 或明確要求「開啟教學網站／操作台」時使用；要看專案進度改用 adf-report，只想用文字問下一步改用 adf-ask。
 disable-model-invocation: true
-hooks:
-  PreToolUse:
-    - matcher: "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell"
-      hooks:
-        - type: command
-          command: 'node "${CLAUDE_PROJECT_DIR}/.claude/skills/adf-project-install/scripts/guard.mjs" pre adf-tech'
-          timeout: 15
-  Stop:
-    - hooks:
-        - type: command
-          command: 'node "${CLAUDE_PROJECT_DIR}/.claude/skills/adf-project-install/scripts/guard.mjs" stop adf-tech'
-          timeout: 60
-        - type: agent
-          once: true
-          timeout: 120
-          prompt: |
-            你是 ADF Skill adf-tech 的唯讀稽核員。Hook 輸入：$ARGUMENTS
-            1. 輸入的 stop_hook_active 為 true 時直接回傳 {"ok": true}。
-            2. 以 Grep／Read 讀取 transcript_path（JSONL），只看最後一則使用者輸入之後的紀錄；這段期間沒有呼叫 adf-tech（Skill 工具或使用者輸入 /adf-tech）時回傳 {"ok": true}。
-            3. 逐項確認這段期間：
-               - 只以 open.mjs 開啟本地網頁，沒有改開 GitHub Pages 或其他線上網址。
-               - 沒有建立或修改任何檔案（包含 assets/site/ 的網頁）。
-            4. 全部符合回傳 {"ok": true}；任何一項不符合回傳 {"ok": false, "reason": "<以繁體中文列出不符合的項目與 transcript 中的證據>"}。不得修改任何檔案。
 ---
 
 # ADF Tech

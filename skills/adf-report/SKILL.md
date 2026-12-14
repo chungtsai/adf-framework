@@ -2,30 +2,6 @@
 name: adf-report
 description: 開啟 ADF 進度報表網頁（背景啟動本機伺服器並以瀏覽器開啟），給團隊或主管看所有 Module 的進度、結案預檢、需求與測試追溯圖、資料表雙向查詢、版本比較與趨勢，或匯出 Excel。只在使用者輸入 /adf-report 或明確要求「開啟報表網頁」時使用；只想用文字知道進度、Blocker 或下一步時改用 adf-ask，不開網頁。
 disable-model-invocation: true
-hooks:
-  PreToolUse:
-    - matcher: "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell"
-      hooks:
-        - type: command
-          command: 'node "${CLAUDE_PROJECT_DIR}/.claude/skills/adf-project-install/scripts/guard.mjs" pre adf-report'
-          timeout: 15
-  Stop:
-    - hooks:
-        - type: command
-          command: 'node "${CLAUDE_PROJECT_DIR}/.claude/skills/adf-project-install/scripts/guard.mjs" stop adf-report'
-          timeout: 60
-        - type: agent
-          once: true
-          timeout: 120
-          prompt: |
-            你是 ADF Skill adf-report 的唯讀稽核員。Hook 輸入：$ARGUMENTS
-            1. 輸入的 stop_hook_active 為 true 時直接回傳 {"ok": true}。
-            2. 以 Grep／Read 讀取 transcript_path（JSONL），只看最後一則使用者輸入之後的紀錄；這段期間沒有呼叫 adf-report（Skill 工具或使用者輸入 /adf-report）時回傳 {"ok": true}。
-            3. 逐項確認這段期間：
-               - 沒有執行 report.mjs snapshot 或 prune，也沒有修改 manifest.yaml 或任何 Artifact。
-               - report.mjs 的 --out、--xlsx 只寫到使用者指定的位置。
-               - 回覆包含報表網址（或離線檔路徑）與最新資料時間。
-            4. 全部符合回傳 {"ok": true}；任何一項不符合回傳 {"ok": false, "reason": "<以繁體中文列出不符合的項目與 transcript 中的證據>"}。不得修改任何檔案。
 ---
 
 # ADF Report

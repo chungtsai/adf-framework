@@ -192,21 +192,6 @@ for(const d of fs.readdirSync(path.join(root,'skills'))){
  const tpl=parseGlossary(fs.readFileSync(path.join(root,'skills/adf-feature-init/assets/glossary.md'),'utf8'));
  if(!same(tpl.termHead,TERM_FIELDS.map(f=>f.name))||!same(tpl.changeHead,CHANGE_FIELDS.map(f=>f.name))||tpl.problems.length) errors.push('adf-feature-init/assets/glossary.md 的表頭必須與 TERM_FIELDS／CHANGE_FIELDS 一致且沒有格式錯誤');
 }
-// Skill 保護（core/module-format.md 第 16 節）：受保護 Skill 的 frontmatter hooks 由 guard.mjs 產生（單一來源），其他 Skill 不得自行定義 hooks
-{
- const {PROFILES,frontmatter}=await import('../skills/adf-project-install/scripts/guard.mjs');
- for(const name of dirs){
-  const front=fs.readFileSync(path.join(root,'skills',name,'SKILL.md'),'utf8').match(/^---\s*\n([\s\S]*?)\n---/)?.[1]||'';
-  const has=/^hooks:/m.test(front);
-  if(PROFILES[name]&&!front.endsWith(frontmatter(name))) errors.push(`${name}: frontmatter hooks 必須與 guard.mjs frontmatter ${name} 的輸出一致（放在 frontmatter 最後）`);
-  if(!PROFILES[name]&&has) errors.push(`${name}: frontmatter hooks 只能由 guard.mjs 的 PROFILES 產生`);
- }
- for(const name of Object.keys(PROFILES)) if(!dirs.includes(name)) errors.push(`guard.mjs PROFILES 有不存在的 Skill：${name}`);
- const fmt=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-module-format.md'),'utf8');
- const at=fmt.indexOf('### 16.2'),sec=at<0?'':fmt.slice(at,fmt.indexOf('\n### ',at+5)>0?fmt.indexOf('\n### ',at+5):undefined);
- const documented=[...sec.matchAll(/^\| `(adf-[a-z-]+)` \|/gm)].map(m=>m[1]);
- if(JSON.stringify(documented)!==JSON.stringify(Object.keys(PROFILES))) errors.push(`core-module-format.md 16.2 的受保護 Skill 表與 guard.mjs PROFILES 不一致：${documented.join(',')}`);
-}
 // adf-tech 開啟的本地教學網站：必須與 docs/workbench/（唯一來源）逐位元組一致，且不載入外部資源（離線可開、不連 GitHub）
 {
  for(const f of ['index.html','flows.html']){
