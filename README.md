@@ -1,8 +1,14 @@
-# ADF — AI Development Framework v5.9
+# ADF — AI Development Framework v5.10
 
 > **語言政策：人看的內容使用繁體中文；機器識別碼與程式代碼維持英文。**
 
 ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「相信可驗證的證據」。透過分析、規格、標準、設計、開發、測試、比對、Traceability 與 Human Gate，降低 AI 誤解需求與 Legacy 行為的風險。
+
+## v5.10.0 重點
+- **專案導引（`standards/guidance.md`、`guidance.mjs`、`I-01～I-08`、`G-17`）**：使用者對某個步驟的產出不滿意而修正時，把「這一步要怎麼做、要注意哪裡」記成導引，插在任一階段之前（`before:<階段>`，例如 `before:analysis`、`before:test_generation`）。Skill 進入階段前以 `guidance.mjs list` 讀取適用的導引；標為「逐項回應」的導引以 `guidance.mjs record` 留下回應（Evidence 寫對應的 `LB-*`／`TC-*`），回應後導引被修改時以內容雜湊提醒重新檢視。
+- **Legacy 分析漏項補強**：不另外寫死補強規則，由專案累積自己的追查重點（共用 Util、框架設定檔、DB 物件命名、例外處理慣例）。推薦範例 `GD-LEGACY-01`（`before:analysis`、`adf-legacy-analysis`）以 `guidance.mjs sample <project> GD-LEGACY-01` 安裝，一律 `DRAFT` 且停用；另有選填範例 `GD-TEST-01` 示範插在測試前。
+- **規範還是導引**：規範規定「產出必須是什麼」，導引說明「這一步怎麼做」。依序問三個問題（違反時產出是不是錯的、已完成的 Module 要不要回頭、能不能寫成每個 Module 都一樣的判定條件），由 `adf-standard-authoring` 提出建議交 Human 選擇；拿不準先寫成導引，被多個 Module 套用後由 `rule-inventory.mjs` 列為升格候選。
+- 缺少回應不阻擋結案（`G-17` 交 Human）；沒有 `standards/guidance.md` 的專案與 v5.9.0 相同。由 v5.9 升級見 [v5.9 → v5.10 SOP](docs/upgrades/5.9-to-5.10.md)，版本說明見 [docs/releases/5.10.md](docs/releases/5.10.md)。
 
 ## v5.9.0 重點
 - **模組關聯**：A 的清單點擊後開啟 B 的畫面、嵌入 B、呼叫 B 的 API 或送事件，記錄在 A 的 `design/design.md` 的 `### Module Links`（類型、觸發、目標 Module、目標功能、參數、說明、過渡處理、Status，全部必填）；B 可選填 `### Entry Points` 宣告開放的功能與參數。只由使用的一方記錄，「被誰使用」由工具反查。
@@ -261,6 +267,21 @@ node .claude/skills/adf-project-install/scripts/rule-inventory.mjs . --json     
 - `module-check.mjs --gate` 的 `G-13` 會重新執行必要的指令型 Hook，並偵測跳步、手寫結果、停用或修改 Hook 設定與腳本、檢查工具被修改。只在本機執行只能偵測；需要強制時在 CI 執行 `--gate` 並以 CODEOWNERS 保護 Hook 設定。
 - 規則見 `core/module-format.md` 第 8 節；範例只能以 `hooks.mjs sample <project> <HK-...>` 或 `--all` 指定安裝，寫入前詢問 `[y/N]`，一律 `DRAFT` 且全部停用。
 
+### 專案導引（v5.10.0）
+
+使用者常常修正同一個步驟的產出時（例如 Legacy 分析漏掉專案特有的共用 Util、測試少了某類情境），把「這一步要怎麼做、要注意哪裡」記成導引，插在該階段之前；之後每個 Module 執行到這一步，Skill 會先讀導引再開始。
+
+```bash
+node .claude/skills/adf-project-install/scripts/guidance.mjs list . --module modules/<module-id> --at before:analysis --skill adf-legacy-analysis   # 讀取適用的導引
+node .claude/skills/adf-project-install/scripts/guidance.mjs record . --module modules/<module-id> --guide GD-LEGACY-01 --result APPLIED --evidence "LB-021、LB-022"
+node .claude/skills/adf-project-install/scripts/guidance.mjs sample .                                                             # 只列出範例，不寫入
+```
+
+- 登記檔 `standards/guidance.md`（Human 維護，`APPROVED` 才生效）：導引（`GD-*`）、位置（只允許 `before:<階段>`）、啟用、逐項回應、適用 Skill、適用 Work Type、內容檔（`standards/guidance/*.md`）、說明。
+- 「逐項回應」導引在階段完成前以 `record` 記錄（`APPLIED` 的 Evidence 寫對應的 Artifact ID 或 `檔案:行號`）；`module-check.mjs` 的 `I-01～I-08` 與 `G-17` 檢查格式、缺少回應、回應後導引被修改、本次停用或縮小導引。缺少回應不阻擋結案，交 Human 確認。
+- 導引不能放寬規範：規定「產出必須是什麼」的內容寫成 `DEV-*`／`MIG-*`，判斷方式見 `core/module-format.md` 16.7；由 `adf-standard-authoring` 建議寫成規範、導引或 Hook。
+- 範例 `GD-LEGACY-01`（建議）、`GD-TEST-01`（選填）只能以 `guidance.mjs sample <project> <GD-...>` 指定安裝，一律 `DRAFT` 且全部停用。
+
 ## Security
 
 - **`adf-security-analysis`** — SECURITY_FIX 前分析 Finding、Attack Surface、Data Flow、Trust Boundary、Authorization、Validation 與必須保留的正常 Business Behavior。
@@ -333,9 +354,9 @@ ADF_REF=main; t=$(mktemp -d) && curl -fsSL "https://codeload.github.com/chungtsa
 $r='main'; $t=Join-Path $env:TEMP "adf-$(New-Guid)"; Invoke-WebRequest -UseBasicParsing "https://codeload.github.com/chungtsai/adf-framework/zip/$r" -OutFile "$t.zip"; Expand-Archive "$t.zip" $t; & (Get-ChildItem "$t\*\scripts\install.ps1").FullName; Remove-Item -Recurse -Force $t, "$t.zip"
 ```
 
-`ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.9.0）安裝，才能留下 `skills-lock.json` 來源紀錄。
+`ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.10.0）安裝，才能留下 `skills-lock.json` 來源紀錄。
 
-腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.9.0 全部 38 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
+腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.10.0 全部 38 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
 
 安裝完成後的位置（Claude Code 預設）：
 
@@ -466,7 +487,7 @@ irm https://raw.githubusercontent.com/chungtsai/adf-framework/main/scripts/stand
 
 ## 既有專案：移轉與升級
 
-統一使用專案層級 `npx skills`。正式版本指令、手動來源轉接、前置備份與回復，從 v5.0 導入見 [v5.0 → v5.1 SOP](docs/upgrades/5.0-to-5.1.md)，從 v5.1 升級見 [v5.1 → v5.2 SOP](docs/upgrades/5.1-to-5.2.md)，從 v5.2 升級見 [v5.2 → v5.3 SOP](docs/upgrades/5.2-to-5.3.md)，從 v5.3 升級見 [v5.3 → v5.4 SOP](docs/upgrades/5.3-to-5.4.md)，從 v5.4 升級見 [v5.4 → v5.5 SOP](docs/upgrades/5.4-to-5.5.md)，從 v5.5 升級見 [v5.5 → v5.6 SOP](docs/upgrades/5.5-to-5.6.md)，從 v5.6 升級見 [v5.6 → v5.7 SOP](docs/upgrades/5.6-to-5.7.md)，從 v5.7 升級見 [v5.7 → v5.8 SOP](docs/upgrades/5.7-to-5.8.md)，從 v5.8 升級見 [v5.8 → v5.9 SOP](docs/upgrades/5.8-to-5.9.md)。v5.9.0 tag 發佈前，main 分支僅為候選版。
+統一使用專案層級 `npx skills`。正式版本指令、手動來源轉接、前置備份與回復，從 v5.0 導入見 [v5.0 → v5.1 SOP](docs/upgrades/5.0-to-5.1.md)，從 v5.1 升級見 [v5.1 → v5.2 SOP](docs/upgrades/5.1-to-5.2.md)，從 v5.2 升級見 [v5.2 → v5.3 SOP](docs/upgrades/5.2-to-5.3.md)，從 v5.3 升級見 [v5.3 → v5.4 SOP](docs/upgrades/5.3-to-5.4.md)，從 v5.4 升級見 [v5.4 → v5.5 SOP](docs/upgrades/5.4-to-5.5.md)，從 v5.5 升級見 [v5.5 → v5.6 SOP](docs/upgrades/5.5-to-5.6.md)，從 v5.6 升級見 [v5.6 → v5.7 SOP](docs/upgrades/5.6-to-5.7.md)，從 v5.7 升級見 [v5.7 → v5.8 SOP](docs/upgrades/5.7-to-5.8.md)，從 v5.8 升級見 [v5.8 → v5.9 SOP](docs/upgrades/5.8-to-5.9.md)，從 v5.9 升級見 [v5.9 → v5.10 SOP](docs/upgrades/5.9-to-5.10.md)。v5.9.0 tag 發佈前，main 分支僅為候選版。
 
 官方範本各自只有一個 owner，資源清單位於 `skills/adf-project-install/references/resources.json`；不建立專案 `.adf/templates/` 或客製範本。共用 Review 也採單一來源。規範範例歸位至 authoring Skills 的 assets，專案實際規範維持 `standards/`。
 

@@ -1,6 +1,6 @@
 # 提案：專案導引（Stage Guidance，`standards/guidance.md` 與 `guidance.mjs`）
 
-> 狀態：**草案，待確認**（Q1、Q2、Q4 已確認；Q3 確認後開始實作）。目標版本：**v5.10.0**。
+> 狀態：**已實作（v5.10.0，自 `v5.10.0-beta.1` 起）**。正式規範是 `core/module-format.md` 第 16 節，實作為 `adf-project-install/scripts/guidance.mjs`、`module-check.mjs`（`I-01～I-08`、`G-17`）與 `tests/guidance.test.mjs`；本文件保留為設計紀錄，與正式規範不同時以正式規範為準。Q1～Q4 已確認（Q3：由 `adf-standard-authoring` 負責，判斷方式見 6.2）。
 >
 > 已確認方向（討論結論）：
 > 1. 不另外寫死「Legacy 分析補強規則」。各專案的框架、共用程式與寫法不同，固定規則會一直被要求修改；改由專案自己累積**導引**。
