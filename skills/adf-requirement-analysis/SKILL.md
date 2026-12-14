@@ -18,6 +18,7 @@ description: 分析 NEW 或 CHANGE 的需求與需求差異。
 
 ## 格式與自檢
 - 依 `core/module-format.md` 以標準需求表格維護 `spec/requirements.md`（必要欄位：`ID`、`名稱`、`Status`）；刪除需求時保留該列並將 `Status` 改為 `REMOVED`。
+- 撰寫需求前先預讀 `glossary.md` 中適用本 Module 的術語，需求名稱與描述使用標準術語；出現新的業務名詞或既有名詞的定義改變時，同步在 `glossary.md` 新增或修改該術語（`DRAFT`，來源 ID 填對應 `REQ-*`）並記錄本 Work Item 的變更紀錄。
 - 寫入需求文件後執行 `module-check.mjs` 自檢 `REQ-*` 語法、重複定義與 `work_item.changes` 登記是否無誤。
 
 ## 本 Skill 官方資源

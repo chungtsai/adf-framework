@@ -16,6 +16,10 @@ description: ADF 統一開發 Orchestrator，依 NEW、CHANGE、MIGRATION 與 In
 
 來源缺少或版本不相容時停止，不回退全域，不保留本地副本。
 
+## 執行模式
+- 本 Skill 一次判斷並執行一個 Stage，遇到問題即時與 Human 一問一答。使用者希望少介入、連續執行多個 Stage 時改用 `adf-autopilot`（`core/module-format.md` 第 14 節），它沿用本 Skill 的路由，但把可回復的決定記錄為 `DEC-*`、把 Human Gate 延後到批次審查包。
+- 專案有進行中的自動駕駛時（`autopilot.mjs status`），不另外執行同一個 Module 的 Stage，避免兩邊狀態不一致；Stage 狀態為 `provisional` 時表示等待審查包核准。
+
 ## Intent Routing
 - `SECURITY_FIX`：`adf-security-analysis` → Design/Implementation → `adf-security-verification` + Regression → Traceability。
 - `REFACTOR`：`adf-refactor-analysis` → Characterization/Regression Baseline → Design/Implementation → Regression/Behavior Comparison → Traceability。

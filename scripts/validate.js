@@ -6,7 +6,7 @@ const registry=JSON.parse(fs.readFileSync(path.join(root,'skills/adf-project-ins
 const expected=JSON.parse(fs.readFileSync(path.join(root,'skills/adf-project-install/references/skills.json')));
 const dirs=fs.readdirSync(path.join(root,'skills')).filter(d=>fs.existsSync(path.join(root,'skills',d,'SKILL.md'))).sort();
 const errors=[];
-if(JSON.stringify(dirs)!==JSON.stringify(expected)||dirs.length!==37) errors.push('Expected the 37 declared skills');
+if(JSON.stringify(dirs)!==JSON.stringify(expected)||dirs.length!==38) errors.push('Expected the 38 declared skills');
 for(const name of dirs) {
  const folder=path.join(root,'skills',name),text=fs.readFileSync(path.join(folder,'SKILL.md'),'utf8');
  const front=text.match(/^---\s*\n([\s\S]*?)\n---/);
@@ -95,6 +95,7 @@ if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/module-chec
 if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/report.mjs'))) errors.push('Missing adf-project-install/scripts/report.mjs');
 if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/rule-inventory.mjs'))) errors.push('Missing adf-project-install/scripts/rule-inventory.mjs');
 if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/test-report.mjs'))) errors.push('Missing adf-project-install/scripts/test-report.mjs');
+if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/autopilot.mjs'))) errors.push('Missing adf-project-install/scripts/autopilot.mjs');
 // 開啟報表網頁有副作用（本機伺服器、瀏覽器），只由使用者輸入 /adf-report 觸發；adf-ask 只用 --json
 {
  const rep=fs.readFileSync(path.join(root,'skills/adf-report/SKILL.md'),'utf8').match(/^---\s*\n([\s\S]*?)\n---/)?.[1]||'';
@@ -162,6 +163,34 @@ for(const d of fs.readdirSync(path.join(root,'skills'))){
  const headOf=heading=>{const idx=tpl.indexOf(heading);const l=idx<0?null:tpl.slice(idx).split('\n').find(x=>x.startsWith('|'));return l?l.split('|').slice(1,-1).map(x=>x.trim()):[];};
  if(!same(headOf('## 2. 測試執行紀錄'),REPORT_RUN_FIELDS.map(f=>f.name))) errors.push('adf-new-test/assets/test-report.md 的測試執行紀錄表頭必須與 REPORT_RUN_FIELDS 一致');
  if(!same(headOf('## 3. 證據檔案清單'),REPORT_EVIDENCE_FIELDS.map(f=>f.name))) errors.push('adf-new-test/assets/test-report.md 的證據檔案清單表頭必須與 REPORT_EVIDENCE_FIELDS 一致');
+}
+// 自動駕駛（core/module-format.md 第 14 節）：欄位表、檢查代碼表、決策紀錄範本表頭以 decisions.mjs 為準；policy 範本可解析且數值合理
+{
+ const {DEC_FIELDS,P_CODES,parseDecisions}=await import('../skills/adf-project-install/scripts/decisions.mjs');
+ const {DEFAULT_POLICY}=await import('../skills/adf-project-install/scripts/autopilot.mjs');
+ const fmt=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-module-format.md'),'utf8');
+ const sec=(a,b)=>{const i=fmt.indexOf(a);return i<0?'':fmt.slice(i,b&&fmt.indexOf(b,i)>0?fmt.indexOf(b,i):undefined);};
+ const names=t=>[...t.matchAll(/^\| `([^`]+)` \|/gm)].map(m=>m[1]);
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ if(!same(names(sec('### 14.3','### 14.4')),DEC_FIELDS.map(f=>f.name))) errors.push(`core-module-format.md 14.3 的欄位表與 decisions.mjs DEC_FIELDS 不一致：${names(sec('### 14.3','### 14.4')).join(',')}`);
+ if(!same(names(sec('### 14.4','### 14.5')),Object.keys(P_CODES))) errors.push(`core-module-format.md 14.4 的 P-* 代碼表與 decisions.mjs P_CODES 不一致：${names(sec('### 14.4','### 14.5')).join(',')}`);
+ const tpl=parseDecisions(fs.readFileSync(path.join(root,'skills/adf-autopilot/assets/decisions.md'),'utf8'));
+ if(!same(tpl.head,DEC_FIELDS.map(f=>f.name))) errors.push('adf-autopilot/assets/decisions.md 的表頭必須與 DEC_FIELDS 一致');
+ const pol=DEFAULT_POLICY;
+ if(pol.gate_mode!=='batch'||pol.auto_decide?.LOW!==true||!Number.isInteger(pol.provisional_depth)||!Array.isArray(pol.learned_overrides)||pol.learned_overrides.length) errors.push('adf-autopilot/assets/policy.yaml 的預設值不正確（gate_mode: batch、auto_decide、provisional_depth、learned_overrides: []）');
+}
+// 專案通用語言（core/module-format.md 第 15 節）：欄位表、檢查代碼表與範本表頭以 glossary.mjs 為準
+{
+ const {TERM_FIELDS,CHANGE_FIELDS,U_CODES,parseGlossary}=await import('../skills/adf-project-install/scripts/glossary.mjs');
+ const fmt=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-module-format.md'),'utf8');
+ const sec=(a,b)=>{const i=fmt.indexOf(a);return i<0?'':fmt.slice(i,b&&fmt.indexOf(b,i)>0?fmt.indexOf(b,i):undefined);};
+ const names=t=>[...t.matchAll(/^\| `([^`]+)` \|/gm)].map(m=>m[1]);
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ if(!same(names(sec('### 15.2','### 15.3')),TERM_FIELDS.map(f=>f.name))) errors.push(`core-module-format.md 15.2 的欄位表與 glossary.mjs TERM_FIELDS 不一致：${names(sec('### 15.2','### 15.3')).join(',')}`);
+ if(!same(names(sec('### 15.3','### 15.4')),CHANGE_FIELDS.map(f=>f.name))) errors.push(`core-module-format.md 15.3 的欄位表與 glossary.mjs CHANGE_FIELDS 不一致：${names(sec('### 15.3','### 15.4')).join(',')}`);
+ if(!same(names(sec('### 15.4','### 15.5')),Object.keys(U_CODES))) errors.push(`core-module-format.md 15.4 的 U-* 代碼表與 glossary.mjs U_CODES 不一致：${names(sec('### 15.4','### 15.5')).join(',')}`);
+ const tpl=parseGlossary(fs.readFileSync(path.join(root,'skills/adf-feature-init/assets/glossary.md'),'utf8'));
+ if(!same(tpl.termHead,TERM_FIELDS.map(f=>f.name))||!same(tpl.changeHead,CHANGE_FIELDS.map(f=>f.name))||tpl.problems.length) errors.push('adf-feature-init/assets/glossary.md 的表頭必須與 TERM_FIELDS／CHANGE_FIELDS 一致且沒有格式錯誤');
 }
 // adf-tech 開啟的本地教學網站：必須與 docs/workbench/（唯一來源）逐位元組一致，且不載入外部資源（離線可開、不連 GitHub）
 {

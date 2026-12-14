@@ -3,7 +3,7 @@
 // 刪除這個資料夾或使用 --full 即完整重算。規格見 core/module-format.md 10.9。
 //
 // 一個 Module 的結果取決於（任一項不同就重算）：
-// - 全域：工具程式（CODE_ID）、resources.json 版本、skills-lock.json、是否檢查版控、Module 清單、standards/ 全部檔案
+// - 全域：工具程式（CODE_ID）、resources.json 版本、skills-lock.json、是否檢查版控、Module 清單、standards/ 全部檔案、專案通用語言 glossary.md
 // - 自己的資料夾：全部檔案的路徑、大小與修改時間
 // - 關聯：Module Links 目標 Module 的資料夾、其他 Module 指向自己的 Module Links
 // - 測試報告引用的專案內證據檔（module-check 檢查時實際查看的路徑）
@@ -83,7 +83,7 @@ export function openReportCache(project, {codeId, git: gitEnabled = true, allIds
   }
   const global = sha({
     format: CACHE_FORMAT, code: codeId, version: VERSION, git: gitEnabled, modules: allIds,
-    standards: dirSig(path.join(root, 'standards')), lock: fileSig(path.join(root, 'skills-lock.json')), hookGit,
+    standards: dirSig(path.join(root, 'standards')), lock: fileSig(path.join(root, 'skills-lock.json')), glossary: fileSig(path.join(root, 'glossary.md')), hookGit,
   });
 
   // 每個 Module 的資料夾特徵與 Module Links（解析一次，所有 Module 共用）

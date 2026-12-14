@@ -80,6 +80,17 @@ test('其他 Module 新增指向自己的關聯、Module 清單或 standards 改
   assert.deepEqual(same(root), {reused: 0, computed: 4, reasons: {changed: 3, new: 1}});
 });
 
+test('專案通用語言 glossary.md 建立或改變時全部重算（U-*／G-16 依它判斷）', t => {
+  const root = project(t);
+  same(root);
+  write(root, 'glossary.md', fs.readFileSync(path.join(repo, 'skills/adf-feature-init/assets/glossary.md'), 'utf8'));
+  assert.equal(same(root).computed, 3);
+  const r = buildReport(root, {...opts, reuse: true});
+  assert.ok(r.modules[0].findings.some(f => f.code === 'U-04'), '沒有本次 Work Item 的變更紀錄應回報 U-04');
+  fs.appendFileSync(path.join(root, 'glossary.md'), '| m1 | m1 | NONE | — | 無新術語 |\n');
+  assert.equal(same(root).computed, 3);
+});
+
 test('測試報告引用的 Module 外證據檔出現或改變時重算', t => {
   const root = project(t);
   const t11 = r => r.modules.find(m => m.id === 'm3').findings.filter(f => f.code === 'T-11').length;

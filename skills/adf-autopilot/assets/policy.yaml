@@ -1,0 +1,23 @@
+# ADF 自動駕駛設定（core/module-format.md 第 14 節）。由 Human 維護；AI 不得為了繼續執行而修改。
+version: 1
+# batch：Human Gate 延後到批次審查包；stage：每個 Gate 都停下等待 Human（保守）
+gate_mode: batch
+# D1（LOW）、D2（MEDIUM）是否由 AI 依推薦答案先行決定；false 時改為 DEFERRED 交 Human
+auto_decide:
+  LOW: true
+  MEDIUM: true
+# 一個決策影響超過幾個 ID 時升為 D3
+max_affected_ids: 10
+# 上游未核准時最多先行幾個 Stage（0：上游未核准就不往下做）
+provisional_depth: 2
+# 同時派發的子代理上限（同一個 Module 一次只跑一個任務）
+parallel: 3
+# 同一任務失敗幾次後標 FAILED
+retry: 2
+# 已完成超過幾個任務時，progress.md 把已完成任務合併成一行
+compact_every: 5
+# 成立時立刻停下：D4（不可回復的動作）
+stop_on:
+  - D4
+# 由 apply-review 依 Human 推翻的決策類別寫入；同類別的決策自動升一級
+learned_overrides: []
