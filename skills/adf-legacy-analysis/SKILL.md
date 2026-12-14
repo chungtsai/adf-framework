@@ -27,6 +27,8 @@ description: 從 Legacy 原始碼（JSP、Servlet、Service、DAO、SQL、設定
 | 既有 `analysis/legacy-behavior.md` | 補填或續做時讀取 | 不存在時以 `template/analysis/legacy-behavior.md` 建立 |
 
 ## 步驟
+開始前先預讀通用語言：讀 `glossary.md` 中適用本 Module 的術語，對照 Legacy 程式中的欄位、代碼與畫面文字；Legacy 用語與術語不同時，把 Legacy 說法登記在該術語的「同義詞」或「避免使用」，新的業務名詞以 `DRAFT` 新增（來源 ID 填 `LB-*`）。
+
 1. **列入口**：依使用者指定範圍列出所有入口（畫面、按鈕、Action、URL、批次），寫入行為清單的「入口」表。範圍外的入口不分析。
 2. **追呼叫鏈**：每個入口依序追到最終 SQL 或副作用：JSP／JS → Filter／Interceptor → Servlet／Action → Service → DAO → SQL；中途讀取設定檔與被呼叫的共用 Util。追不下去的位置（只有 jar、程式由外部提供、動態反射）記入「無法取得清單」，並說明影響哪些入口。
 3. **逐類盤點**：每個入口對下列 8 類逐一標記 `已檢查`、`不適用` 或 `無法取得`，不得留空：

@@ -18,6 +18,7 @@
 | Decision Record（`DEC-*`） | 決策紀錄 |
 | Provisional | 先行（等待上游核准） |
 | Review Packet | 批次審查包 |
+| Ubiquitous Language（`glossary.md`） | 專案通用語言（跨 Module 共用的術語表） |
 
 Skill ID、檔名、YAML/JSON Key、Work Type、Intent、Status、Rule ID、Standard ID 與程式/API/SQL 技術名稱維持英文。
 

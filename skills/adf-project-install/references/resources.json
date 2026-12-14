@@ -267,6 +267,10 @@
     "template/autopilot/decisions.md": {
       "skill": "adf-autopilot",
       "path": "assets/decisions.md"
+    },
+    "template/glossary.md": {
+      "skill": "adf-feature-init",
+      "path": "assets/glossary.md"
     }
   },
   "legacy_template_hashes": {

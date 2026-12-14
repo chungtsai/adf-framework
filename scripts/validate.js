@@ -179,6 +179,19 @@ for(const d of fs.readdirSync(path.join(root,'skills'))){
  const pol=DEFAULT_POLICY;
  if(pol.gate_mode!=='batch'||pol.auto_decide?.LOW!==true||!Number.isInteger(pol.provisional_depth)||!Array.isArray(pol.learned_overrides)||pol.learned_overrides.length) errors.push('adf-autopilot/assets/policy.yaml 的預設值不正確（gate_mode: batch、auto_decide、provisional_depth、learned_overrides: []）');
 }
+// 專案通用語言（core/module-format.md 第 15 節）：欄位表、檢查代碼表與範本表頭以 glossary.mjs 為準
+{
+ const {TERM_FIELDS,CHANGE_FIELDS,U_CODES,parseGlossary}=await import('../skills/adf-project-install/scripts/glossary.mjs');
+ const fmt=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-module-format.md'),'utf8');
+ const sec=(a,b)=>{const i=fmt.indexOf(a);return i<0?'':fmt.slice(i,b&&fmt.indexOf(b,i)>0?fmt.indexOf(b,i):undefined);};
+ const names=t=>[...t.matchAll(/^\| `([^`]+)` \|/gm)].map(m=>m[1]);
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ if(!same(names(sec('### 15.2','### 15.3')),TERM_FIELDS.map(f=>f.name))) errors.push(`core-module-format.md 15.2 的欄位表與 glossary.mjs TERM_FIELDS 不一致：${names(sec('### 15.2','### 15.3')).join(',')}`);
+ if(!same(names(sec('### 15.3','### 15.4')),CHANGE_FIELDS.map(f=>f.name))) errors.push(`core-module-format.md 15.3 的欄位表與 glossary.mjs CHANGE_FIELDS 不一致：${names(sec('### 15.3','### 15.4')).join(',')}`);
+ if(!same(names(sec('### 15.4','### 15.5')),Object.keys(U_CODES))) errors.push(`core-module-format.md 15.4 的 U-* 代碼表與 glossary.mjs U_CODES 不一致：${names(sec('### 15.4','### 15.5')).join(',')}`);
+ const tpl=parseGlossary(fs.readFileSync(path.join(root,'skills/adf-feature-init/assets/glossary.md'),'utf8'));
+ if(!same(tpl.termHead,TERM_FIELDS.map(f=>f.name))||!same(tpl.changeHead,CHANGE_FIELDS.map(f=>f.name))||tpl.problems.length) errors.push('adf-feature-init/assets/glossary.md 的表頭必須與 TERM_FIELDS／CHANGE_FIELDS 一致且沒有格式錯誤');
+}
 // adf-tech 開啟的本地教學網站：必須與 docs/workbench/（唯一來源）逐位元組一致，且不載入外部資源（離線可開、不連 GitHub）
 {
  for(const f of ['index.html','flows.html']){

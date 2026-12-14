@@ -99,7 +99,7 @@
 ### 6.1 執行方式
 ```bash
 node <skill-root>/scripts/module-check.mjs modules/<module-id>          # 產出階段自檢與覆蓋率
-node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate   # 結案預檢（G-01～G-15）
+node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate   # 結案預檢（G-01～G-16）
 node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate --no-rerun-hooks   # 唯讀預檢：不重新執行 Hook、不寫檔（adf-ask）
 node <skill-root>/scripts/module-check.mjs modules/<module-id> --json   # 機器可讀 JSON（format 1）
 node <skill-root>/scripts/standards-impact.mjs <project> [--standard <ID>]   # 規範對所有 Module 的影響（第 9 節）
@@ -112,8 +112,9 @@ node <skill-root>/scripts/standards-impact.mjs <project> [--standard <ID>]   # �
 - **ALM 對照表（`A-01～A-06`）**：見第 13 節；Module 沒有 `verification/alm-mapping.md` 時不檢查，全部不阻擋結案。
 - **模組關聯（`X-01～X-11`）**：見第 11 節；`design/design.md` 沒有 `### Module Links`／`### Entry Points` 時只檢查其他 Module 是否在等待或使用本 Module 本次變更的功能。
 - **測試報告與 E2E（`T-01～T-12`）**：見第 12 節；檢查 `verification/test-report-<work_item.id>.md` 的存在性、格式、有效證據、禁止編譯充數、產品 E2E 必要測試、證據檔案（log／圖片／報告）實體存在與內容說明，以及 `TC-*`／`traceability.md` 一致性。
+- **專案通用語言（`U-01～U-06`）**：見第 15 節；專案根目錄沒有 `glossary.md` 時不檢查。
 - **覆蓋率**：計算 Requirement、Rule（BR/VAL/Q/UI）、Scenario、本次變更、Legacy 行為、驗收、執行結果；只計已核准（`APPROVED`/`VERIFIED`）TC；分母為 0 寫「不適用」，百分比無條件捨去。
-- **結案預檢（`G-01～G-15`）**：依序檢查格式與連結、Review/Approval、Blockers、Stage 狀態、未定案項目（含等待移轉的模組關聯，11.5）、測試執行結果、Traceability、Legacy 比對（含比對依據的 `MIG-*` 版本，`S-07`／`S-08`）、Functional Scenario、規格書、驗收、Standards 適用性與版本（`CONFLICT` 與 `S-01～S-06`、`S-09`）、專案自訂 Hook、測試報告與 E2E 驗證、自動駕駛決策與先行 Stage（第 14 節）。`G-01` 不計 `H-*`（由 `G-13` 判定）與 `T-*`（由 `G-14` 判定）。
+- **結案預檢（`G-01～G-16`）**：依序檢查格式與連結、Review/Approval、Blockers、Stage 狀態、未定案項目（含等待移轉的模組關聯，11.5）、測試執行結果、Traceability、Legacy 比對（含比對依據的 `MIG-*` 版本，`S-07`／`S-08`）、Functional Scenario、規格書、驗收、Standards 適用性與版本（`CONFLICT` 與 `S-01～S-06`、`S-09`）、專案自訂 Hook、測試報告與 E2E 驗證、自動駕駛決策與先行 Stage（第 14 節）、通用語言（第 15 節）。`G-01` 不計 `H-*`（由 `G-13` 判定）與 `T-*`（由 `G-14` 判定）。
 
 ### 6.2 強制檢核與 Exit Code 處置
 
@@ -132,7 +133,7 @@ node <skill-root>/scripts/standards-impact.mjs <project> [--standard <ID>]   # �
 | --- | --- | --- | --- |
 | **A 類：純格式／寫法問題** | `L-01～L-03`、`L-06`、`L-13`、`L-14`、`L-15`、`L-16`、`M-01`、`H-01～H-03`、`S-02`、`X-01`、`X-02`、`X-06`、`T-02`、`T-03`、`T-04`、殘留範本範例列 | 內容與行為未變時直接修正排版、補標題欄或刪範例列；依 `core/invariants.md` 不登記 `work_item.changes`，不撤銷核准。 | 不得藉格式修正偷改需求或預期行為；補 `L-15` 名稱與 `L-16` 步驟只能整理該 TC 既有欄位與所屬 FS 已寫的目的與操作，不得改變 `Expected Result`，寫不出來的交 Human 確認。 |
 | **B 類：追溯／紀錄未對齊** | `L-10`、`R-02`、`R-04`、`R-05`、`R-08`、`M-06`、`M-07`、`H-06`、`H-07`、`H-08`、`S-05`、`S-06`、`X-07`、`X-10`、`X-11`、`T-09`、`T-10` | 依可查證證據對齊並填寫 `Evidence` 欄；`R-05` 維持 `REVIEW_REQUIRED` 交 Human 確認。已完成 Module 走 Documentation Retrofit CHANGE。 | 嚴禁將舊列單一 Result 複製給拆開的多個 TC（查無證據填 `NOT_RUN`）；不得自動修正 `changes` 掩蓋 `R-05`。 |
-| **C 類：實質缺漏／合規風險** | `L-08`、`L-09`、`R-01`、`R-03`、`R-06`、`R-09`、`H-04`、`H-05`、`H-09`、`H-10`、`H-12`、`S-01`、`S-03`、`S-04`、`S-07`、`S-08`、`S-09`、`X-03`、`X-04`、`X-05`、`X-08`、`X-09`、`T-01`、`T-05`、`T-06`、`T-07`、`T-08`、`T-11`、`T-12`、`P-04`、`G-02/G-05/G-06/G-11/G-13/G-14/G-15` | **強制阻擋**，退回對應 Skill 補測、移除 Secret、修正 SQL 或補齊 Q&A，重走對應 Human Gate。 | 嚴禁刪列洗綠報告（刪除須保留列並標 `REMOVED`）；嚴禁弱化 Expected Result。 |
+| **C 類：實質缺漏／合規風險** | `L-08`、`L-09`、`R-01`、`R-03`、`R-06`、`R-09`、`H-04`、`H-05`、`H-09`、`H-10`、`H-12`、`S-01`、`S-03`、`S-04`、`S-07`、`S-08`、`S-09`、`X-03`、`X-04`、`X-05`、`X-08`、`X-09`、`T-01`、`T-05`、`T-06`、`T-07`、`T-08`、`T-11`、`T-12`、`P-04`、`G-02/G-05/G-06/G-11/G-13/G-14/G-15/G-16` | **強制阻擋**，退回對應 Skill 補測、移除 Secret、修正 SQL 或補齊 Q&A，重走對應 Human Gate。 | 嚴禁刪列洗綠報告（刪除須保留列並標 `REMOVED`）；嚴禁弱化 Expected Result。 |
 
 ### 既有 Module 的漸進轉換
 - **新建 Module**：套用無範例列範本，各 Stage 自檢，結案前 `--gate` 不得為 `BLOCKED`。
@@ -358,7 +359,7 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 ### 10.3 畫面
 
 - **頁首**：資料時間與相對時間（超過 24 小時標示「可能已過時」）、標籤、來源、git commit；版本選單（切換後整個畫面換成該版本，記在網址 `#view@<id>`）；「更新資料」按鈕（只在伺服器模式可用，只重算有變化的 Module）與「完整重算」按鈕（有資料後顯示，10.9）；「匯出 Excel」按鈕（10.7）。
-- **總覽／Module 進度／Module 詳細／網站地圖**：沿用 v5.8.0 的內容（Stage 流程、Review、Blockers、覆蓋率、測試執行、`G-01～G-15`、ID 狀態分布、檢查發現、檔案清單）。Module 詳細另有「資料表（Table Usage）」與「追溯圖」連結。Work Type 不需要的檔案不存在時，檔案清單標示「<Work Type> 不需要」而不是「尚未建立」，覆蓋率分母為 0 時同樣標示（`report.mjs` 的 `NOT_NEEDED`：MIGRATION 不需要 `spec/requirements.md` 與 Requirement 覆蓋率；NEW／CHANGE 不需要 `analysis/legacy-behavior.md`、`verification/comparison.md`）；檔案已存在時照常列出。
+- **總覽／Module 進度／Module 詳細／網站地圖**：沿用 v5.8.0 的內容（Stage 流程、Review、Blockers、覆蓋率、測試執行、`G-01～G-16`、ID 狀態分布、檢查發現、檔案清單）。Module 詳細另有「資料表（Table Usage）」與「追溯圖」連結。Work Type 不需要的檔案不存在時，檔案清單標示「<Work Type> 不需要」而不是「尚未建立」，覆蓋率分母為 0 時同樣標示（`report.mjs` 的 `NOT_NEEDED`：MIGRATION 不需要 `spec/requirements.md` 與 Requirement 覆蓋率；NEW／CHANGE 不需要 `analysis/legacy-behavior.md`、`verification/comparison.md`）；檔案已存在時照常列出。
 - **追溯圖**：需求與測試的連結圖，見 10.6。
 - **模組關聯**：Module 之間的關聯圖與「被誰使用」，見 10.8；Module 詳細另有「模組關聯」區塊。
 - **資料表**：資料表與 Module 雙向查詢與 CRUD 矩陣，見 10.5。
@@ -413,7 +414,7 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 | 總覽 | 專案、資料時間、標籤、commit、總數與結案預檢分布 |
 | Module | 每個 Module 的 Work Item、完成 %、目前 Stage、結案預檢、錯誤／警告／Blockers、下一步 |
 | Stage | Module × Stage 狀態 |
-| 結案預檢 | Module × `G-01～G-15` 的狀態與說明 |
+| 結案預檢 | Module × `G-01～G-16` 的狀態與說明 |
 | 覆蓋率 | Requirement、各 Rule、FS、本次變更、Legacy、驗收的涵蓋數與未涵蓋 ID |
 | 需求追溯 | 追溯圖的每個節點：類型、說明、狀態、上游、下游、相關測試、已核准數、是否缺口、執行結果、檔案位置 |
 | 追溯連結 | 追溯圖的每條連結（上游 ID → 下游 ID） |
@@ -759,3 +760,71 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 | `apply-review` | 套用 `answers`：Gate `APPROVE`（上游需已核准，依順序處理，非 Gate 的先行任務隨上游一併完成）或 `CHANGES: <說明>`（該任務與下游改回待辦，manifest 改 `pending`）；決策 `ACCEPT`、`OVERRIDE: <新決定>`（從決策任務與影響 Stage 中最早者起重做，類別加入 `learned_overrides`）；`DEFERRED` 決策填答案即由 Human 決定；`D1_ALL: ACCEPT`；`BLOCKED`／`FAILED` 任務 `RETRY[: 指示]`。套用後審查包改名為 `review-packet-<時間>.applied.md`。 |
 
 `answers` 只能填入 Human 明確給的答案。檔案位置：`.adf/autopilot/policy.yaml`（選填，範本 `template/autopilot/policy.yaml`；執行中被修改時停止，只有 `apply-review` 會更新）、`.adf/autopilot/runs/<run>/`（`plan.json`、`progress.md`、`journal.jsonl`、`handoff/`、審查包）。`runs/` 建議提交到 git，供續跑與稽核。
+
+## 15. 專案通用語言（Ubiquitous Language，v5.9.0 起）
+
+跨 Module 共用的術語表放在**專案根目錄 `glossary.md`**（範本 `template/glossary.md`，由 `adf-feature-init` 在專案還沒有時建立）。目的是讓 Human 與 AI、各 Module 之間用同一個詞指同一件事：分析前先讀、每個 Work Item 都更新，討論與 Artifact 的用詞逐步收斂。工具：`adf-project-install/scripts/glossary.mjs`（由 `module-check.mjs` 匯入做 `U-01～U-06` 與 `G-16`）。專案沒有 `glossary.md` 時檢查結果不變（`G-16` 為 `NOT_APPLICABLE`）。
+
+### 15.1 原則
+
+- **分析前預讀**：任何 Skill 開始分析、設計、撰寫規則、測試或提問前，先執行 `glossary.mjs <project> --module <module>` 讀取適用本 Module 的術語（Module 欄為本 Module 或 `全部`）。Artifact、提問與回覆一律使用「術語」欄的說法；遇到表中沒有、或與定義不同的說法時，依 Evidence-Guided Q&A 向 Human 確認，不自行認定。
+- **每個 Work Item 都要更新**：新增、修改或停用術語時，在同一次寫入更新「術語」表（「Work Item」欄填本次 ID）並在「變更紀錄」記一列；本次沒有新增或修改術語，結案前也要記一列 `NONE`。
+- **跨 Module 共用**：一個術語只有一列，多個 Module 使用時在 Module 欄列出全部（或寫 `全部`）；不在各 Module 內另外維護術語表。同一個說法（術語、同義詞、避免使用）只能對應一個概念（`U-06`）。
+- **AI 不能確認術語**：AI 新增或修改的術語一律 `DRAFT`，Human 確認定義後才改為 `APPROVED`（`U-05`、`G-16` `HUMAN`）。停用時改為 `DEPRECATED` 並在定義寫明改用哪個術語，不刪除該列。
+- `glossary.md` 不是 Source of Truth：業務規則仍寫在 Requirement、Rule 等 Artifact；術語的「來源 ID」指向這些定義。
+
+### 15.2 術語欄位（`## 術語`）
+
+| 欄位 | 說明 |
+|---|---|
+| `術語` | **必填**。專案內唯一的標準說法（討論、文件、畫面文字都用這個詞） |
+| `English` | 程式、API、資料表使用的英文名稱 |
+| `定義` | **必填**。一到兩句業務定義，包含與相近術語的區別 |
+| `同義詞` | 可接受的別名（指同一個概念），逗號分隔 |
+| `避免使用` | 容易混淆或已淘汰的說法，逗號分隔；在適用 Module 的 Artifact 出現時回報 `U-03` |
+| `Module` | **必填**。使用這個術語的 Module（`modules/` 下的資料夾名稱），逗號分隔；全部 Module 共用寫 `全部` |
+| `來源 ID` | 定義依據的 `REQ-*`／`BR-*`／`LB-*` 等，寫成 `<module>:<ID>`；Module 只有一個時可省略 `<module>:` |
+| `Status` | **必填**。`DRAFT`（AI 提出或尚未確認）、`APPROVED`（Human 確認）、`DEPRECATED`（停用，保留該列並在定義寫明改用哪個術語） |
+| `Work Item` | **必填**。最後新增或修改本列的 Work Item ID |
+
+### 15.3 變更紀錄欄位（`## 變更紀錄`）
+
+| 欄位 | 說明 |
+|---|---|
+| `Work Item` | **必填**。Work Item ID；每個 Work Item 至少一列 |
+| `Module` | **必填**。該 Work Item 的 Module |
+| `異動` | **必填**。`ADDED`、`MODIFIED`、`DEPRECATED`，或本次沒有新增或修改術語時填 `NONE` |
+| `術語` | 異動的術語，逗號分隔；`NONE` 時留 `—` |
+| `說明` | 異動原因或討論結論 |
+
+### 15.4 檢查代碼
+
+| 代碼 | 條件 | 等級 |
+|---|---|---|
+| `U-01` | 通用語言格式錯誤（找不到表、缺欄位、術語重複、必填空白、Status／異動不在允許值） | `ERROR` |
+| `U-02` | 術語的 Module 不存在，或本 Module 的來源 ID 不存在或已 REMOVED | `WARN` |
+| `U-03` | 本 Module 的 Artifact 使用了「避免使用」的說法或已 DEPRECATED 的術語 | `WARN` |
+| `U-04` | 本次 Work Item 沒有通用語言變更紀錄（沒有新增或修改術語也要記一列 NONE） | `WARN` |
+| `U-05` | 本次 Work Item 新增或修改的術語仍為 DRAFT，需 Human 確認 | `WARN` |
+| `U-06` | 同一個說法對應兩個術語（術語、同義詞或避免使用互相重複），討論時會混淆 | `WARN` |
+
+- `U-01` 的 `ERROR` 併入 `G-01`。`U-01`、`U-06` 是專案層的問題，每個 Module 的檢查都會回報（檔案為 `glossary.md`）；`U-02` 的來源 ID 只在該 ID 所屬 Module 的檢查回報。
+- `U-03` 只比對 `APPROVED` 術語的「避免使用」與 `DEPRECATED` 術語本身；英文以字邊界、不分大小寫比對，中文以字串比對。同一行同時寫出標準術語時（例如「客戶（舊稱會員）」）視為對照說明，不回報。
+
+### 15.5 結案預檢（`G-16`）
+
+| 條件 | 結果 |
+|---|---|
+| 專案根目錄沒有 `glossary.md` | `NOT_APPLICABLE` |
+| 沒有本 Work Item 的變更紀錄（`U-04`） | `BLOCKED` |
+| 本 Work Item 新增或修改的術語仍為 `DRAFT`（`U-05`） | `HUMAN` |
+| 其他 | `PASS` |
+
+### 15.6 工具（`glossary.mjs`）
+
+```bash
+node <Skill 目錄>/adf-project-install/scripts/glossary.mjs <project> [--module <id>] [--all] [--json]   # 分析前預讀：列出適用的術語（--all 含 DEPRECATED）
+node <Skill 目錄>/adf-project-install/scripts/glossary.mjs init <project>                              # 沒有 glossary.md 時由範本建立（已存在不覆寫）
+```
+
+工具只讀取或由範本建立檔案，不修改既有內容；術語與變更紀錄由執行 Skill 的 AI 依本節寫入，Human 確認。進度報表依 `glossary.md` 的檔案特徵決定是否重算（10.9）。

@@ -64,6 +64,11 @@ Module 預設使用以下 Artifact（路徑相對於 Module 根目錄）：
 - AI 自行決定的事項必須依 `core/module-format.md` 第 14 節的決策分級登記為 `DEC-*`；`HIGH` Risk（`D3`）與不可回復的動作（`D4`）不得由 AI 決定或執行。自動駕駛先行完成的 Stage 標 `provisional`，不算完成。
 - Module Artifact 格式、ID 連結與結案預檢依 `core/module-format.md` 執行 `module-check.mjs`；工具只報告事實與阻擋缺漏，不取代 Human 核准。
 
+## 專案通用語言（`glossary.md`）
+- 專案根目錄的 `glossary.md` 是跨 Module 共用的術語表；格式、檢查與結案預檢見 `core/module-format.md` 第 15 節。
+- **分析前預讀**：開始分析、設計、撰寫規則或測試、提問前，先以 `glossary.mjs <project> --module <module>` 讀取適用的術語；Artifact 與討論一律使用「術語」欄的說法，不使用「避免使用」的說法。遇到表中沒有或與定義不一致的說法時提問確認，不自行認定。
+- **每個 Work Item 都要更新**：新增、修改或停用術語時同步更新 `glossary.md` 並記一列變更紀錄；沒有異動也要記一列 `NONE`。AI 寫入的術語一律 `DRAFT`，只有 Human 能改為 `APPROVED`。
+
 ## 專案自訂 Hook
 - 專案有 `standards/hooks.md` 且為 `APPROVED` 時，每支 Skill 進入其階段前執行 `hooks.mjs run <project> --module <module> --at before:<階段>`，把階段標為完成前執行 `--at after:<階段>`；階段對應與規則見 `core/module-format.md` 第 8 節。
 - exit `1` 時不得進入該階段或標為完成，依流程檔修正後重新執行；exit `3` 時依流程檔執行流程型 Hook，以 `hooks.mjs record` 記錄，需要 Human 判斷的交給 Human。

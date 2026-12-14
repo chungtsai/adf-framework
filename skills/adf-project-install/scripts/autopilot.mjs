@@ -22,6 +22,7 @@ import {fileURLToPath} from 'node:url';
 import {checkModule, parseYaml} from './module-check.mjs';
 import {STAGES} from './report.mjs';
 import {readDecisionFiles, appendDecision, updateDecision, decisionFile, splitList, LEVELS} from './decisions.mjs';
+import {GLOSSARY_FILE} from './glossary.mjs';
 
 export const FORMAT = 1;
 export const AP_DIR = '.adf/autopilot';
@@ -275,6 +276,7 @@ export function handoff(project, taskId) {
   if (t.status === 'TODO' && plan.tasks.some(x => x.status === 'RUNNING' && x.module === t.module)) fail(`${t.module} 已有執行中的任務，同一個 Module 一次只跑一個任務`);
   const dir = moduleDir(project, t.module);
   const inputs = ARTIFACTS.filter(f => fs.existsSync(path.join(dir, f))).map(f => `- modules/${t.module}/${f}`);
+  if (fs.existsSync(path.join(project, GLOSSARY_FILE))) inputs.unshift(`- ${GLOSSARY_FILE}（專案通用語言：先讀適用本 Module 的術語，產出與決策一律使用標準術語）`);
   const dec = decisionFile(t.work_item);
   if (fs.existsSync(path.join(dir, dec))) inputs.push(`- modules/${t.module}/${dec}（本 Work Item 已有的決策，沿用不重複決定）`);
   const provisional = upstream(plan, t).filter(d => d.status === 'PROVISIONAL').map(d => `${d.id}（${d.stage}）`);
@@ -310,6 +312,7 @@ ${cli} decide <project> --task ${t.id} --level <D1|D2|D3|D4> --question "<問題
 
 ## 限制
 - 只修改 \`modules/${t.module}/\`（與 Skill 明確要求的程式碼範圍）；遵守 core/invariants.md 與 Skill 的禁止事項。
+- 專案 \`${GLOSSARY_FILE}\` 只新增或修改本 Module 使用的術語（一律 \`DRAFT\`）並記錄 \`${t.work_item}\` 的變更紀錄；不改其他 Module 的術語定義，有衝突時登記決策。
 - Human Gate 不得標 \`APPROVED\`；需要 Human 核准的 Stage 完成時 Review 狀態標 \`READY_FOR_REVIEW\`。
 - 依 core/invariants.md 執行專案 Hook；Hook exit 3（需要 Human）登記為 D3，exit 1 修正後重跑，仍失敗則 \`result: FAILED\`。
 - manifest \`${manifestKey(t.stage)}\` 完成時設為 \`done\`（工具會依核准狀態改為 \`provisional\`）。
