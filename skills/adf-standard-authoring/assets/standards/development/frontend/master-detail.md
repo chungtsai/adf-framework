@@ -1,9 +1,24 @@
 ---
 id: DEV-UI-MD-001
-version: 1.0
+version: 1.1
 status: DRAFT
 change_policy: NEW_WORK_ONLY
 ---
-# Master-detail workspace
-For simple master/detail viewing or maintenance, prefer keeping the user in the same work area rather than navigating to a separate detail page. Use an approved dialog/drawer pattern unless the detail needs an independent URL, complex multi-step workflow, or substantial sub-functions.
+# 主從畫面：明細在同一個工作區處理
 
+## 目的
+單純的「清單 → 明細」查看或維護，讓使用者留在同一個工作區完成，不另開明細頁；回到清單時保留查詢條件、頁碼與捲動位置，減少重新查詢。
+
+## 規則
+- **DEV-UI-MD-001-R1 預設同頁處理**：明細查看、新增、修改優先以核准的 Dialog 或側邊抽屜（Drawer）呈現（依 `DEV-UI-DIALOG-001`），不換頁。
+- **DEV-UI-MD-001-R2 需要獨立頁面的情況**：明細需要可分享或可加入書籤的網址、是多步驟流程、本身還有多個子功能（頁籤、子清單維護），或內容大到 Dialog 無法完整呈現時，改用獨立頁面，並在 Design 寫明理由。
+- **DEV-UI-MD-001-R3 保留清單狀態**：關閉明細後，清單保留原本的查詢條件、排序、頁碼與捲動位置；異動成功只更新受影響的資料列或重新查詢目前頁。
+- **DEV-UI-MD-001-R4 權限與資料範圍不變**：開啟明細時由後端依 `DEV-SEC-001`、`DEV-SEC-SCOPE-001` 檢查，不因為資料已出現在清單就略過。
+
+## 驗證方式
+- E2E：清單 → 開啟明細 → 修改 → 儲存，回到清單時查詢條件與頁碼不變，該列顯示新值。
+- Design Review：使用獨立頁面的明細在 Design 寫有 R2 的理由。
+
+## 相關規範
+- `DEV-UI-DIALOG-001`：Dialog 的使用方式。
+- `MIG-UI-001`：移轉時把舊系統的明細頁改為 Dialog。

@@ -7,6 +7,8 @@
 // 測試報告與 E2E（T-*：verification/test-report-<work_item.id>.md）由 test-report.mjs 的 testReportChecks 檢查，併入 G-14。
 // 自動駕駛的決策紀錄（P-*：decisions/<work_item.id>.md）與先行 Stage（provisional）由 decisions.mjs 的 decisionChecks 檢查，併入 G-15。
 // 專案通用語言（U-*：專案根目錄 glossary.md）由 glossary.mjs 的 glossaryChecks 檢查，併入 G-16。
+// 模組地圖（K-02：專案根目錄 module-map.md 沒有列出本 Module）由 module-map.mjs 的 mapChecks 檢查，只提示、不併入結案預檢。
+// 專案導引（I-*：standards/guidance.md 與 Module 的 verification/guidance.md）由 guidance.mjs 的 guidanceChecks 檢查，併入 G-17。
 // 用法：node module-check.mjs <module-dir> [--project <專案根目錄>] [--json] [--no-git] [--gate] [--no-rerun-hooks]
 // exit code：0 沒有 ERROR；1 有 ERROR；2 工具無法執行（找不到 Module、manifest 超出 YAML 子集等）
 // --gate（結案預檢）：0 READY；1 BLOCKED；3 HUMAN_REQUIRED；2 工具無法執行
@@ -14,7 +16,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {hookChecks} from './hooks.mjs';
+import {hookChecks, HOOKS_FILE} from './hooks.mjs';
 import {readStandards, standardsChecks} from './standards-impact.mjs';
 import {linkChecks, readModuleLinks} from './module-links.mjs';
 import {git, memo, prefetchShow, createRunCache} from './run-cache.mjs';
@@ -22,6 +24,8 @@ import {testReportChecks} from './test-report.mjs';
 import {almChecks} from './alm-mapping.mjs';
 import {decisionChecks} from './decisions.mjs';
 import {glossaryChecks} from './glossary.mjs';
+import {guidanceChecks, GUIDANCE_FILE} from './guidance.mjs';
+import {mapChecks} from './module-map.mjs';
 
 export const FORMAT = 1;
 
@@ -914,7 +918,7 @@ export function checkModule(moduleDir, opts = {}) {
   }
 
   // M-09／R-05：版控
-  if (manifest && opts.git !== false) gitChecks({dir, manifest, defs, add, cache});
+  if (manifest && opts.git !== false) gitChecks({dir, manifest, defs, add, cache, project});
 
   // H-*：專案自訂 Hook（core/module-format.md 第 8 節）；--gate 時先重新執行必要的指令型 Hook
   let hookGate = null;
@@ -928,7 +932,7 @@ export function checkModule(moduleDir, opts = {}) {
   // X-*：模組關聯（core/module-format.md 第 11 節）；其他 Module 的 ID 以不含關聯、Hook、規範與版控的檢查取得（避免遞迴）
   let pendingLinks = [];
   if (manifest && opts.links !== false) {
-    const defsOf = d => memo(cache, 'defs', d, () => checkModule(d, {project: project || undefined, links: false, git: false, hooks: false, standards: false, manifest: false, testReport: false, alm: false, decisions: false, glossary: false, cache}).defs);
+    const defsOf = d => memo(cache, 'defs', d, () => checkModule(d, {project: project || undefined, links: false, git: false, hooks: false, standards: false, manifest: false, testReport: false, alm: false, decisions: false, glossary: false, guidance: false, moduleMap: false, cache}).defs);
     const readLinks = d => memo(cache, 'links', d, () => readModuleLinks(d));
     const lc = linkChecks({dir, defs, manifest, defsOf, readLinks});
     findings.push(...lc.findings);
@@ -966,6 +970,17 @@ export function checkModule(moduleDir, opts = {}) {
     glossaryGate = gc.gate;
   }
 
+  // I-*：專案導引（core/module-format.md 第 16 節）；專案沒有 APPROVED 的 standards/guidance.md 時 G-17 不適用
+  let guidanceGate = null;
+  if (manifest && opts.guidance !== false && project) {
+    const ic = guidanceChecks({root: fs.realpathSync(project), moduleDir: dir, manifest, defs, gitEnabled: opts.git !== false, cache});
+    findings.push(...ic.findings);
+    guidanceGate = ic.gate;
+  }
+
+  // K-02：模組地圖（core/module-format.md 第 17 節）；專案沒有 module-map.md 時不檢查，其他 K-* 由 module-map.mjs check 報告
+  if (manifest && opts.moduleMap !== false && project) findings.push(...mapChecks({root: fs.realpathSync(project), module: path.basename(dir), cache}).findings);
+
   // R-08：規格書（Read Model）
   const spec = read('specification.md');
   if (spec !== null) {
@@ -994,7 +1009,7 @@ export function checkModule(moduleDir, opts = {}) {
     coverage: computeCoverage({defs, rowsBy, manifest}),
     standards: sc.items,
   };
-  if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read, hookGate, stdGate: sc, pendingLinks, testReportGate, decisionGate, glossaryGate});
+  if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read, hookGate, stdGate: sc, pendingLinks, testReportGate, decisionGate, glossaryGate, guidanceGate});
   Object.defineProperty(result, 'defs', {value: defs, enumerable: false}); // 供 R-05 讀 base_ref 版本用，不輸出
   Object.defineProperty(result, 'rowsBy', {value: rowsBy, enumerable: false}); // 供進度報表的追溯圖用，不輸出
   Object.defineProperty(result, 'standardsContext', {value: sc.context, enumerable: false}); // 供影響分析用，不輸出
@@ -1006,7 +1021,7 @@ export function checkModule(moduleDir, opts = {}) {
 // 工具只報告事實：結論為 READY 也只代表沒有找到阻擋項目，結案仍須 Human 在 Development Complete Gate 確認。
 export const GATE_STATES = {PASS: '通過', BLOCKED: '阻擋', HUMAN: '待確認', NOT_APPLICABLE: '不適用'};
 
-export function computeGate({manifest, defs, findings, coverage, read, hookGate = null, stdGate = null, pendingLinks = [], testReportGate = null, decisionGate = null, glossaryGate = null}) {
+export function computeGate({manifest, defs, findings, coverage, read, hookGate = null, stdGate = null, pendingLinks = [], testReportGate = null, decisionGate = null, glossaryGate = null, guidanceGate = null}) {
   const gates = [];
   const gate = (id, name, state, reasons = []) => gates.push({id, name, state, reasons: reasons.filter(Boolean)});
   const m = manifest || {};
@@ -1017,7 +1032,7 @@ export function computeGate({manifest, defs, findings, coverage, read, hookGate 
   const done = v => DONE.includes(v);
 
   // G-01 檢查工具
-  const errors = findings.filter(f => f.level === 'ERROR' && !f.code.startsWith('H-') && !f.code.startsWith('T-')); // H-* 由 G-13 判定、T-* 由 G-14 判定
+  const errors = findings.filter(f => f.level === 'ERROR' && !f.code.startsWith('H-') && !f.code.startsWith('T-') && !f.code.startsWith('I-')); // H-* 由 G-13、T-* 由 G-14、I-* 由 G-17 判定
   const byCode = [...new Set(errors.map(f => f.code))];
   gate('G-01', '格式、manifest 與連結檢查', errors.length ? 'BLOCKED' : 'PASS',
     errors.length ? [`有 ${errors.length} 個錯誤（${byCode.join('、')}），請先修正`] : ['沒有錯誤']);
@@ -1177,6 +1192,10 @@ export function computeGate({manifest, defs, findings, coverage, read, hookGate 
   if (glossaryGate) gates.push(glossaryGate);
   else gate('G-16', '通用語言（glossary.md）', 'PASS', ['找不到專案根目錄，未檢查通用語言']);
 
+  // G-17 專案導引（guidance.mjs）
+  if (guidanceGate) gates.push(guidanceGate);
+  else gate('G-17', '專案導引', 'NOT_APPLICABLE', ['找不到專案根目錄，未檢查專案導引']);
+
   const count = s => gates.filter(g => g.state === s).length;
   const verdict = count('BLOCKED') ? 'BLOCKED' : count('HUMAN') ? 'HUMAN_REQUIRED' : 'READY';
   return {verdict, blocked: count('BLOCKED'), human: count('HUMAN'), gates};
@@ -1217,7 +1236,7 @@ export function moduleAt(top, rel, commit, opts = {}) {
       fs.mkdirSync(path.dirname(target), {recursive: true});
       fs.writeFileSync(target, content);
     }
-    return checkModule(tmp, {git: false, secrets: false, manifest: false, project: tmp, hooks: false, alm: false, glossary: false, ...opts, cache: undefined});
+    return checkModule(tmp, {git: false, secrets: false, manifest: false, project: tmp, hooks: false, alm: false, glossary: false, guidance: false, moduleMap: false, ...opts, cache: undefined});
   } finally { fs.rmSync(tmp, {recursive: true, force: true}); }
 }
 
@@ -1228,7 +1247,7 @@ export function gitLocation(dir, cache) {
   return {top, rel: path.relative(fs.realpathSync(top), fs.realpathSync(dir)).split(path.sep).join('/')};
 }
 
-function gitChecks({dir, manifest, defs, add, cache}) {
+function gitChecks({dir, manifest, defs, add, cache, project}) {
   const F = 'manifest.yaml';
   const wi = manifest.work_item || {};
   if (!('base_ref' in wi)) return; // 5.5.0 之前：M-01 已提示
@@ -1251,7 +1270,14 @@ function gitChecks({dir, manifest, defs, add, cache}) {
     if (!cache || empty(b) || !isObj(wi.changes) || git(top, ['cat-file', '-e', `${b}^{commit}`], cache) === null) return [];
     return lsTree(top, b, rel, cache).filter(f => /\.(md|ya?ml)$/i.test(f)).map(f => `${b}:${f}`);
   };
-  prefetchShow(top, [...commits.map(c => `${c}:${relFile('manifest.yaml')}`), ...baseFiles()], cache);
+  // 專案層級、base_ref 時的 Hook 與導引登記檔（H-08、I-06）也一併預讀
+  const projectFiles = () => {
+    const b = wi.base_ref;
+    if (!cache || !project || empty(b) || git(top, ['cat-file', '-e', `${b}^{commit}`], cache) === null) return [];
+    const pr = path.relative(fs.realpathSync(top), fs.realpathSync(project)).split(path.sep).join('/');
+    return [HOOKS_FILE, GUIDANCE_FILE].map(f => `${b}:${pr ? `${pr}/` : ''}${f}`);
+  };
+  prefetchShow(top, [...commits.map(c => `${c}:${relFile('manifest.yaml')}`), ...baseFiles(), ...projectFiles()], cache);
   let first = null;
   for (const c of commits) {
     let old;

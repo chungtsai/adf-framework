@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// ADF 規則自動化與標準盤點工具（唯讀）：掃描專案 standards/、standards/hooks.md、modules/* 與技術棧／CI 設定，
+// ADF 規則自動化與標準盤點工具（唯讀）：掃描專案 standards/、standards/hooks.md、standards/guidance.md、modules/* 與技術棧／CI 設定，
 // 輸出規範覆蓋矩陣、跨 Module 規則索引、既有工具與治理缺口，供 adf-rule-automation 與 Human 盤點使用。
 // 用法：
 //   node rule-inventory.mjs <project> [--module <id>[,<id>...]] [--standard <ID>[,<ID>...]] [--limit <n>] [--json]
@@ -10,6 +10,7 @@ import {fileURLToPath} from 'node:url';
 import {tables, parseYaml, YamlError} from './module-check.mjs';
 import {readStandards, STD_ID} from './standards-impact.mjs';
 import {loadHooks, HOOKS_FILE, commandFor, launcher, safeInside} from './hooks.mjs';
+import {loadGuidance, readRecords as readGuidanceRecords, GUIDANCE_FILE} from './guidance.mjs';
 
 export const FORMAT = 1;
 const DEFAULT_LIMIT = 500;
@@ -343,6 +344,13 @@ export function buildInventory(project, {modules: filterModules = null, standard
     allRules.push(...info.rules);
   }
 
+  // 專案導引（core/module-format.md 第 16 節）：多個 Module 以 APPLIED 回應同一條導引時，列為升格成規範或 Hook 的候選
+  const loadedGuidance = loadGuidance(root);
+  const guidance = loadedGuidance.guides.map(g => {
+    const applied = targetModules.filter(id => readGuidanceRecords(path.join(root, 'modules', id)).some(r => r.guide === g.id && r.result === 'APPLIED'));
+    return {id: g.id, position: g.position, enabled: g.enabled, respond: g.respond, skills: g.skills, description: g.desc, appliedModules: applied};
+  });
+
   const moduleMigrationRules = allRules.filter(r => r.kind === 'MIG');
   const keywordBuckets = {};
   for (const [bucket, re] of Object.entries(KEYWORD_BUCKETS)) {
@@ -456,6 +464,15 @@ export function buildInventory(project, {modules: filterModules = null, standard
       enabled: hookRecords.filter(h => h.enabled).length,
       problems: loadedHooks.problems,
     },
+    guidanceFile: {
+      exists: loadedGuidance.exists,
+      status: loadedGuidance.status,
+      active: loadedGuidance.active,
+      total: guidance.length,
+      enabled: guidance.filter(g => g.enabled).length,
+      problems: loadedGuidance.problems,
+    },
+    guidance,
     standardsProblems,
     standards,
     hooks: hookRecords,
@@ -476,6 +493,7 @@ export function buildInventory(project, {modules: filterModules = null, standard
       ciGovernanceGaps,
       unwiredTools,
       crossModuleKeywordBuckets,
+      guidancePromotionCandidates: guidance.filter(g => g.appliedModules.length >= 2).map(g => ({id: g.id, position: g.position, moduleCount: g.appliedModules.length, modules: g.appliedModules})),
     },
   };
 }
@@ -509,6 +527,12 @@ export function formatText(inv) {
     if (inv.modules.moduleMigrationRules.length) {
       lines.push(`  - 單模組 MIG-*：共 ${inv.modules.moduleMigrationRules.length} 條（可評估是否抽為專案級 MIG-*）`);
     }
+  }
+  if (inv.guidanceFile.exists) {
+    lines.push('');
+    lines.push(`== 專案導引（${GUIDANCE_FILE}：${inv.guidanceFile.enabled}/${inv.guidanceFile.total} 啟用，${inv.guidanceFile.status || '無狀態'}）==`);
+    if (!inv.gaps.guidancePromotionCandidates.length) lines.push('  （尚無被 2 個以上 Module 套用的導引）');
+    for (const g of inv.gaps.guidancePromotionCandidates) lines.push(`  - ${g.id}（${g.position}）已被 ${g.moduleCount} 個 Module 套用（${g.modules.join(', ')}）：評估是否升格為 DEV-*／MIG-* 或 Hook`);
   }
   if (inv.gaps.platformRisks.length || inv.gaps.ciGovernanceGaps.length) {
     lines.push('');

@@ -192,6 +192,49 @@ for(const d of fs.readdirSync(path.join(root,'skills'))){
  const tpl=parseGlossary(fs.readFileSync(path.join(root,'skills/adf-feature-init/assets/glossary.md'),'utf8'));
  if(!same(tpl.termHead,TERM_FIELDS.map(f=>f.name))||!same(tpl.changeHead,CHANGE_FIELDS.map(f=>f.name))||tpl.problems.length) errors.push('adf-feature-init/assets/glossary.md 的表頭必須與 TERM_FIELDS／CHANGE_FIELDS 一致且沒有格式錯誤');
 }
+// 專案導引（core/module-format.md 第 16 節）：欄位表、檢查代碼表、階段對應 Skill 與範例以 guidance.mjs 為準；範例一律 DRAFT、停用
+{
+ const {GUIDE_FIELDS,RECORD_FIELDS,I_CODES,STAGE_SKILLS,parseGuidance}=await import('../skills/adf-project-install/scripts/guidance.mjs');
+ const {STAGES}=await import('../skills/adf-project-install/scripts/hooks.mjs');
+ const fmt=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-module-format.md'),'utf8');
+ const sec=(a,b)=>{const i=fmt.indexOf(a);return i<0?'':fmt.slice(i,b&&fmt.indexOf(b,i)>0?fmt.indexOf(b,i):undefined);};
+ const names=t=>[...t.matchAll(/^\| `([^`]+)` \|/gm)].map(m=>m[1]);
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ if(!same(names(sec('### 16.2','### 16.3')),GUIDE_FIELDS.map(f=>f.name))) errors.push(`core-module-format.md 16.2 的欄位表與 guidance.mjs GUIDE_FIELDS 不一致：${names(sec('### 16.2','### 16.3')).join(',')}`);
+ if(!same(names(sec('### 16.3','### 16.4')),RECORD_FIELDS.map(f=>f.name))) errors.push(`core-module-format.md 16.3 的欄位表與 guidance.mjs RECORD_FIELDS 不一致：${names(sec('### 16.3','### 16.4')).join(',')}`);
+ if(!same(names(sec('### 16.4','### 16.5')),Object.keys(I_CODES))) errors.push(`core-module-format.md 16.4 的 I-* 代碼表與 guidance.mjs I_CODES 不一致：${names(sec('### 16.4','### 16.5')).join(',')}`);
+ if(!same(Object.keys(STAGE_SKILLS),Object.keys(STAGES))) errors.push('guidance.mjs STAGE_SKILLS 的階段必須與 hooks.mjs STAGES 一致');
+ for(const m of sec('### 8.2 插入點','### 8.3').matchAll(/^\| `([a-z_.]+)` \|[^|]*\|([^|]*)\|/gm)){
+  const ids=[...m[2].matchAll(/`(adf-[a-z-]+)`/g)].map(x=>x[1]);
+  if(m[1]==='completion'||!ids.length) continue;
+  if(!same(ids,STAGE_SKILLS[m[1]])) errors.push(`core-module-format.md 8.2 的 ${m[1]} 對應 Skill 與 guidance.mjs STAGE_SKILLS 不一致：${ids.join(',')}`);
+ }
+ if(!same(STAGE_SKILLS.development,[...STAGE_SKILLS['development.backend'],...STAGE_SKILLS['development.frontend']])) errors.push('guidance.mjs STAGE_SKILLS.development 必須是 backend 與 frontend 的 Skill');
+ for(const ids of Object.values(STAGE_SKILLS)) for(const id of ids) if(!dirs.includes(id)) errors.push(`guidance.mjs STAGE_SKILLS 的 ${id} 不是本版 Skill`);
+ const sampleDir=path.join(root,'skills/adf-project-install/assets/guidance');
+ const sample=parseGuidance(fs.readFileSync(path.join(sampleDir,'standards/guidance.md'),'utf8'),sampleDir);
+ if(sample.status!=='DRAFT') errors.push('範例 standards/guidance.md 必須是 status: DRAFT');
+ if(!same(sample.head,GUIDE_FIELDS.map(f=>f.name))) errors.push('範例 standards/guidance.md 的表頭必須與 GUIDE_FIELDS 一致');
+ if(!sample.guides.length||sample.guides.some(g=>g.enabled)) errors.push('範例 standards/guidance.md 的每個導引「啟用」必須是 N');
+ for(const g of sample.guides) if(!g.draft) errors.push(`範例導引 ${g.id} 的內容檔必須是 status: DRAFT`);
+ for(const p of sample.problems) errors.push(`範例 standards/guidance.md：${p.code} ${p.id||''} ${p.message}`);
+ for(const k of Object.keys(registry.resources).filter(k=>k.startsWith('template/guidance/'))) if(registry.resources[k].path!=='assets/guidance/'+k.slice('template/guidance/'.length)) errors.push(`${k}: 範例資源路徑必須對應 assets/guidance/`);
+}
+// 模組地圖（core/module-format.md 第 17 節）：欄位表、代碼表、策略表與範本表頭以 module-map.mjs 為準
+{
+ const {MAP_FIELDS,UNASSIGNED_FIELDS,K_CODES,STRATEGIES,parseMap}=await import('../skills/adf-project-install/scripts/module-map.mjs');
+ const fmt=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-module-format.md'),'utf8');
+ const sec=(a,b)=>{const i=fmt.indexOf(a);return i<0?'':fmt.slice(i,b&&fmt.indexOf(b,i)>0?fmt.indexOf(b,i):undefined);};
+ const names=t=>[...t.matchAll(/^\| `([^`]+)` \|/gm)].map(m=>m[1]);
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ if(!same(names(sec('### 17.2','### 17.3')),MAP_FIELDS.map(f=>f.name))) errors.push(`core-module-format.md 17.2 的欄位表與 module-map.mjs MAP_FIELDS 不一致：${names(sec('### 17.2','### 17.3')).join(',')}`);
+ if(!same(names(sec('### 17.3','### 17.4')),UNASSIGNED_FIELDS.map(f=>f.name))) errors.push(`core-module-format.md 17.3 的欄位表與 module-map.mjs UNASSIGNED_FIELDS 不一致：${names(sec('### 17.3','### 17.4')).join(',')}`);
+ if(!same(names(sec('### 17.4','### 17.5')),Object.keys(K_CODES))) errors.push(`core-module-format.md 17.4 的 K-* 代碼表與 module-map.mjs K_CODES 不一致：${names(sec('### 17.4','### 17.5')).join(',')}`);
+ const strat=[...sec('### 17.1','### 17.2').matchAll(/^\| `(S\d)` \| ([^|]+?) \|/gm)].map(m=>[m[1],m[2]]);
+ if(!same(strat,Object.entries(STRATEGIES).map(([k,v])=>[k,v.name]))) errors.push('core-module-format.md 17.1 的策略表與 module-map.mjs STRATEGIES 不一致');
+ const tpl=parseMap(fs.readFileSync(path.join(root,'skills/adf-feature-init/assets/module-map.md'),'utf8'));
+ if(tpl.status!=='DRAFT'||!same(tpl.head,MAP_FIELDS.map(f=>f.name))||!same(tpl.unassignedHead,UNASSIGNED_FIELDS.map(f=>f.name))||tpl.problems.length) errors.push('adf-feature-init/assets/module-map.md 必須是 DRAFT，表頭與 MAP_FIELDS／UNASSIGNED_FIELDS 一致且沒有格式錯誤');
+}
 // adf-tech 開啟的本地教學網站：必須與 docs/workbench/（唯一來源）逐位元組一致，且不載入外部資源（離線可開、不連 GitHub）
 {
  for(const f of ['index.html','flows.html']){

@@ -69,10 +69,20 @@ Module 預設使用以下 Artifact（路徑相對於 Module 根目錄）：
 - **分析前預讀**：開始分析、設計、撰寫規則或測試、提問前，先以 `glossary.mjs <project> --module <module>` 讀取適用的術語；Artifact 與討論一律使用「術語」欄的說法，不使用「避免使用」的說法。遇到表中沒有或與定義不一致的說法時提問確認，不自行認定。
 - **每個 Work Item 都要更新**：新增、修改或停用術語時同步更新 `glossary.md` 並記一列變更紀錄；沒有異動也要記一列 `NONE`。AI 寫入的術語一律 `DRAFT`，只有 Human 能改為 `APPROVED`。
 
+## 模組地圖（`module-map.md`）
+- 專案初始化或後來導入、建立第一個 Module 前，先以 `module-map.mjs scan` 盤點專案，向使用者說明推薦的切分策略與理由，由使用者選擇後產生 `module-map.md` 草稿；格式與檢查見 `core/module-format.md` 第 17 節。
+- 專案有 `module-map.md` 時，建立 Module 依地圖的 Module ID、名稱與情境；不在地圖中的 Module 先詢問是否加入地圖。AI 寫入的地圖一律 `DRAFT`，只有 Human 能改為 `APPROVED`。
+
 ## 專案自訂 Hook
 - 專案有 `standards/hooks.md` 且為 `APPROVED` 時，每支 Skill 進入其階段前執行 `hooks.mjs run <project> --module <module> --at before:<階段>`，把階段標為完成前執行 `--at after:<階段>`；階段對應與規則見 `core/module-format.md` 第 8 節。
 - exit `1` 時不得進入該階段或標為完成，依流程檔修正後重新執行；exit `3` 時依流程檔執行流程型 Hook，以 `hooks.mjs record` 記錄，需要 Human 判斷的交給 Human。
 - 不得為了通過而修改 `standards/hooks.md`、流程檔或 Hook 腳本，也不得手寫指令型 Hook 的結果；確認是誤判時以 `WAIVED` 記錄並交 Human 核准。
+
+## 專案導引
+- 專案有 `standards/guidance.md` 且為 `APPROVED` 時，每支 Skill 進入其階段前執行 `guidance.mjs list <project> --module <module> --at before:<階段> --skill <skill-id>`，讀完印出的每條導引再開始；規格見 `core/module-format.md` 第 16 節。
+- 產出時遵守導引；導引與本檔、Skill 的禁止事項或 `APPROVED` 規範衝突時，以後者為準並向 Human 回報衝突。「逐項回應」導引在把階段標為完成前以 `guidance.mjs record` 記錄，`APPLIED` 的 Evidence 寫對應的 Artifact ID 或 `檔案:行號`。
+- 使用者修正產出、指出漏項或表示不滿意時，修正後詢問一次是否記成導引，讓之後的 Module 在這個步驟先參考；同意時交 `adf-standard-authoring` 判斷是修改既有導引、新增導引，或應寫成規範或 Hook。使用者不需要時不再追問同一件事。
+- 不得為了省略回應而停用、刪除或縮小導引，也不得把導引改為 `APPROVED` 或啟用；這些由 Human 決定。
 
 ## 識別碼與語言
 - 穩定識別碼維持英文：`REQ-*`、`LB-*`、`BR-*`、`VAL-*`、`Q-*`、`UI-*`、`FS-*`、`TC-*`、`TR-*`（測試報告執行紀錄 ID，單一報告檔內唯一）、`AC-*`、`DEC-*`（決策紀錄，Module 內唯一）、`DEV-*`、`MIG-*`。

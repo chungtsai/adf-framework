@@ -1,9 +1,26 @@
 ---
 id: DEV-UI-DIALOG-001
-version: 1.0
+version: 1.1
 status: DRAFT
 change_policy: NEW_WORK_ONLY
 ---
-# Dialog usage
-Dialogs are suitable for bounded detail viewing, create/edit, and confirmation flows. Define title/content/actions, save/cancel behavior, validation, unsaved-change handling, success refresh, and accessibility. Avoid dialogs for very large multi-step workflows or content requiring an independent URL.
+# Dialog 使用方式
 
+## 適用情境
+範圍明確的明細查看、新增與修改、確認操作（刪除、送出、作廢）。大型多步驟流程或需要獨立網址的內容不使用 Dialog（見 `DEV-UI-MD-001-R2`）。
+
+## 規則
+- **DEV-UI-DIALOG-001-R1 固定結構**：Dialog 有標題、內容與操作按鈕；標題說明對象與動作（例如「修改請假單 L20261201」），主要按鈕與取消按鈕的位置全專案一致。
+- **DEV-UI-DIALOG-001-R2 儲存與取消**：儲存成功才關閉並更新清單；儲存失敗保留 Dialog 與已輸入內容，欄位錯誤顯示在對應欄位旁（依 `DEV-ERR-001-R3`）；送出期間停用按鈕避免重複送出。
+- **DEV-UI-DIALOG-001-R3 未儲存變更**：內容已修改時按取消、關閉或 Esc，先詢問是否放棄變更。
+- **DEV-UI-DIALOG-001-R4 驗證在前後端都做**：前端驗證只是提示，後端仍依 `DEV-SEC-INPUT-001` 驗證。
+- **DEV-UI-DIALOG-001-R5 無障礙**：開啟時焦點移到 Dialog 內第一個可操作的欄位，Tab 不跳出 Dialog；關閉後焦點回到開啟它的按鈕；Esc 可關閉（有未儲存變更時依 R3）。
+- **DEV-UI-DIALOG-001-R6 不疊層**：Dialog 內不再開第二層 Dialog；確認訊息除外。
+
+## 驗證方式
+- E2E：儲存失敗時 Dialog 不關閉且內容保留；修改後按取消會先詢問；儲存成功後清單顯示新值。
+- 鍵盤操作：開啟、Tab 循環、Esc 關閉與焦點返回符合 R5。
+
+## 相關規範
+- `DEV-UI-MD-001`：主從畫面。
+- `DEV-ERR-001`：錯誤回應與前端呈現。

@@ -1,5 +1,5 @@
 {
-  "version": "5.9.0",
+  "version": "5.11.0",
   "compatible_tool_versions": [
     "5.1.0",
     "5.2.0",
@@ -13,7 +13,8 @@
     "5.7.1",
     "5.7.2",
     "5.8.0",
-    "5.9.0"
+    "5.9.0",
+    "5.10.0", "5.11.0"
   ],
   "resources": {
     "review/approval-gate.md": {
@@ -260,6 +261,18 @@
       "skill": "adf-project-install",
       "path": "assets/hooks/tools/adf/hooks/mybatis-dollar.mjs"
     },
+    "template/guidance/standards/guidance.md": {
+      "skill": "adf-project-install",
+      "path": "assets/guidance/standards/guidance.md"
+    },
+    "template/guidance/standards/guidance/legacy-tracing.md": {
+      "skill": "adf-project-install",
+      "path": "assets/guidance/standards/guidance/legacy-tracing.md"
+    },
+    "template/guidance/standards/guidance/test-musts.md": {
+      "skill": "adf-project-install",
+      "path": "assets/guidance/standards/guidance/test-musts.md"
+    },
     "template/autopilot/policy.yaml": {
       "skill": "adf-autopilot",
       "path": "assets/policy.yaml"
@@ -271,6 +284,10 @@
     "template/glossary.md": {
       "skill": "adf-feature-init",
       "path": "assets/glossary.md"
+    },
+    "template/module-map.md": {
+      "skill": "adf-feature-init",
+      "path": "assets/module-map.md"
     }
   },
   "legacy_template_hashes": {

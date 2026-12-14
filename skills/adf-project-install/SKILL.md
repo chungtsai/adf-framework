@@ -14,10 +14,18 @@ description: 導入 ADF v5.1、將 v5.0 手動或 clone 導入轉為專案層級
 6. 執行 `VERIFY <project>`，確認資源完整、無版本混用、範本清理及保護資料未改變。失敗不可標示完成。
 7. 需要回復時執行 `RESTORE <project> <backup-id>`；回復前檢查新異動，遇到衝突停止。還原 Skill 版本依外部安裝前備份與原始來源紀錄，腳本不修改安裝工具 lockfile。
 
+## 模組地圖
+- 安裝與 VERIFY 完成後，建立第一個 Module 前建議盤點專案：`node <本Skill>/scripts/module-map.mjs scan <project>` 推薦切分策略與候選 Module，`plan --write` 產生 `module-map.md` 草稿，`check` 比對地圖與 `modules/`（`K-01～K-06`，不阻擋結案）。流程由 `adf-feature-init` 執行，格式見 `core/module-format.md` 第 17 節。
+
 ## 專案自訂 Hook
 - 專案可在 `standards/hooks.md` 登記階段前後要執行的檢查（指令型：專案的 `.mjs`／bat／sh／ps1；流程型：依流程檔執行）。格式、插入點與判定見 `core/module-format.md` 第 8 節。
 - 執行與記錄：`node <本Skill>/scripts/hooks.mjs run <project> --module modules/<id> --at <插入點>`；流程型以 `record` 記錄；`module-check.mjs --gate` 會重新執行必要的指令型 Hook（`G-13`）。
 - 範例預設不安裝：`hooks.mjs sample <project>` 只列出；指定範例（或 `--all`）才寫入，寫入前詢問 `[y/N]`，一律 `DRAFT` 且全部停用。範例來源：`template/hooks/standards/hooks.md` 與同目錄的流程檔、腳本。
+
+## 專案導引
+- 專案可在 `standards/guidance.md` 登記導引，插在任一階段之前（`before:<階段>`），讓 Skill 開始前先讀專案累積的做法與追查重點。格式、讀取時機、回應紀錄與判定見 `core/module-format.md` 第 16 節。
+- 讀取：`node <本Skill>/scripts/guidance.mjs list <project> --module modules/<id> --at before:<階段> --skill <skill-id>`；「逐項回應」導引以 `record` 寫入 Module 的 `verification/guidance.md`；`module-check.mjs` 檢查 `I-01～I-08` 與 `G-17`（缺少回應不阻擋結案，交 Human）。
+- 範例預設不安裝：`guidance.mjs sample <project>` 只列出；指定範例（或 `--all`）才寫入，寫入前詢問 `[y/N]`，一律 `DRAFT` 且全部停用。範例來源：`template/guidance/standards/guidance.md` 與同目錄的內容檔（建議 `GD-LEGACY-01`，Legacy 分析的追查重點）。
 
 ## 歸位與限制
 - 官方範本及 Review 唯一來源見 [資源清單](references/resources.json)。使用 `resolve <project> <resource-key>` 取得位置；本專案缺少來源或版本不相容時，提示 npx 安裝，不回退到全域，不跳過 Review。

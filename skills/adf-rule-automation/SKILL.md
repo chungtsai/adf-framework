@@ -30,7 +30,7 @@ description: 分析專案常用規則、DEV-*、MIG-* 或開發規範限制並�
 1. **確定性盤點（唯讀）**：執行 `node <skill-root>/scripts/rule-inventory.mjs <project> --json`（可依需求加 `--module`／`--standard`），取得規範覆蓋矩陣、Module 規則索引、技術棧與 CI 現況。
 2. **模式分流**：
    - **Mode B（未指定明確目標）**：
-     a. 整合三類候選：未受啟用指令型 Hook 保護的既有規範、跨 Module 重複或共通的需求／規則（可抽 `DEV-*`／`MIG-*`）、已安裝但未接軌 Hook 的既有 Lint／靜態分析工具與 CI 治理缺口。
+     a. 整合三類候選：未受啟用指令型 Hook 保護的既有規範、跨 Module 重複或共通的需求／規則（可抽 `DEV-*`／`MIG-*`；含 `gaps.guidancePromotionCandidates` 列出、已被多個 Module 套用的專案導引）、已安裝但未接軌 Hook 的既有 Lint／靜態分析工具與 CI 治理缺口。
      b. 以候選表單呈現（編號、建議類型、來源與證據、自動化等級 L1～L4、建議插入點、落地方式），並單獨列出 **L4（不建議機械化）** 項目與理由。
      c. **停止等待 Human 勾選**，確認前不寫入任何檔案。
      d. 勾選「抽標準」者，產出「候選標準交接摘要」（建議類型 `DEV-*`／`MIG-*`、來源 Module 與規則 ID、適用 Work Type、建議條文重點），引導 Human 交給 `adf-standard-authoring` 或 `adf-migration-rule-authoring` 建立規範；勾選「自動化／補 Hook／補 CI」者進入步驟 3。
