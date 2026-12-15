@@ -57,7 +57,7 @@ node --test --test-name-pattern="rolls back" tests/update.test.mjs   # 單一測
 
 `docs/workbench/index.html` 是公開的 GitHub Pages 操作台（純 HTML/CSS/JS 單檔，無建置；推到 `main` 且路徑在 `docs/workbench/**` 時由 `.github/workflows/pages.yml` 自動發布）。網站內容是手寫的資料，不會自動跟著 repo 變，**任何影響使用者的異動都必須在同一個變更中同步更新網站**，包括：
 
-- 版本號或正式 tag（頁首、`<meta description>`、頁尾來源連結、規則提問範本、`skills-lock.json` ref 說明、「vX 改了什麼」區塊）。
+- 版本號或正式 tag（頁首、`<meta description>`、頁尾來源連結、規則提問範本、`skills-lock.json` ref 說明、「認識 ADF」首頁、安裝頁「這一版新增」與「版本紀錄」頁）。
 - 安裝／更新指令、腳本參數、提示訊息或流程步驟（「一鍵安裝與更新」的 `installModes`、「常見狀況」、「手動安裝（進階）」指令）。
 - 起始規範 pack 或規範內容（「專案規範安裝」的 `standardPacks`）。
 - Skill 新增、改名、職責或流程變動（`scenarios`、`verificationGuides`、`prompts` 提示詞範例、`pbTypes` 提示詞產生器）。
