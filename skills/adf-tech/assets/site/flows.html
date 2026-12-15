@@ -209,7 +209,7 @@ header{position:relative;color:#fff;padding-bottom:12px}header::before{content:"
 <div class="wrap">
   <div class="top">
     <div class="brand"><span class="mark">ADF</span><span>情境流程動畫</span></div>
-    <a class="back" href="index.html">← 回到 ADF Skill 情境操作台</a>
+    <a class="back" id="backLink" href="index.html">← 回到 ADF Skill 情境操作台</a>
   </div>
 
   <header>
@@ -1432,6 +1432,7 @@ function load(id,scroll){
   st.sc=s;st.i=0;st.art={};st.order=[];st.waiting=false;st.finished=false;st.view=null;st.branch=null;hist=[];
   for(const k in cardEls)cardEls[k].setAttribute('aria-pressed',String(k===s.id));
   try{history.replaceState(null,'','#'+s.id);}catch(e){}
+  {const b=document.getElementById('backLink'),g=['new','change','migration','retrofit','adoption','unsure'].includes(s.id)?s.id:{bugfix:'change',security:'change',refactor:'change',modulemap:'migration',mcheck:'unsure'}[s.id];if(b){b.href=g?'index.html#scenario-'+g:'index.html';b.textContent=g?'← 在操作台看這個情境的流程、驗證與提示詞':'← 回到 ADF Skill 情境操作台';}}
   const h=$('scHead');h.replaceChildren();
   const e=document.createElement('span');e.className='entry';e.textContent=s.entry;
   const t=document.createElement('h2');t.textContent=s.no+' '+s.name;
