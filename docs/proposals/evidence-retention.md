@@ -1,6 +1,6 @@
 # 提案：測試報告與證據檔只保留目前 Work Item，基準切換時封存舊佐證
 
-> 狀態：設計與影響評估（尚未實作）。實作後正式規格寫入 `core/module-format.md` 第 12 節（新增 12.7）。
+> 狀態：已實作，納入 v5.12.0；正式規格見 `core/module-format.md` 12.7。工具為新的 `test-archive.mjs`（`test-report.mjs` 維持不執行外部指令），其餘依第 6 節的決定。
 
 ## 1. 問題
 
@@ -132,7 +132,10 @@ node <skill-root>/scripts/test-report.mjs restore <project> --module modules/<id
 - 升級後不自動刪除任何東西；既有的舊報告只出現 `T-13` 提示。
 - 升級 SOP 提供一次性整理：對每個 Module 執行 `archive --dry-run` 確認後 `archive`（以目前 `base_ref` 為封存 Commit；舊報告若從未提交則拒絕，維持原狀）。
 
-## 6. 需要你決定的事
+## 6. 決定（已確認）
+
+採用封存機制（不是直接刪除），其餘依建議：1-A 報告與證據都封存；2 驗收清單不動；3-A 建立 Work Item 時預覽並詢問；4 `T-15` 門檻 5 MB；5 v5.12.0。下列為當時的選項。
+
 
 1. **舊的測試報告 `.md` 要不要一起刪？**
    - A（建議）：報告與證據都封存，工作目錄只剩本次；`test-history.md` 保留結論與取回位置。符合「只保留最新結果」。

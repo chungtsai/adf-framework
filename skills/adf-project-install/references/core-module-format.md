@@ -553,11 +553,11 @@ Module 之間的操作（例如 A 的清單點擊後開啟 B 的明細畫面、�
 
 ## 12. 測試報告紀錄與 E2E 必要測試
 
-每個 Work Item 完成測試執行後，由 `adf-new-test` 依 `template/verification/test-report.md` 產出並納管 `verification/test-report-<work_item.id>.md`。工具：`adf-project-install/scripts/test-report.mjs`（由 `module-check.mjs` 匯入，檢查代碼 `T-01～T-12`，並決定 `G-14`）。
+每個 Work Item 完成測試執行後，由 `adf-new-test` 依 `template/verification/test-report.md` 產出並納管 `verification/test-report-<work_item.id>.md`。工具：`adf-project-install/scripts/test-report.mjs`（由 `module-check.mjs` 匯入，檢查代碼 `T-01～T-12`，並決定 `G-14`）；封存舊報告與證據由 `adf-project-install/scripts/test-archive.mjs` 負責（12.7，檢查代碼 `T-13～T-15`）。
 
 ### 12.1 原則
 
-- **每個 Work Item 一份、納管保留**：檔名為 `verification/test-report-<work_item.id>.md`，與該 Work Item 的驗收清單並存於 `verification/`；後續 `CHANGE` Work Item 不得刪除或覆寫先前 Work Item 的測試報告。
+- **每個 Work Item 一份，工作目錄只保留目前 Work Item 的**：檔名為 `verification/test-report-<work_item.id>.md`，證據在 `verification/evidence/<work_item.id>/`。前一個 Work Item 的報告與證據在基準切換（新 Work Item 寫入 `base_ref`）時以 `test-archive.mjs archive` 封存：確認檔案都在 git 中後從工作目錄移除，取回位置記在 `verification/test-history.md`（12.7）。不得手動刪除、覆寫或改寫任何 Work Item 的測試報告。
 - **禁止以編譯成功當作測試通過**：編譯、建置、型別檢查、Lint 或加上跳過測試參數（`-DskipTests`、`-x test`、`--skip-tests`）只能確認靜態／建置狀態，不得填入測試類型、執行指令或證據充當測試成功（`T-06`）。
 - **產品功能測試以 E2E 為必要測試**：凡具產品功能或使用者流程（`FS-*`、`impact.ui: true` 或前端異動）之 Module，必須包含實際執行並通過的 `E2E` 測試紀錄；僅非產品、無使用者流程之純技術模組可標示 `E2E 測試適用性: 不適用` 並寫明具體理由，交由 Human 確認（`T-08` `WARN`、`G-14` `HUMAN`），AI 不得自行豁免。
 - **實體證據檔案防偽裝與內容說明**：報告產出或引用的 log、截圖、測試報告檔建議存放於 `verification/evidence/<work_item.id>/`，並於 `## 3. 證據檔案清單` 逐一登錄與說明檔案內容。工具檢查檔案必須真實存在於專案邊界內（禁絕對路徑、`..` 與外部 symlink）、不可為 0-byte 空檔或佔位檔，且圖片／PDF 檔案頭必須符合對應格式，嚴禁以不存在檔案或文字改副檔名偽裝（`T-11`、`T-12`）。`E2E` 通過紀錄必須至少關聯 1 份實際存在的 `LOG`、`IMAGE` 或 `REPORT` 檔案。
@@ -620,6 +620,9 @@ Module 之間的操作（例如 A 的清單點擊後開啟 B 的明細畫面、�
 | `T-10` | 測試報告與測試案例／追溯紀錄不一致：已核准 TC-* 未取得 PASS，或與 traceability.md 結果矛盾 | `ERROR` |
 | `T-11` | 證據檔案不存在或偽造：引用的 log／圖片／報告檔不存在、為空檔、圖片格式不符、超出專案邊界、E2E 缺實體證據檔，或宣稱留存檔案卻未附檔 | `ERROR` |
 | `T-12` | 證據檔案清單格式或內容說明無效：缺必要欄位、對應紀錄不存在、類型與檔案不符、檔案內容說明空泛，或行內提及檔案未登錄清單 | `ERROR`（不認得欄位 `WARN`） |
+| `T-13` | 工作目錄仍有前一個 Work Item 的測試報告或證據資料夾（可封存，從 git 取回） | `INFO` |
+| `T-14` | 封存紀錄格式錯誤，或封存 Commit／記錄的檔案在 git 中找不到（無法取回） | `WARN` |
+| `T-15` | 本次 Work Item 的證據檔超過 5 MB | `INFO` |
 
 ### 12.6 結案預檢（`G-14`）
 
@@ -629,6 +632,43 @@ Module 之間的操作（例如 A 的清單點擊後開啟 B 的明細畫面、�
 - **`BLOCKED`**：有任何 `T-*` 的 `ERROR`（含缺少報告、格式或佔位字錯誤、以編譯充當測試通過、產品測試缺少有效 `E2E PASS`、未重測通過或 `TC-*`／`traceability.md` 覆蓋矛盾）。
 - **`HUMAN`**：無 `ERROR`，且純技術／非 UI 模組依規定標示 `E2E 測試適用性: 不適用` 並填寫具體理由（`T-08` `WARN`），結案時交 Human 確認。
 - **`PASS`**：所有 `T-*` 檢查無誤且無未解決項目（產品功能模組含有效 `E2E PASS` 紀錄）。
+
+`T-13～T-15` 不影響 `G-14`，也不計入 `G-01`。
+
+### 12.7 封存舊報告與證據（v5.12.0 起）
+
+Module 每做一次 `CHANGE` 就多一組測試報告與證據（截圖、log 多為大檔）。工作目錄只保留目前 Work Item 的，前一個 Work Item 的封存。**封存＝確認可從 git 取回後，從工作目錄移除並記錄取回位置**；檔案仍在 git 歷史中，`.git` 本身不會變小（需要時另以 Git LFS 管理 `verification/evidence/`，ADF 不強制）。
+
+```bash
+node <Skill 目錄>/adf-project-install/scripts/test-archive.mjs archive <project> --module modules/<id> --dry-run   # 列出要封存的檔案與大小，不寫檔
+node <Skill 目錄>/adf-project-install/scripts/test-archive.mjs archive <project> --module modules/<id> [--ref <commit>] [--yes]
+node <Skill 目錄>/adf-project-install/scripts/test-archive.mjs history <project> --module modules/<id>
+node <Skill 目錄>/adf-project-install/scripts/test-archive.mjs restore <project> --module modules/<id> --work-item <WI> [--to <dir>]
+```
+
+- **時機**：`adf-feature-init` 建立新的 Work Item、寫入 `base_ref` 之後，先 `--dry-run` 給使用者看清單，同意才封存（不加 `--yes` 時會詢問 `[y/N]`，沒有互動終端時不刪除）。也可以之後隨時執行；`T-13` 會提示。
+- **範圍**：`verification/test-report-<WI>.md` 與 `verification/evidence/<WI>/`，`<WI>` 不是目前的 `work_item.id`。驗收清單、`traceability.md` 與其他紀錄不封存；`verification/evidence/` 下不屬於任何 Work Item 的散檔不處理。
+- **封存 Commit**：預設 `work_item.base_ref`（`null` 時以 `--ref HEAD` 指定，先 commit）。
+- **全部符合才刪除，否則一個都不刪**（exit 1）：每個檔案都在封存 Commit 中、內容相同（git blob 雜湊一致，即沒有未提交的修改）、不是 symlink；封存 Commit 在目前分支的歷史中；本次 Work Item 的報告沒有引用要封存的檔案（仍需要的證據先移到 `verification/evidence/<本次 WI>/`）。封存 Commit 尚未推送到遠端時只提醒。
+- **不在版控內不封存**：無法保證取回，檔案一律保留，`T-13` 也不提示。
+- **取回**：`restore` 從封存 Commit 取出檔案，預設放在系統暫存資料夾、不得放進 Module 內（避免被當成本次證據）；也可直接 `git archive <封存 Commit> <Module 路徑>/<路徑> | tar -x -C <資料夾>`。
+- 封存後把 `verification/test-history.md` 與檔案移除一起 commit。
+
+`verification/test-history.md` 由工具寫入、不是核准 Artifact（沒有 Status、不經 Human Gate），不得手動修改。`## 封存紀錄` 表格欄位：
+
+| 欄位 | 內容 |
+|---|---|
+| `Work Item` | 被封存的 Work Item ID |
+| `測試結論` | 該報告「測試摘要」的 `測試結論`；沒有報告時為 `無報告` |
+| `測試版本（Commit）` | 該報告記錄的測試 commit（原樣抄錄） |
+| `封存 Commit` | 檔案最後存在的 commit（完整雜湊），取回用 |
+| `報告` | 報告的 Module 相對路徑，沒有時 `無` |
+| `證據` | 證據資料夾的 Module 相對路徑，沒有時 `無` |
+| `檔案數` | 封存的檔案數（報告＋證據） |
+| `大小` | 封存檔案的總大小 |
+| `封存時間` | `YYYY-MM-DD HH:mm` |
+
+`traceability.md` 的 `Evidence` 指向已封存的報告時連結會失效，以封存紀錄為準（Work Item ＋ 封存 Commit 即可取回），不另檢查。
 
 ## 13. ALM 對照表（v5.9.0 起，選用）
 

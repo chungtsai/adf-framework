@@ -39,7 +39,8 @@ Module 預設使用以下 Artifact（路徑相對於 Module 根目錄）：
 | Test Case | `verification/test-cases.md` | `TC-*` |
 | 結果比對（MIGRATION、RETROFIT_VERIFY） | `verification/comparison.md` | — |
 | Traceability | `verification/traceability.md` | — |
-| 測試報告紀錄（每個 Work Item 一份） | `verification/test-report-<work_item.id>.md` | `TR-*` |
+| 測試報告紀錄（每個 Work Item 一份，工作目錄只保留目前的） | `verification/test-report-<work_item.id>.md` | `TR-*` |
+| 測試報告封存紀錄（工具寫入） | `verification/test-history.md` | — |
 | 驗收清單（每個 Work Item 一份） | `verification/acceptance-<work_item.id>.md` | `AC-*` |
 | 決策紀錄（自動駕駛，每個 Work Item 一份） | `decisions/<work_item.id>.md` | `DEC-*` |
 | 規格書（Read Model） | `specification.md` | 引用上列 ID |
@@ -59,7 +60,7 @@ Module 預設使用以下 Artifact（路徑相對於 Module 根目錄）：
 - 不得為了取得 `PASS` 而弱化 Expected Result，也不得由 Target 現況反推 Expected Result。
 - **不得將編譯／建置／型別檢查／Lint 成功當作測試通過或功能驗證完成**；Coding 階段的自檢不能取代 Verification 階段的實際測試與測試報告。
 - **產品功能測試以 E2E（端對端）測試為必要測試**；僅非產品、無使用者流程之純技術模組可標示 `不適用`，且必須寫明理由並交 Human 確認，AI 不得自行豁免。
-- **測試完成後必須產出納管的測試報告紀錄**（`verification/test-report-<work_item.id>.md`），內容與格式由 `module-check.mjs --gate`（`G-14`）檢查並作為結案必要條件；既有 Work Item 的測試報告須保留不動。報告引用的 log、截圖或測試報告檔必須實際存在於納管位置並說明檔案內容，嚴禁以不存在檔案、空檔或偽造格式充數。
+- **測試完成後必須產出納管的測試報告紀錄**（`verification/test-report-<work_item.id>.md`），內容與格式由 `module-check.mjs --gate`（`G-14`）檢查並作為結案必要條件；不得手動刪除或改寫任何 Work Item 的測試報告；前一個 Work Item 的報告與證據只能在基準切換時以 `test-archive.mjs` 封存（`core/module-format.md` 12.7，確認可從 git 取回後才移除）。報告引用的 log、截圖或測試報告檔必須實際存在於納管位置並說明檔案內容，嚴禁以不存在檔案、空檔或偽造格式充數。
 - AI 不能自行核准；需要 Human Gate 的 Stage 只有 Human 明確確認後才能標記 `APPROVED`。
 - AI 自行決定的事項必須依 `core/module-format.md` 第 14 節的決策分級登記為 `DEC-*`；`HIGH` Risk（`D3`）與不可回復的動作（`D4`）不得由 AI 決定或執行。自動駕駛先行完成的 Stage 標 `provisional`，不算完成。
 - Module Artifact 格式、ID 連結與結案預檢依 `core/module-format.md` 執行 `module-check.mjs`；工具只報告事實與阻擋缺漏，不取代 Human 核准。

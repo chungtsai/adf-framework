@@ -4,7 +4,8 @@
 // 例外：--gate 時依專案 standards/hooks.md 重新執行必要的指令型 Hook（hooks.mjs），結果寫入 verification/hooks.md。
 // 專案規範的漂移與版本落差（S-*）由 standards-impact.mjs 的 standardsChecks 檢查，結果併入 G-12／G-08。
 // 模組關聯（X-*：design/design.md 的 Module Links／Entry Points）由 module-links.mjs 的 linkChecks 檢查，ERROR 併入 G-01。
-// 測試報告與 E2E（T-*：verification/test-report-<work_item.id>.md）由 test-report.mjs 的 testReportChecks 檢查，併入 G-14。
+// 測試報告與 E2E（T-*：verification/test-report-<work_item.id>.md）由 test-report.mjs 的 testReportChecks 檢查，併入 G-14；
+// 封存（T-13～T-15，verification/test-history.md）由 test-archive.mjs 的 archiveChecks 檢查，不阻擋結案。
 // 自動駕駛的決策紀錄（P-*：decisions/<work_item.id>.md）與先行 Stage（provisional）由 decisions.mjs 的 decisionChecks 檢查，併入 G-15。
 // 專案通用語言（U-*：專案根目錄 glossary.md）由 glossary.mjs 的 glossaryChecks 檢查，併入 G-16。
 // 模組地圖（K-02：專案根目錄 module-map.md 沒有列出本 Module）由 module-map.mjs 的 mapChecks 檢查，只提示、不併入結案預檢。
@@ -21,6 +22,7 @@ import {readStandards, standardsChecks} from './standards-impact.mjs';
 import {linkChecks, readModuleLinks} from './module-links.mjs';
 import {git, memo, prefetchShow, createRunCache} from './run-cache.mjs';
 import {testReportChecks} from './test-report.mjs';
+import {archiveChecks} from './test-archive.mjs';
 import {almChecks} from './alm-mapping.mjs';
 import {decisionChecks} from './decisions.mjs';
 import {glossaryChecks} from './glossary.mjs';
@@ -945,6 +947,8 @@ export function checkModule(moduleDir, opts = {}) {
     const trc = testReportChecks({dir, project: project ? fs.realpathSync(project) : null, manifest, defs, rowsBy, gate: !!opts.gate, track: opts.track});
     findings.push(...trc.findings);
     testReportGate = trc.gate;
+    // T-13～T-15：測試報告封存（12.7），不阻擋結案、不併入 G-14
+    findings.push(...archiveChecks({dir, manifest, gitEnabled: opts.git !== false, cache}).map(f => ({...f, id: f.id ?? null})));
   }
 
   // A-*：ALM 對照表（core/module-format.md 第 11 節）；沒有 verification/alm-mapping.md 時不檢查，不阻擋結案

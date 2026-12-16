@@ -63,6 +63,7 @@ description: 只有所有適用 Gate、Test、Traceability 與 Blocker 都完成
 ## Test Report & E2E Gate
 
 - Completion 前確認 `verification/test-report-<work_item.id>.md` 存在，並通過 `module-check.mjs --gate` 的 `G-14` 檢核（無 `T-01～T-12` 錯誤）。
+- 結案時提醒使用者把測試報告與 `verification/evidence/<work_item.id>/` 一起 commit：下一個 Work Item 開始時會以 `base_ref` 封存，沒有提交的檔案不能封存（`core/module-format.md` 12.7）。
 - 不得以編譯、建置、Lint 或跳過測試參數的結果宣稱測試通過（`T-06`）；產品功能模組必須包含實際執行且 `PASS` 的 `E2E` 測試紀錄（`T-08`）。
 - 測試報告引用的 log、截圖與報告檔必須真實存在、格式正確且於「證據檔案清單」填寫具體檔案內容說明（`T-11`、`T-12`），嚴禁以不存在檔案、空檔或偽造格式充數。
 - 僅純技術、無使用者操作流程且無前端異動之模組可將 `E2E 測試適用性` 標為 `不適用` 並寫明具體理由，於結案時交 Human 確認（`G-14` 為 `HUMAN`），AI 不得自行豁免；若 `status.verification.execution` 標為 `not_applicable` 但仍有有效 `TC-*`，同樣阻擋結案。

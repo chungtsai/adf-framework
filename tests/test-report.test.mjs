@@ -173,7 +173,7 @@ test('官方測試報告範本：結構與 REPORT_META_FIELDS／REPORT_RUN_FIELD
   assert.deepEqual(Object.keys(parsed.meta), REPORT_META_FIELDS.map(f => f.key));
   assert.equal(parsed.runs.length, 0);
   assert.equal(parsed.evidences.length, 0);
-  assert.equal(Object.keys(T_CODES).length, 12);
+  assert.equal(Object.keys(T_CODES).length, 15); // T-13～T-15 由 test-archive.mjs 檢查
   assert.equal(REPORT_RUN_FIELDS.length, 8);
   assert.equal(REPORT_EVIDENCE_FIELDS.length, 4);
 });
