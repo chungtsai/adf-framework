@@ -360,6 +360,7 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 
 - **頁首**：資料時間與相對時間（超過 24 小時標示「可能已過時」）、標籤、來源、git commit；版本選單（切換後整個畫面換成該版本，記在網址 `#view@<id>`）；「更新資料」按鈕（只在伺服器模式可用，只重算有變化的 Module）與「完整重算」按鈕（有資料後顯示，10.9）；「匯出 Excel」按鈕（10.7）。
 - **總覽／Module 進度／Module 詳細／網站地圖**：沿用 v5.8.0 的內容（Stage 流程、Review、Blockers、覆蓋率、測試執行、`G-01～G-17`、ID 狀態分布、檢查發現、檔案清單）。Module 詳細另有「資料表（Table Usage）」與「追溯圖」連結。Work Type 不需要的檔案不存在時，檔案清單標示「<Work Type> 不需要」而不是「尚未建立」，覆蓋率分母為 0 時同樣標示（`report.mjs` 的 `NOT_NEEDED`：MIGRATION 不需要 `spec/requirements.md` 與 Requirement 覆蓋率；NEW／CHANGE 不需要 `analysis/legacy-behavior.md`、`verification/comparison.md`）；檔案已存在時照常列出。
+- **移轉進度**：移轉類 Module 的 Legacy 行為涵蓋、比對分類與模組地圖的建立／完成情形，見 10.10；總覽與 Module 詳細另有移轉進度摘要。
 - **追溯圖**：需求與測試的連結圖，見 10.6。
 - **模組關聯**：Module 之間的關聯圖與「被誰使用」，見 10.8；Module 詳細另有「模組關聯」區塊。
 - **資料表**：資料表與 Module 雙向查詢與 CRUD 矩陣，見 10.5。
@@ -403,6 +404,8 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 - 測試節點顯示 `traceability.md` 的執行結果（PASS／FAIL／NOT_RUN／BLOCKED）。
 - **缺口**（紅點）：需求、規則、情境往下游找不到 `APPROVED`／`VERIFIED` 的 TC（與第 6 節覆蓋率相同的認定，只有 DRAFT 的測試不算）；測試沒有任何上游。
 - 操作：選 Module、以 ID 或說明搜尋（顯示符合項目的所有上下游）、只看缺口；點節點標示所有上下游，並列出上游、下游、相關測試與已核准數量。圖下方的「連結清單」以表格列出每個需求的規則、情境、測試與是否涵蓋。
+- **大型追溯**（v5.13.0 起；關聯多時，例如上千條）：Module 的項目超過 150 個或連結超過 300 條時，選取項目只畫它的上下游（焦點模式），不再整張圖標示；要畫的項目超過同樣上限時先不畫圖，提示以「查詢清單」、搜尋或篩選縮小範圍，可按「仍要畫出全部」強制繪製。篩選另有「測試 FAIL／BLOCKED」（顯示失敗測試的上下游）。
+- **查詢清單**（取代原本只列需求的「連結清單」）：可切換需求／規則／情境／測試為主欄，每列列出其他層的相關 ID（每格最多 5 個，其餘顯示總數）與涵蓋（已核准／相關測試數）或執行結果；每頁 50 筆分頁，篩選與搜尋沿用上方條件。點 ID 進入焦點模式並捲到圖。上下游與相關測試的查詢結果依節點記住（`traceIndex`），上千條連結也不重複計算。完整資料以 Excel 的「需求追溯」「追溯連結」工作表查看。
 - 圖為內嵌 SVG，離線可用；寬度不足時圖表本身左右捲動。舊的報表資料沒有 `trace`，按「更新資料」後才會顯示。
 
 ### 10.7 匯出 Excel
@@ -416,6 +419,7 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 | Stage | Module × Stage 狀態 |
 | 結案預檢 | Module × `G-01～G-17` 的狀態與說明 |
 | 覆蓋率 | Requirement、各 Rule、FS、本次變更、Legacy、驗收的涵蓋數與未涵蓋 ID |
+| 移轉進度 | 每個移轉類 Module 的移轉狀態、Stage 完成 %、LB 涵蓋（整體、高風險、通過率）、UNKNOWN、比對 TC 與各分類數、MIGRATION_DEFECT 的 TC、未涵蓋的 LB；模組地圖中尚未建立與不做的作業（10.10）。總覽工作表另列移轉摘要 |
 | 需求追溯 | 追溯圖的每個節點：類型、說明、狀態、上游、下游、相關測試、已核准數、是否缺口、執行結果、檔案位置 |
 | 追溯連結 | 追溯圖的每條連結（上游 ID → 下游 ID） |
 | 資料表 | 資料表 × Module 的來源、C／R／U／D、功能、用途、限制、檔案位置 |
@@ -424,7 +428,7 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 | 檢查發現 | `module-check` 的每一筆發現（無法檢查的 Module 也列入） |
 
 - 每張表凍結標題列並加上篩選；文字一律以字串寫入（以 `=` 開頭的內容不會成為公式）。下載檔名只用 ASCII（`ADF-report_<專案>_<資料時間>.xlsx`）。
-- 舊的報表資料沒有 `trace`、`tables` 或 `links` 時，對應工作表只有標題列。
+- 舊的報表資料沒有 `trace`、`tables`、`links` 或 `migration` 時，對應工作表只有標題列。
 
 ### 10.8 模組關聯圖（v5.9.0 起）
 
@@ -451,6 +455,18 @@ Module 多時，產生資料的時間主要花在每個 Module 重複執行 `git
 - **單一 Module 的檢查**：`module-check.mjs` 不帶 `--gate`，或帶 `--gate --no-rerun-hooks`（`adf-ask` 的唯讀預檢）時，同樣使用共用查詢；`--gate` 會重新執行 Hook，不使用。
 - **測試報告（`G-14`）**：同一份測試報告的證據檔檢查共用 `realpath`、`lstat` 與檔案格式判斷（證據清單與執行紀錄常引用同一檔案），只讀每個檔案開頭 64KB；結果與逐一檢查相同。
 - **限制**：只改寫 git 歷史（rebase、amend）而 Module 內容不變時，`M-09` 依的 `manifest.yaml` 歷史可能已不同，請以 `--full` 重算或刪除 `.adf/reports/cache/`。快取損壞或格式不符時視為沒有快取。
+
+### 10.10 移轉進度（v5.13.0 起）
+
+資料（`modules[].migration` 與專案的 `migration`）由 `report.mjs` 的 `migrationOf`／`migrationTotals` 取得，數字沿用 `module-check` 的 Legacy 覆蓋率（第 6 節、`adf-result-comparison` 步驟 5）與 `verification/comparison.md` 的差異清單，不另訂規則。
+
+- **適用**：Work Type 為 `MIGRATION`、`RETROFIT_VERIFY`，或有 `analysis/legacy-behavior.md` 行為清單的 Module；其他 Module 的 `migration` 為 `null`。
+- **LB 涵蓋**：`lb: {total, compared, high, high_compared, passed, unknown}` 與未涵蓋的 `LB-*`（`uncovered`、`high_uncovered`），定義與 G-08 相同：整體涵蓋＝已比對 ÷ 總數、高風險涵蓋＝已比對 HIGH ÷ HIGH 總數、通過率＝通過 ÷ 已比對；分母為 0 顯示「不適用」。
+- **比對分類**：`classes` 以 TC 為單位，同一 TC 有多筆差異時取最嚴重的一個（`COMPARE_ORDER`：`MIGRATION_DEFECT` → `REVIEW_REQUIRED` → `TEST_DATA_PROBLEM` → `SPEC_GAP` → `LEGACY_UNKNOWN` → `APPROVED_BEHAVIOR_CHANGE` → `EQUIVALENT` → `PASS`），各分類加總等於比對 TC 數（`tc`）；另列 `MIGRATION_DEFECT`（`defects`）與 `REVIEW_REQUIRED`（`review`）的 TC。
+- **移轉狀態**（`state`）：`DONE`＝適用 Stage 全部完成；`COMPARED`＝結果比對 Stage 完成；`COMPARING`＝已有比對結果；`NOT_STARTED`＝還沒有比對結果。
+- **專案加總**（`migration`）：移轉類 Module 數、各狀態數、LB 與分類加總。專案有 `module-map.md`（第 17 節）時另有 `map`：只計情境為 `MIGRATION`、`RETROFIT_VERIFY` 的作業，`DROPPED` 不在分母；`modules/` 沒有的為「尚未建立」（`PLANNED`）；「移轉完成」＝狀態 `DONE` 的作業 ÷ 不含不做的作業數。`--module` 只看部分 Module 時不比對模組地圖（`map` 為 `null`）。
+- **畫面**：「移轉進度」頁有總摘要（移轉完成、LB 整體／高風險涵蓋、通過率、比對 TC、`MIGRATION_DEFECT`、`REVIEW_REQUIRED`）、移轉狀態分布、LB 涵蓋與分類加總，以及各 Module（含模組地圖中尚未建立與不做的作業）的狀態、Stage、涵蓋、分類與缺陷，可依狀態篩選；總覽有摘要卡，Module 詳細有「移轉進度」區塊（含未涵蓋的 LB 與缺陷 TC）。Excel 見 10.7。
+- 舊的報表資料沒有 `migration`，按「更新資料」後才會顯示。
 
 ## 11. 模組關聯（v5.9.0 起）
 
