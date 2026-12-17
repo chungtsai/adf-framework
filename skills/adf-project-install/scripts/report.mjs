@@ -17,6 +17,7 @@ import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {checkModule, parseYaml, YamlError, GATE_STATES} from './module-check.mjs';
 import {readModuleLinks, DESIGN_FILE} from './module-links.mjs';
+import {readMap} from './module-map.mjs';
 import {createRunCache} from './run-cache.mjs';
 import {openReportCache, CACHE_DIR} from './report-cache.mjs';
 
@@ -204,15 +205,18 @@ export function traceIndex(trace) {
   for (const n of (trace && trace.nodes) || []) { by[n.id] = n; up[n.id] = []; down[n.id] = []; }
   for (const [a, b] of (trace && trace.edges) || []) if (by[a] && by[b]) { down[a].push(b); up[b].push(a); }
   const walk = (id, next) => { const seen = {}, out = [], st = [id]; while (st.length) { const x = st.pop(); for (const y of next[x] || []) if (!seen[y]) { seen[y] = 1; out.push(y); st.push(y); } } return out; };
+  // 關聯上千條時同一節點會被反覆查詢（缺口、清單、Excel），結果依節點記住（回傳的陣列不可修改）
+  const memo = (fn) => { const m = {}; return id => (Object.prototype.hasOwnProperty.call(m, id) ? m[id] : (m[id] = fn(id))); };
   const good = ['APPROVED', 'VERIFIED'];
+  const anc = memo(id => walk(id, up)), des = memo(id => walk(id, down));
   const api = {
     by, up, down,
-    ancestors: id => walk(id, up), descendants: id => walk(id, down),
-    reach: id => [id].concat(walk(id, up), walk(id, down)),
-    tests: id => (by[id] && by[id].col === 'TC' ? [id] : walk(id, down).filter(x => by[x].col === 'TC')),
+    ancestors: anc, descendants: des,
+    reach: id => [id].concat(anc(id), des(id)),
+    tests: memo(id => (by[id] && by[id].col === 'TC' ? [id] : des(id).filter(x => by[x].col === 'TC'))),
   };
   // 沒有已核准測試（TC 本身：沒有任何上游）
-  api.uncovered = id => { const n = by[id]; if (!n) return false; if (n.col === 'TC') return !up[id].length; return !api.tests(id).some(t => good.indexOf(by[t].status) >= 0); };
+  api.uncovered = memo(id => { const n = by[id]; if (!n) return false; if (n.col === 'TC') return !up[id].length; return !api.tests(id).some(t => good.indexOf(by[t].status) >= 0); });
   return api;
 }
 
@@ -280,6 +284,68 @@ export function moduleGraph(R) {
   };
 }
 
+// ---------- 移轉進度（core/module-format.md 10.10） ----------
+// 數字沿用 module-check 的 Legacy 覆蓋率（adf-result-comparison 步驟 5）與 comparison.md 的差異清單，不另訂規則。
+export const MIGRATION_TYPES = ['MIGRATION', 'RETROFIT_VERIFY'];
+// 分類統計：每個比對過的 TC 取最嚴重的一個分類（同一 TC 可能有多筆差異），所以各分類加總等於比對 TC 數
+export const COMPARE_ORDER = ['MIGRATION_DEFECT', 'REVIEW_REQUIRED', 'TEST_DATA_PROBLEM', 'SPEC_GAP', 'LEGACY_UNKNOWN', 'APPROVED_BEHAVIOR_CHANGE', 'EQUIVALENT', 'PASS'];
+// Module 的移轉狀態：DONE＝適用 Stage 全部完成；COMPARED＝結果比對 Stage 完成；COMPARING＝已有比對結果；NOT_STARTED＝還沒有比對結果
+export const MIGRATION_STATES = ['DONE', 'COMPARED', 'COMPARING', 'NOT_STARTED'];
+
+export function migrationOf({type, coverage, rowsBy = {}, progress}) {
+  const legacy = coverage?.legacy || null;
+  if (!MIGRATION_TYPES.includes(type) && !legacy) return null;
+  const worst = {};
+  for (const r of rowsBy['差異清單'] || []) {
+    const c = r.vals?.cls, at = COMPARE_ORDER.indexOf(c);
+    if (at < 0) continue;
+    for (const tc of r.vals.tc || []) if (!(tc in worst) || at < COMPARE_ORDER.indexOf(worst[tc])) worst[tc] = c;
+  }
+  const classes = Object.fromEntries(COMPARE_ORDER.map(c => [c, 0]));
+  for (const c of Object.values(worst)) classes[c]++;
+  const byId = (a, b) => a.localeCompare(b, 'en', {numeric: true});
+  const tcOf = c => Object.keys(worst).filter(tc => worst[tc] === c).sort(byId);
+  const cmp = progress?.stages?.find(s => s.key === 'verification.comparison');
+  const tc = Object.keys(worst).length;
+  const state = progress?.total && progress.done === progress.total ? 'DONE' : cmp?.state === 'done' ? 'COMPARED' : tc ? 'COMPARING' : 'NOT_STARTED';
+  return {
+    type: type ?? null, state, comparison_stage: cmp ? cmp.raw : null,
+    lb: legacy ? {total: legacy.overall.total, compared: legacy.overall.covered, high: legacy.high_risk.total, high_compared: legacy.high_risk.covered,
+      passed: legacy.pass.covered, unknown: legacy.unknown} : null,
+    uncovered: legacy ? legacy.overall.uncovered : [], high_uncovered: legacy ? legacy.high_risk.uncovered : [],
+    tc, classes, defects: tcOf('MIGRATION_DEFECT'), review: tcOf('REVIEW_REQUIRED'),
+  };
+}
+
+// 專案的移轉進度：移轉類 Module 的狀態、LB-* 與分類加總；有 module-map.md 時另列地圖中移轉類作業的建立與完成情形
+export function migrationTotals(modules, map = null) {
+  const list = modules.filter(m => !m.fatal && m.migration);
+  const states = Object.fromEntries(MIGRATION_STATES.map(s => [s, 0]));
+  const lb = {total: 0, compared: 0, high: 0, high_compared: 0, passed: 0, unknown: 0};
+  const classes = Object.fromEntries(COMPARE_ORDER.map(c => [c, 0]));
+  let tc = 0;
+  for (const m of list) {
+    const g = m.migration;
+    states[g.state]++;
+    if (g.lb) for (const k of Object.keys(lb)) lb[k] += g.lb[k] || 0;
+    for (const c of COMPARE_ORDER) classes[c] += g.classes?.[c] || 0;
+    tc += g.tc || 0;
+  }
+  let mapOut = null;
+  if (map) {
+    const byId = new Map(modules.map(m => [m.id, m]));
+    const rows = map.rows.filter(r => MIGRATION_TYPES.includes(r.scenario)).map(r => {
+      const m = byId.get(r.module);
+      const state = r.status === 'DROPPED' ? 'DROPPED' : !m ? 'PLANNED' : m.fatal ? 'FATAL' : m.migration?.state ?? 'NOT_STARTED';
+      return {module: r.module, name: r.name || null, scenario: r.scenario, priority: /^\d+$/.test(String(r.priority ?? '')) ? Number(r.priority) : null, state, line: r.line};
+    });
+    const live = rows.filter(r => r.state !== 'DROPPED');
+    mapOut = {file: map.file, status: map.status, rows, total: live.length, dropped: rows.length - live.length,
+      planned: live.filter(r => r.state === 'PLANNED').length, created: live.filter(r => r.state !== 'PLANNED').length, done: live.filter(r => r.state === 'DONE').length};
+  }
+  return {modules: list.length, states, lb, tc, classes, map: mapOut};
+}
+
 function idBreakdown(defs) {
   const out = {};
   for (const [id, d] of defs || []) {
@@ -323,6 +389,7 @@ function moduleReport(project, dir, opts) {
     blockers: [...(Array.isArray(m.blockers) ? m.blockers : []), ...(Array.isArray(m.review?.blockers) ? m.review.blockers : [])].map(b => typeof b === 'object' ? JSON.stringify(b) : String(b)),
     progress, summary: r.summary, findings: r.findings, coverage, gate: r.gate, ids: idBreakdown(r.defs),
     trace: traceGraph(r.rowsBy),
+    migration: migrationOf({type: wi.type, coverage, rowsBy: r.rowsBy, progress}),
     next: {...nextHint({manifest, progress, gate: r.gate}), source: 'tool'}, // adf-ask 的判斷（--next）由 buildReport 套用
   };
   Object.defineProperty(out, 'changed', {value: changed, enumerable: false}); // 供 buildReport 標示受影響的關聯，不輸出
@@ -391,6 +458,10 @@ export function buildReport(projectDir, opts = {}) {
   const verdicts = {READY: 0, HUMAN_REQUIRED: 0, BLOCKED: 0, FATAL: modules.length - ok.length};
   for (const m of ok) verdicts[m.gate.verdict]++;
   const stagesDone = ok.reduce((s, m) => s + m.progress.done, 0), stagesTotal = ok.reduce((s, m) => s + m.progress.total, 0);
+  let map = null;
+  // 只看部分 Module（--module）時不比對模組地圖，避免沒列入的 Module 被當成尚未建立
+  if (!opts.modules?.length) try { map = readMap(project); } catch { /* 模組地圖無法讀取時不列入，K-01 由 module-map.mjs check 報告 */ }
+  const migration = migrationTotals(modules, map);
   const report = {
     tool: 'adf-report', format: REPORT_FORMAT, generated_at: (opts.now || new Date()).toISOString(),
     project: {name: path.basename(project), tool_version: toolVersion, skills_ref: refs},
@@ -400,6 +471,7 @@ export function buildReport(projectDir, opts = {}) {
       error: ok.reduce((s, m) => s + m.summary.error, 0), warn: ok.reduce((s, m) => s + m.summary.warn, 0),
       blockers: ok.reduce((s, m) => s + m.blockers.length, 0),
     },
+    migration,
     gate_states: GATE_STATES,
     snapshot: null, modules,
   };
@@ -571,6 +643,13 @@ export function reportSheets(R) {
     ['ADF 版本', (R && R.project && R.project.tool_version) || ''], ['Module', t.modules ?? mods.length], ['整體 Stage 完成 %', t.percent ?? ''],
     ['完成 Stage／適用 Stage', `${t.stages_done ?? ''}／${t.stages_total ?? ''}`], ['可進結案 Gate', v.READY ?? ''], ['待 Human 確認', v.HUMAN_REQUIRED ?? ''],
     ['阻擋', v.BLOCKED ?? ''], ['無法檢查', v.FATAL ?? ''], ['錯誤', t.error ?? ''], ['警告', t.warn ?? ''], ['Blockers', t.blockers ?? ''],
+    ...(R && R.migration && (R.migration.modules || R.migration.map) ? (() => {
+      const M = R.migration, l = M.lb, f = (a, b) => (b ? `${a}／${b}（${Math.floor(a / b * 100)}%）` : '不適用');
+      return [['移轉類 Module（MIGRATION／RETROFIT_VERIFY）', M.modules], ['移轉完成 Module', M.states.DONE], ['LB 整體涵蓋（已比對／總數）', f(l.compared, l.total)],
+        ['LB 高風險涵蓋', f(l.high_compared, l.high)], ['LB 通過率（通過／已比對）', f(l.passed, l.compared)], ['LB 確定度 UNKNOWN', l.unknown],
+        ['比對 TC', M.tc], ['MIGRATION_DEFECT（TC）', M.classes.MIGRATION_DEFECT], ['REVIEW_REQUIRED（TC）', M.classes.REVIEW_REQUIRED]]
+        .concat(M.map ? [['模組地圖移轉作業（不含不做）', M.map.total], ['已建立 Module', M.map.created], ['尚未建立', M.map.planned], ['移轉完成', f(M.map.done, M.map.total)]] : []);
+    })() : []),
     ['說明', '工具結論不等於核准；結案預檢 G-13 依既有 Hook 紀錄，正式結案以 module-check --gate 為準。']]});
   sheets.push({name: 'Module', widths: [16, 24, 12, 12, 18, 10, 12, 14, 16, 8, 8, 10, 24, 40], rows: [['Module', '名稱', 'Work Item', 'Type', 'Intents', '完成 %', '完成／適用', '目前 Stage', '結案預檢', '錯誤', '警告', 'Blockers', '下一步', '理由']]
     .concat(mods.map(m => m.fatal ? [m.id, '', '', '', '', null, '', '', VERDICT.FATAL, null, null, null, '', m.fatal]
@@ -594,6 +673,21 @@ export function reportSheets(R) {
     covRow(m, '驗收', c.acceptance);
   }
   sheets.push({name: '覆蓋率', widths: [16, 20, 8, 8, 6, 50, 40], rows: cov});
+  // 移轉進度（10.10）：分類順序與 COMPARE_ORDER 相同（本函式注入畫面，不可引用外部常數）
+  const CLS = ['MIGRATION_DEFECT', 'REVIEW_REQUIRED', 'TEST_DATA_PROBLEM', 'SPEC_GAP', 'LEGACY_UNKNOWN', 'APPROVED_BEHAVIOR_CHANGE', 'EQUIVALENT', 'PASS'];
+  const MST = {DONE: '完成', COMPARED: '比對完成', COMPARING: '比對中', NOT_STARTED: '尚未比對', PLANNED: '尚未建立', DROPPED: '不做', FATAL: '無法檢查'};
+  const frac = (a, b) => (b ? `${a}／${b}（${Math.floor(a / b * 100)}%）` : '不適用');
+  const mg = [['Module', '名稱', 'Work Type', '移轉狀態', 'Stage 完成 %', 'LB 總數', '整體涵蓋（已比對／總數）', '高風險涵蓋', '通過率（通過／已比對）', 'UNKNOWN', '比對 TC'].concat(CLS, ['MIGRATION_DEFECT 的 TC', '未涵蓋的高風險 LB', '未涵蓋的 LB'])];
+  for (const m of ok) {
+    const g = m.migration;
+    if (!g) continue;
+    const l = g.lb;
+    mg.push([m.id, m.name || '', g.type || '', MST[g.state] || g.state, m.progress.percent, l ? l.total : null, l ? frac(l.compared, l.total) : '不適用', l ? frac(l.high_compared, l.high) : '不適用',
+      l ? frac(l.passed, l.compared) : '不適用', l ? l.unknown : null, g.tc].concat(CLS.map(c => (g.classes && g.classes[c]) || 0), [join(g.defects), join(g.high_uncovered), join(g.uncovered)]));
+  }
+  const MT = R && R.migration;
+  if (MT && MT.map) for (const r of MT.map.rows) if (r.state === 'PLANNED' || r.state === 'DROPPED') mg.push([r.module, r.name || '', r.scenario, MST[r.state], null, null, '', '', '', null, null].concat(CLS.map(() => null), ['', '', '']));
+  sheets.push({name: '移轉進度', widths: [16, 24, 14, 10, 10, 8, 18, 14, 18, 9, 8].concat(CLS.map(() => 10), [30, 30, 40]), rows: mg});
   const tr = [['Module', 'ID', '類型', '說明', '狀態', '上游', '下游', '相關測試', '已核准測試', '沒有已核准測試', '執行結果', '檔案']];
   const links = [['Module', '上游 ID', '上游類型', '下游 ID', '下游類型']];
   for (const m of ok) {

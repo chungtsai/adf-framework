@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {checkModule} from '../skills/adf-project-install/scripts/module-check.mjs';
 import {buildReport, renderViewer, exportHtml, stageProgress, nextHint, openCommand, openInBrowser, createSnapshot, listSnapshots, readSnapshot,
   pruneSnapshots, compareReports, snapshotId, startServer, checkPort, tree, parseTableUsage, SNAPSHOT_KEEP,
-  traceGraph, traceIndex, moduleGraph, reportSheets, xlsxBytes, findServer, stopServer, stateFile, CODE_ID} from '../skills/adf-project-install/scripts/report.mjs';
+  traceGraph, traceIndex, moduleGraph, reportSheets, xlsxBytes, findServer, stopServer, stateFile, CODE_ID, migrationOf, migrationTotals, COMPARE_ORDER} from '../skills/adf-project-install/scripts/report.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(repo, 'skills/adf-project-install/scripts/report.mjs');
@@ -472,7 +472,7 @@ const unzip = bytes => {
 test('匯出 Excel：工作表涵蓋總覽、Module、Stage、結案預檢、覆蓋率、追溯、資料表與檢查發現；ZIP 結構與 CRC 正確', t => {
   const r = buildReport(traced(t), {git: false});
   const sheets = reportSheets(r);
-  assert.deepEqual(sheets.map(s => s.name), ['總覽', 'Module', 'Stage', '結案預檢', '覆蓋率', '需求追溯', '追溯連結', '資料表', '模組關聯', '開放入口', '檢查發現']);
+  assert.deepEqual(sheets.map(s => s.name), ['總覽', 'Module', 'Stage', '結案預檢', '覆蓋率', '移轉進度', '需求追溯', '追溯連結', '資料表', '模組關聯', '開放入口', '檢查發現']);
   const by = Object.fromEntries(sheets.map(s => [s.name, s.rows]));
   assert.deepEqual(by['資料表'].slice(1).map(r => [r[0], r[2], r.slice(3, 7).join('')]), [['SYS_LOG', 'alpha', 'Y'], ['SYS_USER', 'alpha', 'Y'], ['SYS_USER', 'beta', 'Y']]);
   const req2 = by['需求追溯'].find(r => r[0] === 'alpha' && r[1] === 'REQ-002');
@@ -482,8 +482,8 @@ test('匯出 Excel：工作表涵蓋總覽、Module、Stage、結案預檢、覆
   const files = unzip(xlsxBytes(sheets));
   assert.deepEqual(Object.keys(files).slice(0, 5), ['[Content_Types].xml', '_rels/.rels', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/styles.xml']);
   assert.equal(Object.keys(files).filter(f => f.startsWith('xl/worksheets/')).length, sheets.length);
-  assert.match(files['xl/workbook.xml'], /<sheet name="需求追溯" sheetId="6" r:id="rId6"\/>/);
-  const trace = files['xl/worksheets/sheet6.xml'];
+  assert.match(files['xl/workbook.xml'], /<sheet name="需求追溯" sheetId="7" r:id="rId7"\/>/);
+  const trace = files['xl/worksheets/sheet7.xml'];
   assert.match(trace, /<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"\/>/);
   assert.match(trace, /=SUM\(A1\) &amp; &lt;b&gt;/, '文字一律以字串寫入並跳脫，不會變成公式或標籤');
   assert.doesNotMatch(trace, /<f>/);
@@ -511,4 +511,84 @@ test('CLI --xlsx：當下計算並寫出 Excel，不建立報表資料', t => {
   assert.match(res.stdout, /已匯出 Excel/);
   assert.ok(Object.keys(unzip(fs.readFileSync(out))).includes('xl/worksheets/sheet9.xml'));
   assert.ok(!fs.existsSync(path.join(root, '.adf/reports')));
+});
+
+// 移轉進度（core/module-format.md 10.10）
+function migrated(t) {
+  const root = project(t);
+  const mig = (id, edits = []) => manifest(id, [['origin: NEW', 'origin: MIGRATION'], ['type: NEW', 'type: MIGRATION'], ...edits]);
+  write(root, 'modules/m1/manifest.yaml', mig('m1', [['comparison: not_applicable', 'comparison: done']]));
+  write(root, 'modules/m1/analysis/legacy-behavior.md', '# LB\n\n| ID | 入口 | 類別 | 行為 | 證據位置 | 確定度 | 風險 | 規則 | Status |\n|---|---|---|---|---|---|---|---|---|\n' +
+    '| LB-001 | q.asp | 查詢 | 查詢 | q.asp:1 | CONFIRMED | HIGH | | |\n| LB-002 | q.asp | 分支 | 停用 | q.asp:9 | UNKNOWN | NORMAL | | |\n| LB-003 | q.asp | 交易 | 存檔 | q.asp:20 | CONFIRMED | HIGH | | |\n');
+  write(root, 'modules/m1/verification/test-cases.md', '# TC\n\n| ID | Source | Expected Result | Status |\n|---|---|---|---|\n| TC-001 | LB-001 | 查到 | APPROVED |\n| TC-002 | LB-002 | 停用 | APPROVED |\n| TC-003 | LB-003 | 存檔 | APPROVED |\n');
+  write(root, 'modules/m1/verification/comparison.md', '# C\n\n## 差異清單\n\n| TC | LB | 面向 | 欄位 | Legacy | Target | 分類 | 依據 | 處理 |\n|---|---|---|---|---|---|---|---|---|\n' +
+    '| TC-001 | LB-001 | 畫面 | — | a | a | PASS | | |\n| TC-002 | LB-002 | 畫面 | x | 1 | 2 | PASS | | |\n| TC-002 | LB-002 | DB 寫入 | y | 1 | 3 | MIGRATION_DEFECT | | |\n| TC-003 | LB-003 | DB 寫入 | z | 1 | 1 | REVIEW_REQUIRED | | |\n');
+  write(root, 'modules/m2/manifest.yaml', mig('m2'));
+  write(root, 'module-map.md', '---\nstatus: APPROVED\nstrategy: S1\n---\n# 模組地圖\n\n## 模組清單\n\n| Module | 名稱 | 範圍 | 情境 | 優先順序 | 依賴 | 依據 | Status |\n|---|---|---|---|---|---|---|---|\n' +
+    '| m1 | 查詢 | 待定 | MIGRATION | 1 | | | ACTIVE |\n| m2 | 停用 | 待定 | MIGRATION | 2 | | | ACTIVE |\n| m3 | 匯出 | 待定 | MIGRATION | 3 | | | PLANNED |\n| m4 | 列印 | 待定 | MIGRATION | | | | DROPPED |\n| alpha | 新功能 | 待定 | NEW | | | | ACTIVE |\n\n## 未分配\n\n| 範圍 | 原因 | 處理 |\n|---|---|---|\n');
+  return root;
+}
+
+test('移轉進度：每個 Module 的 LB 涵蓋、比對分類（每個 TC 取最嚴重）與狀態；專案加總與模組地圖的建立／完成', t => {
+  const r = buildReport(migrated(t), {git: false});
+  const by = Object.fromEntries(r.modules.map(m => [m.id, m]));
+  const g = by.m1.migration;
+  assert.equal(g.type, 'MIGRATION');
+  assert.equal(g.state, 'COMPARED', '結果比對 Stage 完成');
+  assert.deepEqual(g.lb, {total: 3, compared: 2, high: 2, high_compared: 1, passed: 1, unknown: 1}, '與 module-check 的 Legacy 覆蓋率相同');
+  assert.deepEqual(g.high_uncovered, ['LB-003'], 'REVIEW_REQUIRED 不算已比對');
+  assert.equal(g.tc, 3);
+  assert.equal(g.classes.PASS, 1);
+  assert.equal(g.classes.MIGRATION_DEFECT, 1, 'TC-002 同時有 PASS 與 MIGRATION_DEFECT，取最嚴重');
+  assert.equal(g.classes.REVIEW_REQUIRED, 1);
+  assert.equal(Object.values(g.classes).reduce((a, b) => a + b, 0), g.tc, '各分類加總等於比對 TC 數');
+  assert.deepEqual(g.defects, ['TC-002']);
+  assert.equal(by.m2.migration.state, 'NOT_STARTED');
+  assert.equal(by.alpha.migration, null, 'NEW 沒有 Legacy 行為清單時不計入');
+  const M = r.migration;
+  assert.equal(M.modules, 2);
+  assert.deepEqual(M.states, {DONE: 0, COMPARED: 1, COMPARING: 0, NOT_STARTED: 1});
+  assert.equal(M.lb.total, 3);
+  assert.equal(M.classes.MIGRATION_DEFECT, 1);
+  assert.deepEqual({total: M.map.total, created: M.map.created, planned: M.map.planned, dropped: M.map.dropped, done: M.map.done}, {total: 3, created: 2, planned: 1, dropped: 1, done: 0}, '只計 MIGRATION／RETROFIT_VERIFY，不做的不在分母');
+  assert.deepEqual(M.map.rows.map(x => [x.module, x.state]), [['m1', 'COMPARED'], ['m2', 'NOT_STARTED'], ['m3', 'PLANNED'], ['m4', 'DROPPED']]);
+  // --module 只看部分 Module 時不比對模組地圖
+  assert.equal(buildReport(migrated(t), {git: false, modules: ['m1']}).migration.map, null);
+  // Excel：移轉進度工作表含尚未建立的作業，總覽有移轉摘要
+  const sheets = reportSheets(r), sh = Object.fromEntries(sheets.map(s => [s.name, s.rows]));
+  const head = sh['移轉進度'][0];
+  const row = sh['移轉進度'].find(x => x[0] === 'm1');
+  assert.equal(row[head.indexOf('MIGRATION_DEFECT')], 1);
+  assert.equal(row[head.indexOf('整體涵蓋（已比對／總數）')], '2／3（66%）');
+  assert.ok(sh['移轉進度'].some(x => x[0] === 'm3' && x[3] === '尚未建立'));
+  assert.deepEqual(head.slice(11, 11 + COMPARE_ORDER.length), COMPARE_ORDER, 'Excel 的分類順序與 COMPARE_ORDER 相同');
+  assert.ok(sh['總覽'].some(x => x[0] === '移轉完成' && x[1] === '0／3（0%）'));
+  // 舊資料沒有 migration：Excel 照常產生
+  const old = JSON.parse(JSON.stringify(r)); delete old.migration; for (const m of old.modules) delete m.migration;
+  assert.equal(reportSheets(old).find(s => s.name === '移轉進度').rows.length, 1);
+  assert.match(renderViewer(r), /function migrationView\(R,snap\)/);
+});
+
+test('移轉進度：適用 Stage 全部完成為 DONE；只有差異清單時為 COMPARING', () => {
+  const progress = (done, total, cmp) => ({done, total, stages: [{key: 'verification.comparison', state: cmp, raw: cmp}]});
+  const coverage = {legacy: null};
+  assert.equal(migrationOf({type: 'MIGRATION', coverage, progress: progress(5, 5, 'done')}).state, 'DONE');
+  assert.equal(migrationOf({type: 'MIGRATION', coverage, rowsBy: {'差異清單': [{vals: {tc: ['TC-1'], cls: 'SPEC_GAP'}}]}, progress: progress(1, 5, 'pending')}).state, 'COMPARING');
+  assert.equal(migrationOf({type: 'NEW', coverage, progress: progress(1, 5, 'pending')}), null);
+  assert.equal(migrationTotals([]).map, null);
+});
+
+test('大型追溯：關聯上千條時查詢結果依節點記住，畫面有上限與分頁', () => {
+  const nodes = [], edges = [];
+  for (let i = 1; i <= 40; i++) nodes.push({id: `REQ-${i}`, col: 'REQ', status: 'APPROVED'});
+  for (let i = 1; i <= 300; i++) nodes.push({id: `TC-${i}`, col: 'TC', status: i % 2 ? 'APPROVED' : 'DRAFT'});
+  for (let i = 1; i <= 40; i++) for (let j = 1; j <= 30; j++) edges.push([`REQ-${i}`, `TC-${(i * 7 + j) % 300 + 1}`]);
+  const x = traceIndex({nodes, edges});
+  assert.equal(edges.length, 1200);
+  assert.equal(x.tests('REQ-1'), x.tests('REQ-1'), '同一節點只計算一次');
+  assert.equal(x.tests('REQ-1').length, 30);
+  assert.equal(x.uncovered('REQ-1'), false);
+  const html = renderViewer({mode: 'static', list: [], snapshots: {}, sitemap: []});
+  assert.match(html, /var TRACE_MAX_NODES=150,TRACE_MAX_EDGES=300,TRACE_PAGE=50;/);
+  assert.match(html, /function pager\(total,pg,key\)/);
 });
