@@ -163,6 +163,8 @@ for(const d of fs.readdirSync(path.join(root,'skills'))){
  const headOf=heading=>{const idx=tpl.indexOf(heading);const l=idx<0?null:tpl.slice(idx).split('\n').find(x=>x.startsWith('|'));return l?l.split('|').slice(1,-1).map(x=>x.trim()):[];};
  if(!same(headOf('## 2. 測試執行紀錄'),REPORT_RUN_FIELDS.map(f=>f.name))) errors.push('adf-new-test/assets/test-report.md 的測試執行紀錄表頭必須與 REPORT_RUN_FIELDS 一致');
  if(!same(headOf('## 3. 證據檔案清單'),REPORT_EVIDENCE_FIELDS.map(f=>f.name))) errors.push('adf-new-test/assets/test-report.md 的證據檔案清單表頭必須與 REPORT_EVIDENCE_FIELDS 一致');
+ const {HISTORY_FIELDS}=await import('../skills/adf-project-install/scripts/test-archive.mjs');
+ if(!same(names(sec('### 12.7','## 13.')),HISTORY_FIELDS.map(f=>f.name))) errors.push(`core-module-format.md 12.7 的封存紀錄欄位表與 test-archive.mjs HISTORY_FIELDS 不一致：${names(sec('### 12.7','## 13.')).join(',')}`);
 }
 // 自動駕駛（core/module-format.md 第 14 節）：欄位表、檢查代碼表、決策紀錄範本表頭以 decisions.mjs 為準；policy 範本可解析且數值合理
 {

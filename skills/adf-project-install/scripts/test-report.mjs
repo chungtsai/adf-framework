@@ -49,7 +49,7 @@ export const REPORT_EVIDENCE_FIELDS = [
   {key: 'desc', name: '檔案內容說明', aliases: ['內容說明', '說明', 'Description']},
 ];
 
-// 檢查代碼（core/module-format.md 12.5 的表格由 validate 比對）
+// 檢查代碼（core/module-format.md 12.5 的表格由 validate 比對）；T-13～T-15 由 test-archive.mjs 檢查
 export const T_CODES = {
   'T-01': '缺少本次 Work Item 的測試報告，或報告缺少必要章節／表格',
   'T-02': '測試摘要或執行紀錄表格格式錯誤：缺必要欄位、欄數不符、必要欄位空白或不認得的欄位',
@@ -63,6 +63,9 @@ export const T_CODES = {
   'T-10': '測試報告與測試案例／追溯紀錄不一致：已核准 TC-* 未取得 PASS，或與 traceability.md 結果矛盾',
   'T-11': '證據檔案不存在或偽造：引用的 log／圖片／報告檔不存在、為空檔、圖片格式不符、超出專案邊界、E2E 缺實體證據檔，或宣稱留存檔案卻未附檔',
   'T-12': '證據檔案清單格式或內容說明無效：缺必要欄位、對應紀錄不存在、類型與檔案不符、檔案內容說明空泛，或行內提及檔案未登錄清單',
+  'T-13': '工作目錄仍有前一個 Work Item 的測試報告或證據資料夾（可封存，從 git 取回）',
+  'T-14': '封存紀錄格式錯誤，或封存 Commit／記錄的檔案在 git 中找不到（無法取回）',
+  'T-15': '本次 Work Item 的證據檔超過 5 MB',
 };
 
 const TR_ID_RE = /^TR-[A-Z0-9]+(?:-[A-Z0-9]+)*$/;

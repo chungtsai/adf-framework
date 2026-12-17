@@ -30,7 +30,7 @@ description: 依已核准的 test-cases.md 與 functional-scenarios.md 實際執
 2. **實際執行測試**：依案例執行對應層級測試（`E2E`、`INTEGRATION`、`UNIT`、`API`、`SECURITY`、`REGRESSION`、`MANUAL`），並執行 read-only Verification SQL 或查詢 API 核對資料結果。
    - **禁止以編譯／建置／Lint 代替測試**：`mvn compile`、`mvn package -DskipTests`、`gradle build -x test`、`npm run build`、`tsc`、`eslint` 等僅確認靜態／建置，不算測試執行。
 3. **寫入納管測試報告與證據檔案**：依 `template/verification/test-report.md` 與 `core/module-format.md` 第 12 節建立或追加 `verification/test-report-<work_item.id>.md`：
-   - 將實測產出的 log、畫面截圖或報告檔存入 `verification/evidence/<work_item.id>/`（不得使用空檔或偽造副檔名）。
+   - 將實測產出的 log、畫面截圖或報告檔存入 `verification/evidence/<work_item.id>/`（不得使用空檔或偽造副檔名）；單檔超過 5 MB 時壓縮截圖或裁切 log（`T-15`）。
    - 「測試摘要」填入正確的 `Module`、`Work Item`、測試時間、Commit、測試環境、`E2E 測試適用性`（`必要` 或 `不適用`）、`E2E 不適用理由` 與 `測試結論`。
    - 「測試執行紀錄」逐筆以 `TR-001` 起記錄實測指令／方式、對應 `TC-*`、具體實測輸出／筆數／狀態碼／檔案路徑與 `結果`。
    - 「證據檔案清單」逐一登錄對應 `TR-*`、類型（`LOG`／`IMAGE`／`REPORT`／`OTHER`）、檔案路徑與具體的「檔案內容說明」（不得僅重複檔名或寫「截圖」「log」）。
@@ -39,7 +39,7 @@ description: 依已核准的 test-cases.md 與 functional-scenarios.md 實際執
 5. **更新狀態**：僅當測試報告結論為 `PASS`、所有已核准 `TC-*` 皆有有效 `PASS` 紀錄、且無未重測通過的失敗時，將 `manifest.yaml` 的 `status.verification.execution` 設為 `done`（必要時同步更新 `TC-*` 狀態為 `VERIFIED`）；否則維持 `pending` 並交由 `adf-verification-fix` 處理。
 
 ## 輸出
-- `verification/test-report-<work_item.id>.md`（每個 Work Item 一份，納管保存於 `verification/`）。
+- `verification/test-report-<work_item.id>.md`（每個 Work Item 一份，納管保存於 `verification/`；下一個 Work Item 開始時封存，見 `core/module-format.md` 12.7）。
 - `verification/evidence/<work_item.id>/`（實測產出的 log、截圖或測試報告檔）。
 - `manifest.yaml`：`status.verification.execution: done`（僅全部實測通過時）。
 
@@ -53,7 +53,8 @@ description: 依已核准的 test-cases.md 與 functional-scenarios.md 實際執
 ## 禁止事項
 - 不得把編譯、建置、型別檢查、Lint 或 `-DskipTests`／`-x test` 宣稱為測試成功。
 - 不得以任何形式偽造測試指令、輸出證據、不存在檔案、空檔或改副檔名的假圖片，也不得跳過產品必要 E2E 測試。
-- 不得刪除、覆蓋先前 Work Item 的 `verification/test-report-*.md`，也不得在重測時刪掉失敗的 `TR-*` 列。
+- 不得手動刪除、覆蓋任何 Work Item 的 `verification/test-report-*.md` 或證據檔（舊 Work Item 的只能由 `test-archive.mjs` 封存），也不得在重測時刪掉失敗的 `TR-*` 列。
+- 不得引用前一個 Work Item 的證據檔；仍需要的截圖或 log 重新產生，或複製到 `verification/evidence/<work_item.id>/`。
 - 不得修改程式或調整 Expected Result 來換取 `PASS`；發現缺陷時交由 `adf-verification-fix` 追查。
 
 ## 範例

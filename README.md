@@ -1,8 +1,13 @@
-# ADF — AI Development Framework v5.11
+# ADF — AI Development Framework v5.12
 
 > **語言政策：人看的內容使用繁體中文；機器識別碼與程式代碼維持英文。**
 
 ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「相信可驗證的證據」。透過分析、規格、標準、設計、開發、測試、比對、Traceability 與 Human Gate，降低 AI 誤解需求與 Legacy 行為的風險。
+
+## v5.12.0 重點
+- **測試報告與證據檔封存（`test-archive.mjs`、`verification/test-history.md`、`T-13～T-15`）**：Module 每做一次 `CHANGE` 就多一組測試報告與截圖、log，長期累積會塞滿 `verification/`。現在工作目錄只保留目前 Work Item 的報告與證據；新 Work Item 寫入 `base_ref` 時，`adf-feature-init` 先 `--dry-run` 列出前一個 Work Item 的檔案與大小，使用者同意後封存。
+- **封存＝確認可從 git 取回後才移除**：每個檔案都必須在封存 Commit（預設 `base_ref`）中且內容相同、本次報告沒有引用，否則一個都不刪；不在版控內不封存。取回位置記在 `verification/test-history.md`（測試結論、測試 commit、封存 Commit、檔案數與大小），以 `restore` 取回到專案外的暫存資料夾。檔案仍在 git 歷史中，`.git` 不會變小，需要時另用 Git LFS。
+- `T-13`（還有舊報告，INFO）、`T-14`（封存紀錄取不回，WARN）、`T-15`（本次證據檔超過 5 MB，INFO）都不阻擋結案，`G-14` 不變。升級後不會自動刪除任何檔案。由 v5.11 升級見 [v5.11 → v5.12 SOP](docs/upgrades/5.11-to-5.12.md)，版本說明見 [docs/releases/5.12.md](docs/releases/5.12.md)。
 
 ## v5.11.0 重點
 - **模組地圖（`module-map.md`、`module-map.mjs`、`K-01～K-06`）**：專案剛導入（空專案或後來導入）、建立第一個 Module 前，先盤點整個專案決定 Module 怎麼切。工具判斷專案狀態（A 空專案／B 後來導入／C 已有 Module），掃描頁面、畫面、Controller 與路由、選單設定、include 與資料表，推薦切分策略與理由：**S1 依作業**（建議預設）、S2 依業務領域、S3 依程式結構，列出候選 Module、建議的情境（`NEW`／`MIGRATION`／`BASELINE_ADOPTION`／`RETROFIT_VERIFY`）、共用 Module、未分配的程式與粒度提示。
@@ -271,6 +276,21 @@ node .claude/skills/adf-project-install/scripts/rule-inventory.mjs . --json     
 - `module-check.mjs --gate` 的 `G-13` 會重新執行必要的指令型 Hook，並偵測跳步、手寫結果、停用或修改 Hook 設定與腳本、檢查工具被修改。只在本機執行只能偵測；需要強制時在 CI 執行 `--gate` 並以 CODEOWNERS 保護 Hook 設定。
 - 規則見 `core/module-format.md` 第 8 節；範例只能以 `hooks.mjs sample <project> <HK-...>` 或 `--all` 指定安裝，寫入前詢問 `[y/N]`，一律 `DRAFT` 且全部停用。
 
+### 測試報告封存（v5.12.0）
+
+工作目錄只保留目前 Work Item 的測試報告與證據檔，前一個 Work Item 的在開始新 Work Item 時封存（從工作目錄移除，git 中仍保留）。
+
+```bash
+node .claude/skills/adf-project-install/scripts/test-archive.mjs archive . --module modules/<id> --dry-run   # 列出要封存的檔案與大小，不寫檔
+node .claude/skills/adf-project-install/scripts/test-archive.mjs archive . --module modules/<id>             # 詢問 [y/N] 後封存（--yes 略過）
+node .claude/skills/adf-project-install/scripts/test-archive.mjs history . --module modules/<id>             # 封存紀錄
+node .claude/skills/adf-project-install/scripts/test-archive.mjs restore . --module modules/<id> --work-item WI-012   # 取回到暫存資料夾
+```
+
+- 封存 Commit 預設 `work_item.base_ref`（`null` 時以 `--ref HEAD` 指定）；檔案未提交、內容與封存 Commit 不同、仍被本次報告引用，或封存 Commit 不在目前分支的歷史中時一個都不刪。不在版控內不封存。
+- 驗收清單、`traceability.md` 不封存。`traceability.md` 的 Evidence 指向已封存的報告時，以 `test-history.md` 的封存 Commit 為準。
+- `.git` 大小不會因封存而減少；截圖與 log 很多時可另以 Git LFS 管理 `modules/**/verification/evidence/**`（ADF 不強制）。規格見 `core/module-format.md` 12.7。
+
 ### 模組地圖（v5.11.0）
 
 建立第一個 Module 前，先盤點專案決定 Module 怎麼切、各自負責哪些程式、先做哪個。
@@ -379,9 +399,9 @@ ADF_REF=main; t=$(mktemp -d) && curl -fsSL "https://codeload.github.com/chungtsa
 $r='main'; $t=Join-Path $env:TEMP "adf-$(New-Guid)"; Invoke-WebRequest -UseBasicParsing "https://codeload.github.com/chungtsai/adf-framework/zip/$r" -OutFile "$t.zip"; Expand-Archive "$t.zip" $t; & (Get-ChildItem "$t\*\scripts\install.ps1").FullName; Remove-Item -Recurse -Force $t, "$t.zip"
 ```
 
-`ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.11.0）安裝，才能留下 `skills-lock.json` 來源紀錄。
+`ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.12.0）安裝，才能留下 `skills-lock.json` 來源紀錄。
 
-腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.11.0 全部 38 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
+腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.12.0 全部 38 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
 
 安裝完成後的位置（Claude Code 預設）：
 
