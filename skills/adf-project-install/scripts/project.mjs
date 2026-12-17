@@ -64,7 +64,8 @@ function skillLocation(root, name) {
   const candidates=['.agents/skills/','.claude/skills/'].map(p=>path.join(root,p,name)).filter(p=>fs.existsSync(p));
   if(!candidates.length) fail(`Missing project skill: ${name}; install with npx skills`);
   const real=candidates.map(p=>fs.realpathSync(p));
-  for(const p of real) if(!p.startsWith(root+path.sep)) fail(`Global/external skill refused: ${name}`);
+  const rootReal=fs.realpathSync(root);
+  for(const p of real) if(!p.startsWith(rootReal+path.sep)) fail(`Global/external skill refused: ${name}`);
   const fingerprints=real.map(p=>files(p,''));
   if(fingerprints.some(f=>!equal(f,fingerprints[0]))) fail(`Conflicting project skills: ${name}`);
   for(const p of real) {

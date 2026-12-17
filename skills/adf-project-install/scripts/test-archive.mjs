@@ -327,6 +327,19 @@ function removeEmptyDirs(p) {
 
 // ---------- 取回 ----------
 
+// 路徑還不存在時，取最近一層已存在的上層資料夾 realpath 再接回其餘部分（macOS 的 /var → /private/var 等）
+function realpathLoose(p) {
+  const rest = [];
+  let cur = p;
+  for (;;) {
+    try { return path.join(fs.realpathSync(cur), ...rest); } catch {}
+    const parent = path.dirname(cur);
+    if (parent === cur) return p;
+    rest.unshift(path.basename(cur));
+    cur = parent;
+  }
+}
+
 /** 從封存 Commit 取回某個 Work Item 的報告與證據到 to（預設系統暫存）；不得取回到 Module 內 */
 export function restoreArchive({project, module, workItem, to = null}) {
   const {dir} = resolveModuleDir(project, module);
@@ -339,7 +352,7 @@ export function restoreArchive({project, module, workItem, to = null}) {
   const commit = resolveCommit(loc.top, unCode(row.commit));
   if (!commit) fail(`找不到封存 Commit「${unCode(row.commit)}」（可能尚未 fetch）`);
   const dest = to ? path.resolve(to) : fs.mkdtempSync(path.join(os.tmpdir(), `adf-restore-${workItem.replace(/[^A-Za-z0-9_-]/g, '_')}-`));
-  const destReal = (() => { try { return fs.realpathSync(dest); } catch { return dest; } })();
+  const destReal = realpathLoose(dest);
   if (destReal === dir || destReal.startsWith(dir + path.sep)) fail('不得取回到 Module 資料夾內（會被當成本次證據）；請指定其他 --to 或使用預設的暫存資料夾');
   const paths = [unCode(row.report), unCode(row.evidence)].filter(p => p && p !== '無').map(p => p.replace(/\/$/, ''));
   const written = [];
