@@ -332,12 +332,12 @@ test('本機伺服器：token、Host、Origin 檢查，更新資料寫快照，�
 
 test('本機伺服器：閒置超過設定時間自動結束', async t => {
   const root = project(t);
-  let closed = false;
-  const s = await startServer(root, {git: false, idleMinutes: 1, checkMs: 20, onClose: () => { closed = true; }});
+  let resolveClose;
+  const closed = new Promise(r => { resolveClose = r; });
+  const s = await startServer(root, {git: false, idleMinutes: 1, checkMs: 20, onClose: () => { resolveClose(true); }});
   t.after(() => s.close());
   s.state.lastSeen = Date.now() - 120000;
-  await new Promise(r => setTimeout(r, 120));
-  assert.equal(closed, true);
+  assert.equal(await Promise.race([closed, new Promise(r => setTimeout(() => r(false), 1000))]), true);
 });
 
 test('更新 ADF 後沿用的伺服器是舊程式時，結束並重新啟動（含沒有 code 與 /api/shutdown 的舊版）', async t => {
@@ -346,7 +346,7 @@ test('更新 ADF 後沿用的伺服器是舊程式時，結束並重新啟動（
   // 模擬更新前安裝的舊版：複製 skills 後改動 report.mjs（程式識別不同），並拿掉 code 與 /api/shutdown
   const old = fs.mkdtempSync(path.join(os.tmpdir(), 'adf-report-old-'));
   t.after(() => fs.rmSync(old, {recursive: true, force: true}));
-  fs.cpSync(path.join(repo, 'skills'), path.join(old, 'skills'), {recursive: true});
+  fs.cpSync(path.join(repo, 'skills/adf-project-install'), path.join(old, 'skills/adf-project-install'), {recursive: true});
   const oldCli = path.join(old, 'skills/adf-project-install/scripts/report.mjs');
   const src = fs.readFileSync(oldCli, 'utf8');
   const legacy = src.replace(", code: CODE_ID});", "});").replace(/^.*p === '\/api\/shutdown'.*$/m, '');

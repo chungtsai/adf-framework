@@ -20,7 +20,7 @@ import {fileURLToPath} from 'node:url';
 import {hookChecks, HOOKS_FILE} from './hooks.mjs';
 import {readStandards, standardsChecks} from './standards-impact.mjs';
 import {linkChecks, readModuleLinks} from './module-links.mjs';
-import {git, memo, prefetchShow, createRunCache} from './run-cache.mjs';
+import {git, memo, prefetchShow, prefetchExists, realpath, createRunCache} from './run-cache.mjs';
 import {testReportChecks} from './test-report.mjs';
 import {archiveChecks} from './test-archive.mjs';
 import {almChecks} from './alm-mapping.mjs';
@@ -35,12 +35,13 @@ export const FORMAT = 1;
 const PREFIX_SRC = 'REV-Q|REQ|LB|BR|VAL|Q|UI|FS|TC|AC|DEV|MIG';
 const ID_BODY = `(?:${PREFIX_SRC})(?:-[A-Z0-9]+)+`;
 const ID_FULL = new RegExp(`^${ID_BODY}$`);
-const idPattern = () => new RegExp(`(?<![A-Za-z0-9-])${ID_BODY}(?![A-Za-z0-9])`, 'g');
+const ID_PATTERN = new RegExp(`(?<![A-Za-z0-9-])${ID_BODY}(?![A-Za-z0-9])`, 'g');
 const RANGE = new RegExp(`${ID_BODY}\\s*[~～]\\s*${ID_BODY}`);
-export const findIds = text => [...new Set(String(text ?? '').match(idPattern()) || [])];
+export const findIds = text => [...new Set(String(text ?? '').match(ID_PATTERN) || [])];
 export const prefixOf = id => id.startsWith('REV-Q-') ? 'REV-Q' : id.split('-')[0];
 const MODULE_PREFIXES = ['REQ', 'LB', 'BR', 'VAL', 'Q', 'UI', 'FS', 'TC'];
 const RULE_PREFIXES = ['BR', 'VAL', 'Q', 'UI', 'MIG'];
+const CMP_PLAIN = new Intl.Collator().compare;
 
 // ---------- 列舉（草案第 4 節） ----------
 const ART_STATUS = ['DRAFT', 'APPROVED', 'VERIFIED', 'CONFIRMED', 'REVIEW_REQUIRED', 'UNKNOWN', 'CONFLICT', 'REMOVED'];
@@ -58,7 +59,9 @@ const NA = '不適用';
 // 只認 SQL 語法（INSERT INTO、UPDATE x SET、DELETE FROM…），避免把說明文字裡的「DELETE」當成 SQL
 const DML = /\b(INSERT\s+INTO|UPDATE\s+[\w."[\]]+\s+SET|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE\s+TABLE|DROP\s+(?:TABLE|VIEW|INDEX|PROCEDURE|FUNCTION|SEQUENCE|TRIGGER)|ALTER\s+(?:TABLE|VIEW|INDEX|SEQUENCE)|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TABLE|VIEW|INDEX|PROCEDURE|FUNCTION|SEQUENCE|TRIGGER)|GRANT\s+\w+|REVOKE\s+\w+|EXEC(?:UTE)?\s+[\w.]+|CALL\s+[\w.]+\s*\(|FOR\s+UPDATE)\b/i;
 export function sqlWrite(text) {
-  const s = String(text ?? '').replace(/'(?:[^']|'')*'/g, "''").replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  const raw = String(text ?? '');
+  if (!DML.test(raw)) return null;
+  const s = raw.replace(/'[^']*(?:''[^']*)*'/g, "''").replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
   const m = DML.exec(s);
   return m ? m[1].replace(/\s+/g, ' ').toUpperCase().split(' ').slice(0, 2).join(' ') : null;
 }
@@ -76,15 +79,25 @@ const SECRET_STRONG = [
 ];
 const URL_CRED = /\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@<>]+:([^\s@/<>]+)@/gi;
 const SECRET_KEY = /(?<![A-Za-z])(password|passwd|pwd|secret|api[_-]?key|access[_-]?key|client[_-]?secret|token|密碼|金鑰)\s*[:=：]\s*["']?([^\s"'，。、|<>]+)/gi;
+const SECRET_PRECHECK = /PRIVATE KEY|AKIA[0-9A-Z]{16}|(?:ghp|gho|ghu|ghs|ghr)_|github_pat_|xox[abprs]-|sk-[A-Za-z0-9_-]{20,}|eyJ[A-Za-z0-9_-]{10,}\.|[a-z][a-z0-9+.-]*:\/\/|(?<![A-Za-z])(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|client[_-]?secret|token|密碼|金鑰)\s*[:=：]/i;
 const PLACEHOLDER = v => v.length < 4 || /^(\*+|x+|\.{3}|…+|-+|—+|CHANGE_ME|null|none|請.*|略|空白)$/i.test(v) || /^[<${]/.test(v);
 const TEXT_EXT = new Set(['.md', '.yaml', '.yml', '.json', '.sql', '.txt', '.csv', '.properties', '.xml', '.env']);
 export function secretFindings(text) {
+  const raw = String(text ?? '');
+  if (!SECRET_PRECHECK.test(raw)) return [];
   const out = [];
-  String(text ?? '').split(/\r?\n/).forEach((l, i) => {
+  const lines = raw.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (!l) continue;
     for (const [kind, re] of SECRET_STRONG) if (re.test(l)) out.push({line: i + 1, kind, strong: true});
-    for (const m of l.matchAll(URL_CRED)) if (!PLACEHOLDER(m[1])) out.push({line: i + 1, kind: '連線字串內含帳號密碼', strong: true});
-    for (const m of l.matchAll(SECRET_KEY)) if (!PLACEHOLDER(m[2])) out.push({line: i + 1, kind: `疑似${m[1]}`, strong: false});
-  });
+    if (l.includes('://') && l.includes('@')) {
+      for (const m of l.matchAll(URL_CRED)) if (!PLACEHOLDER(m[1])) out.push({line: i + 1, kind: '連線字串內含帳號密碼', strong: true});
+    }
+    if (l.includes(':') || l.includes('=') || l.includes('：')) {
+      for (const m of l.matchAll(SECRET_KEY)) if (!PLACEHOLDER(m[2])) out.push({line: i + 1, kind: `疑似${m[1]}`, strong: false});
+    }
+  }
   return out;
 }
 
@@ -110,12 +123,26 @@ function leaves(o, prefix = '', out = []) {
 }
 
 // ---------- git（M-09、R-05）：run-cache.mjs 的 git()，opts.cache 存在時同一查詢只執行一次 ----------
-// base 時 Module 資料夾內的檔案；有快取時以上一層資料夾列一次（同一 base 的其他 Module 共用），再依路徑篩選
+// base 時 Module 資料夾內的檔案；有快取時以上一層資料夾列一次（同一 base 的其他 Module 共用），並一次分組為 Map
 function lsTree(top, base, rel, cache) {
   const list = (r, c) => (git(top, ['ls-tree', '-r', '--name-only', base, '--', r || '.'], c) || '').split('\n').filter(Boolean);
   const parent = rel ? path.posix.dirname(rel) : '';
   if (!cache || !rel || parent === '.') return list(rel, cache);
-  return list(parent, cache).filter(f => f.startsWith(`${rel}/`));
+  const byDir = memo(cache, 'lsTreeByDir', `${top}\0${base}\0${parent}`, () => {
+    const m = new Map();
+    const prefix = `${parent}/`;
+    for (const f of list(parent, cache)) {
+      const rest = f.startsWith(prefix) ? f.slice(prefix.length) : f;
+      const slash = rest.indexOf('/');
+      if (slash < 0) continue;
+      const key = `${parent}/${rest.slice(0, slash)}`;
+      let arr = m.get(key);
+      if (!arr) { arr = []; m.set(key, arr); }
+      arr.push(f);
+    }
+    return m;
+  });
+  return byDir.get(rel) || [];
 }
 
 // ---------- Markdown（草案 1.2） ----------
@@ -128,8 +155,16 @@ function cells(line) {
   let s = line.trim();
   if (s.startsWith('|')) s = s.slice(1);
   if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
-  return s.split(/(?<!\\)\|/).map(c => c.replace(/\\\|/g, '|').replace(/<br\s*\/?>/gi, '\n')
-    .replace(/\*\*(.+?)\*\*/g, '$1').replace(/`([^`]*)`/g, '$1').split('\n').map(x => x.trim()).join('\n').trim());
+  const parts = s.includes('\\|') ? s.split(/(?<!\\)\|/) : s.split('|');
+  for (let i = 0; i < parts.length; i++) {
+    let c = parts[i];
+    if (c.includes('\\|')) c = c.replace(/\\\|/g, '|');
+    if (c.includes('<br') || c.includes('<BR')) c = c.replace(/<br\s*\/?>/gi, '\n');
+    if (c.includes('**')) c = c.replace(/\*\*(.+?)\*\*/g, '$1');
+    if (c.includes('`')) c = c.replace(/`([^`]*)`/g, '$1');
+    parts[i] = c.includes('\n') ? c.split('\n').map(x => x.trim()).join('\n').trim() : c.trim();
+  }
+  return parts;
 }
 
 /** 所有表格：{section, line, head, rows:[{line, cells}]}；line 為 1 起算 */
@@ -155,12 +190,12 @@ export function tables(text) {
 
 function colMap(head, spec) {
   const names = head.map(norm), shortNames = head.map(h => norm(String(h ?? '').replace(/[（(][^）)]*[）)]/g, '')));
-  const pos = {};
+  const pos = {}, used = new Set();
   for (const [key, c] of Object.entries(spec)) {
     const want = c.names.map(norm);
-    let i = names.findIndex((n, j) => want.includes(n) && !Object.values(pos).includes(j));
-    if (i < 0) i = shortNames.findIndex((n, j) => want.includes(n) && !Object.values(pos).includes(j));
-    if (i >= 0) pos[key] = i;
+    let i = names.findIndex((n, j) => !used.has(j) && want.includes(n));
+    if (i < 0) i = shortNames.findIndex((n, j) => !used.has(j) && want.includes(n));
+    if (i >= 0) { pos[key] = i; used.add(i); }
   }
   return pos;
 }
@@ -469,11 +504,20 @@ function walkAll(dir, out = []) {
   return out;
 }
 
+let cachedTemplateLeaves;
+function getTemplateLeaves() {
+  if (cachedTemplateLeaves === undefined) {
+    cachedTemplateLeaves = fs.existsSync(TEMPLATE) ? leaves(parseYaml(fs.readFileSync(TEMPLATE, 'utf8'))) : null;
+  }
+  return cachedTemplateLeaves;
+}
+
 function checkManifest(m, add) {
   const F = 'manifest.yaml';
   // M-01：範本中的欄位
-  if (fs.existsSync(TEMPLATE)) {
-    const missing = leaves(parseYaml(fs.readFileSync(TEMPLATE, 'utf8'))).filter(p => getPath(m, p) === undefined);
+  const tplLeaves = getTemplateLeaves();
+  if (tplLeaves) {
+    const missing = tplLeaves.filter(p => getPath(m, p) === undefined);
     const old = missing.filter(PRE_55), other = missing.filter(p => !PRE_55(p));
     if (other.length) add('ERROR', 'M-01', F, null, null, `缺少欄位：${other.join('、')}`);
     if (old.length) add('INFO', 'M-01', F, null, null, `缺少 5.5.0 新增的欄位：${old.join('、')}（5.5.0 之前建立的 Work Item 照常進行）`);
@@ -544,11 +588,26 @@ export function fmValue(raw) {
 
 // ---------- 主程式 ----------
 export function checkModule(moduleDir, opts = {}) {
-  const dir = path.resolve(moduleDir);
-  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`找不到 Module 資料夾：${moduleDir}`);
+  const vf = opts.virtualFiles || null;
+  const dir = vf ? moduleDir : path.resolve(moduleDir);
+  if (!vf && (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory())) throw new Error(`找不到 Module 資料夾：${moduleDir}`);
   const findings = [];
   const add = (level, code, file, line, id, message) => findings.push({level, code, file, line: line ?? null, id: id ?? null, message});
-  const read = rel => { const p = path.join(dir, rel); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8').replace(/^﻿/, '') : null; };
+  const rerunHooks = !!(opts.gate && opts.rerunHooks !== false);
+  const cache = rerunHooks ? opts.cache : (opts.cache ?? (vf ? undefined : createRunCache()));
+  const fileTextCache = new Map();
+  const read = rel => {
+    if (fileTextCache.has(rel)) return fileTextCache.get(rel);
+    let val = null;
+    if (vf) {
+      val = vf.has(rel) ? String(vf.get(rel)).replace(/^\uFEFF/, '') : null;
+    } else {
+      const p = path.join(dir, rel);
+      val = fs.existsSync(p) ? fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, '') : null;
+    }
+    fileTextCache.set(rel, val);
+    return val;
+  };
 
   // manifest
   let manifest = null;
@@ -559,7 +618,16 @@ export function checkModule(moduleDir, opts = {}) {
   if (manifest && opts.manifest !== false) checkManifest(manifest, add);
 
   const files = [];
-  const listDir = rel => { const p = path.join(dir, rel); return fs.existsSync(p) ? fs.readdirSync(p).map(f => `${rel}/${f}`) : []; };
+  const listDir = rel => {
+    if (vf) {
+      const prefix = `${rel}/`;
+      const out = [];
+      for (const k of vf.keys()) if (k.startsWith(prefix) && k.indexOf('/', prefix.length) < 0) out.push(k);
+      return out;
+    }
+    const p = path.join(dir, rel);
+    return fs.existsSync(p) ? fs.readdirSync(p).map(f => `${rel}/${f}`) : [];
+  };
   for (const a of ARTIFACTS) {
     const names = typeof a.file === 'string' ? [a.file] : listDir('verification').filter(f => a.file.test(f)).sort();
     for (const f of names) { const text = read(f); if (text !== null) files.push({file: f, text, spec: a}); }
@@ -636,7 +704,7 @@ export function checkModule(moduleDir, opts = {}) {
             if (!c.ref) { row.vals[k] = val; continue; }
             if (RANGE.test(val)) add('ERROR', 'L-07', file, r.line, rowId, `「${c.names[0]}」不可寫範圍（${RANGE.exec(val)[0]}），請逐一列出`);
             const ids = findIds(val);
-            const rest = val.replace(idPattern(), '').replace(/[、,，;；\s]+/g, ' ').trim();
+            const rest = val.replace(ID_PATTERN, '').replace(/[、,，;；\s]+/g, ' ').trim();
             const restOk = !rest || (c.baseline && norm(rest) === norm(BASELINE)) || ((c.na || c.baseline) && rest === NA) || c.freeText;
             if (!restOk) add('WARN', 'L-11', file, r.line, rowId, `「${c.names[0]}」含有不是識別碼的文字「${rest}」`);
             if (!ids.length && c.req && !restOk) add('ERROR', 'L-14', file, r.line, rowId, `「${c.names[0]}」沒有任何識別碼`);
@@ -704,10 +772,14 @@ export function checkModule(moduleDir, opts = {}) {
       if (headCount && found.has('Rule')) add('WARN', 'L-13', file, null, null, 'Rule 同時使用表格與標題兩種寫法');
     }
     if (file === 'spec/requirements.md') {
-      const heads = [...text.matchAll(new RegExp(`^#{2,6}\\s+(REQ-[A-Z0-9]+(?:-[A-Z0-9]+)*)\\b(.*)$`, 'gm'))];
       const lines = text.split(/\r?\n/);
-      for (const m of heads) {
-        const line = text.slice(0, m.index).split('\n').length;
+      let headCount = 0;
+      const reqHeadRe = /^#{2,6}\s+(REQ-[A-Z0-9]+(?:-[A-Z0-9]+)*)\b(.*)$/;
+      for (let idx = 0; idx < lines.length; idx++) {
+        const m = reqHeadRe.exec(lines[idx]);
+        if (!m) continue;
+        headCount++;
+        const line = idx + 1;
         let status = '';
         const body = [m[2].trim()];
         for (let i = line; i < lines.length && !/^#{1,6}\s/.test(lines[i]); i++) {
@@ -718,7 +790,7 @@ export function checkModule(moduleDir, opts = {}) {
         else if (!ART_STATUS.includes(status)) add('ERROR', 'L-05', file, line, m[1], `Status「${status}」不在允許值內：${ART_STATUS.join('、')}`);
         define(m[1], file, line, status, {file, line}, body.join('\u0001'));
       }
-      if (heads.length && found.has('Requirement')) add('WARN', 'L-13', file, null, null, 'Requirement 同時使用表格與標題兩種寫法');
+      if (headCount && found.has('Requirement')) add('WARN', 'L-13', file, null, null, 'Requirement 同時使用表格與標題兩種寫法');
     }
   }
 
@@ -770,11 +842,12 @@ export function checkModule(moduleDir, opts = {}) {
   }
 
   // L-09：Module 內所有文字檔
-  if (opts.secrets !== false) {
+  if (opts.secrets !== false && !vf) {
     for (const f of walkAll(dir)) {
       if (!TEXT_EXT.has(path.extname(f).toLowerCase()) || fs.statSync(f).size > 2 * 1024 * 1024) continue;
       const rel = path.relative(dir, f).split(path.sep).join('/');
-      for (const s of secretFindings(fs.readFileSync(f, 'utf8')))
+      const content = fileTextCache.has(rel) ? fileTextCache.get(rel) : fs.readFileSync(f, 'utf8');
+      for (const s of secretFindings(content))
         add(s.strong ? 'ERROR' : 'WARN', 'L-09', rel, s.line, null, s.strong
           ? `疑似 ${s.kind}；Artifact 不可寫入 Secret（內容不顯示）`
           : `${s.kind}的值（內容不顯示）；請確認不是正式環境的帳密或金鑰，測試帳密建議改由測試環境設定提供`);
@@ -782,9 +855,9 @@ export function checkModule(moduleDir, opts = {}) {
   }
 
   // 專案 standards
-  const project =opts.project ? path.resolve(opts.project) : findProject(dir);
-  const cache = opts.cache;
-  const std = project ? memo(cache, 'standards', project, () => readStandards(project)) : readStandards(project);
+  const project = vf ? (opts.project ? path.resolve(opts.project) : null) : (opts.project ? path.resolve(opts.project) : findProject(dir));
+  const realProject = project ? realpath(project, cache) : null;
+  const std = project && opts.standards !== false ? memo(cache, 'standards', project, () => readStandards(project)) : (project ? null : readStandards(project));
   const standards = std?.map ?? null;
   let stdSkipped = false;
   const stdLookup = id => {
@@ -814,9 +887,16 @@ export function checkModule(moduleDir, opts = {}) {
     if (d.removed && !r.removed) add('ERROR', 'R-09', r.file, r.line, r.from, `「${r.col}」引用了已刪除（REMOVED）的 ${r.id}`);
   }
   // traceability：Result 已定案的歷史列不檢查 R-09（草案 R-09）
-  for (const f of findings.filter(x => x.code === 'R-09' && x.file === 'verification/traceability.md')) {
-    const row = rows.TRACE.find(t => t.line === f.line);
-    if (row && ['PASS', 'FAIL'].includes(row.vals.result)) findings.splice(findings.indexOf(f), 1);
+  const traceFinalLines = new Set();
+  for (const t of rows.TRACE) if (['PASS', 'FAIL'].includes(t.vals.result)) traceFinalLines.add(t.line);
+  if (traceFinalLines.size) {
+    let w = 0;
+    for (let i = 0; i < findings.length; i++) {
+      const f = findings[i];
+      if (f.code === 'R-09' && f.file === 'verification/traceability.md' && traceFinalLines.has(f.line)) continue;
+      findings[w++] = f;
+    }
+    findings.length = w;
   }
   if (stdSkipped) add('INFO', 'R-06', null, null, null, '找不到專案 standards/，略過 DEV-*／MIG-* 的存在檢查（可用 --project 指定專案根目錄）');
 
@@ -847,19 +927,27 @@ export function checkModule(moduleDir, opts = {}) {
 
   // L-15／L-16：TC 的名稱與操作步驟（上傳 ALM 等測試管理系統時的測試名稱與設計步驟；只提示、不阻擋結案）
   const listIds = list => list.slice(0, 10).map(r => r.id).join('、') + (list.length > 10 ? ` 等 ${list.length} 個` : '');
-  const byFile = list => list.reduce((m, r) => m.set(r.file, [...(m.get(r.file) || []), r]), new Map());
+  const byFile = list => {
+    const m = new Map();
+    for (const r of list) { let a = m.get(r.file); if (!a) { a = []; m.set(r.file, a); } a.push(r); }
+    return m;
+  };
   const text = v => (Array.isArray(v) ? '' : String(v ?? '').trim());
-  const nameOf = tc => text(tc.vals.name).replace(new RegExp(`^${tc.id.replace(/[-]/g, '\\-')}(?![A-Za-z0-9-])[\\s:：、,，-]*`), '');
-  for (const [file, list] of byFile([...tcById.values()].filter(tc => !nameOf(tc))))
-    add('WARN', 'L-15', file, list[0].line, null, `${list.length} 個 TC 沒有「名稱」（${listIds(list)}）：請在 ID 後加「名稱」欄，寫這個測試要驗證什麼；上傳 ALM 等測試管理系統時名稱只會是 ID`);
-  const named = new Map();
+  const NAME_SEP = /^(?![A-Za-z0-9-])[\s:：、,，-]*/;
+  const nameOf = tc => {
+    const raw = text(tc.vals.name);
+    return raw.startsWith(tc.id) ? raw.slice(tc.id.length).replace(NAME_SEP, '') : raw;
+  };
+  const unnamed = [], named = new Map();
   for (const tc of tcById.values()) {
     const n = nameOf(tc).replace(/\s+/g, ' ');
-    if (!n) continue;
+    if (!n) { unnamed.push(tc); continue; }
     const first = named.get(n);
     if (first) add('WARN', 'L-15', tc.file, tc.line, tc.id, `${tc.id} 的名稱與 ${first.id} 相同（${n}）：名稱要能區分各個測試的目的`);
     else named.set(n, tc);
   }
+  for (const [file, list] of byFile(unnamed))
+    add('WARN', 'L-15', file, list[0].line, null, `${list.length} 個 TC 沒有「名稱」（${listIds(list)}）：請在 ID 後加「名稱」欄，寫這個測試要驗證什麼；上傳 ALM 等測試管理系統時名稱只會是 ID`);
   const noSteps = [...tcById.values()].filter(tc => !text(tc.vals.steps) && !(tc.vals.scenario || []).some(fs => text(fsById.get(fs)?.vals.flow)));
   for (const [file, list] of byFile(noSteps))
     add('WARN', 'L-16', file, list[0].line, null, `${list.length} 個 TC 沒有操作步驟（${listIds(list)}）：「Steps」空白，Scenario 的 FS 也沒有 User Flow；請以「1. 2. 3.」寫出步驟，上傳 ALM 等測試管理系統時才有設計步驟`);
@@ -920,31 +1008,32 @@ export function checkModule(moduleDir, opts = {}) {
   }
 
   // M-09／R-05：版控
-  if (manifest && opts.git !== false) gitChecks({dir, manifest, defs, add, cache, project});
+  if (manifest && opts.git !== false && opts.gitChecks !== false) gitChecks({dir, manifest, defs, add, cache, project});
 
   // H-*：專案自訂 Hook（core/module-format.md 第 8 節）；--gate 時先重新執行必要的指令型 Hook
   let hookGate = null;
   if (manifest && opts.hooks !== false && project) {
-    const hc = hookChecks({root: fs.realpathSync(project), moduleDir: dir, manifest, gate: !!opts.gate, rerun: !!opts.gate && opts.rerunHooks !== false, gitEnabled: opts.git !== false, platform: opts.platform,
-      cache: opts.gate && opts.rerunHooks !== false ? undefined : cache}); // 重新執行 Hook 會寫檔，不使用快取
+    const hc = hookChecks({root: realProject, moduleDir: dir, manifest, gate: !!opts.gate, rerun: rerunHooks, gitEnabled: opts.git !== false, platform: opts.platform,
+      cache: rerunHooks ? undefined : cache}); // 重新執行 Hook 會寫檔，不使用快取
     findings.push(...hc.findings);
     hookGate = hc.gate;
   }
 
   // X-*：模組關聯（core/module-format.md 第 11 節）；其他 Module 的 ID 以不含關聯、Hook、規範與版控的檢查取得（避免遞迴）
+  if (cache && !vf) cache.memo.set(`defs\0${dir}`, defs);
   let pendingLinks = [];
-  if (manifest && opts.links !== false) {
-    const defsOf = d => memo(cache, 'defs', d, () => checkModule(d, {project: project || undefined, links: false, git: false, hooks: false, standards: false, manifest: false, testReport: false, alm: false, decisions: false, glossary: false, guidance: false, moduleMap: false, cache}).defs);
+  if (manifest && opts.links !== false && !vf) {
+    const defsOf = d => memo(cache, 'defs', d, () => checkModule(d, {project: project || undefined, links: false, git: false, hooks: false, standards: false, manifest: false, secrets: false, testReport: false, alm: false, decisions: false, glossary: false, guidance: false, moduleMap: false, cache}).defs);
     const readLinks = d => memo(cache, 'links', d, () => readModuleLinks(d));
-    const lc = linkChecks({dir, defs, manifest, defsOf, readLinks});
+    const lc = linkChecks({dir, defs, manifest, defsOf, readLinks, cache});
     findings.push(...lc.findings);
     pendingLinks = lc.pending;
   }
 
   // T-*：測試報告與 E2E 驗證（core/module-format.md 第 12 節）
   let testReportGate = null;
-  if (manifest && opts.testReport !== false) {
-    const trc = testReportChecks({dir, project: project ? fs.realpathSync(project) : null, manifest, defs, rowsBy, gate: !!opts.gate, track: opts.track});
+  if (manifest && opts.testReport !== false && !vf) {
+    const trc = testReportChecks({dir, project: realProject, manifest, defs, rowsBy, gate: !!opts.gate, track: opts.track});
     findings.push(...trc.findings);
     testReportGate = trc.gate;
     // T-13～T-15：測試報告封存（12.7），不阻擋結案、不併入 G-14
@@ -952,11 +1041,11 @@ export function checkModule(moduleDir, opts = {}) {
   }
 
   // A-*：ALM 對照表（core/module-format.md 第 11 節）；沒有 verification/alm-mapping.md 時不檢查，不阻擋結案
-  if (opts.alm !== false) findings.push(...almChecks({dir, read, manifest, defs, rows, gitEnabled: opts.git !== false, cache}));
+  if (opts.alm !== false && !vf) findings.push(...almChecks({dir, read, manifest, defs, rows, gitEnabled: opts.git !== false, cache}));
 
   // P-*：自動駕駛的決策紀錄（core/module-format.md 第 14 節）；沒有 decisions/*.md 且沒有 provisional Stage 時 G-15 不適用
   let decisionGate = null;
-  if (manifest && opts.decisions !== false) {
+  if (manifest && opts.decisions !== false && !vf) {
     const spec0 = read('specification.md');
     const dc = decisionChecks({dir, manifest, defs, texts: [...files, ...(spec0 === null ? [] : [{file: 'specification.md', text: spec0}])]});
     findings.push(...dc.findings);
@@ -966,10 +1055,10 @@ export function checkModule(moduleDir, opts = {}) {
   // U-*：專案通用語言（core/module-format.md 第 15 節）；專案沒有 glossary.md 時 G-16 不適用
   let glossaryGate = null;
   if (manifest && opts.glossary !== false && project) {
-    const root = fs.realpathSync(project), mdir = path.join(root, 'modules');
+    const mdir = path.join(realProject, 'modules');
     const modules = memo(cache, 'moduleList', mdir, () => (fs.existsSync(mdir) ? fs.readdirSync(mdir, {withFileTypes: true}).filter(e => e.isDirectory()).map(e => e.name) : null));
     const spec0 = read('specification.md');
-    const gc = glossaryChecks({root, module: path.basename(dir), manifest, modules, defs, texts: [...files, ...(spec0 === null ? [] : [{file: 'specification.md', text: spec0}])]});
+    const gc = glossaryChecks({root: realProject, module: path.basename(dir), manifest, modules, defs, texts: [...files, ...(spec0 === null ? [] : [{file: 'specification.md', text: spec0}])], cache});
     findings.push(...gc.findings);
     glossaryGate = gc.gate;
   }
@@ -977,13 +1066,13 @@ export function checkModule(moduleDir, opts = {}) {
   // I-*：專案導引（core/module-format.md 第 16 節）；專案沒有 APPROVED 的 standards/guidance.md 時 G-17 不適用
   let guidanceGate = null;
   if (manifest && opts.guidance !== false && project) {
-    const ic = guidanceChecks({root: fs.realpathSync(project), moduleDir: dir, manifest, defs, gitEnabled: opts.git !== false, cache});
+    const ic = guidanceChecks({root: realProject, moduleDir: dir, manifest, defs, gitEnabled: opts.git !== false, cache});
     findings.push(...ic.findings);
     guidanceGate = ic.gate;
   }
 
   // K-02：模組地圖（core/module-format.md 第 17 節）；專案沒有 module-map.md 時不檢查，其他 K-* 由 module-map.mjs check 報告
-  if (manifest && opts.moduleMap !== false && project) findings.push(...mapChecks({root: fs.realpathSync(project), module: path.basename(dir), cache}).findings);
+  if (manifest && opts.moduleMap !== false && project) findings.push(...mapChecks({root: realProject, module: path.basename(dir), cache}).findings);
 
   // R-08：規格書（Read Model）
   const spec = read('specification.md');
@@ -1002,7 +1091,7 @@ export function checkModule(moduleDir, opts = {}) {
   }
 
   const order = {ERROR: 0, WARN: 1, INFO: 2};
-  findings.sort((a, b) => String(a.file ?? '').localeCompare(String(b.file ?? '')) || (a.line ?? 0) - (b.line ?? 0) || order[a.level] - order[b.level]);
+  findings.sort((a, b) => CMP_PLAIN(String(a.file ?? ''), String(b.file ?? '')) || (a.line ?? 0) - (b.line ?? 0) || order[a.level] - order[b.level]);
   const summary = {error: 0, warn: 0, info: 0};
   for (const f of findings) summary[f.level.toLowerCase()]++;
   const result = {
@@ -1013,10 +1102,11 @@ export function checkModule(moduleDir, opts = {}) {
     coverage: computeCoverage({defs, rowsBy, manifest}),
     standards: sc.items,
   };
-  if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read, hookGate, stdGate: sc, pendingLinks, testReportGate, decisionGate, glossaryGate, guidanceGate});
+  if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read, rowsBy, hookGate, stdGate: sc, pendingLinks, testReportGate, decisionGate, glossaryGate, guidanceGate});
   Object.defineProperty(result, 'defs', {value: defs, enumerable: false}); // 供 R-05 讀 base_ref 版本用，不輸出
   Object.defineProperty(result, 'rowsBy', {value: rowsBy, enumerable: false}); // 供進度報表的追溯圖用，不輸出
   Object.defineProperty(result, 'standardsContext', {value: sc.context, enumerable: false}); // 供影響分析用，不輸出
+  Object.defineProperty(result, 'manifest', {value: manifest, enumerable: false}); // 供 report.mjs 複用，不輸出
   return result;
 }
 
@@ -1025,7 +1115,7 @@ export function checkModule(moduleDir, opts = {}) {
 // 工具只報告事實：結論為 READY 也只代表沒有找到阻擋項目，結案仍須 Human 在 Development Complete Gate 確認。
 export const GATE_STATES = {PASS: '通過', BLOCKED: '阻擋', HUMAN: '待確認', NOT_APPLICABLE: '不適用'};
 
-export function computeGate({manifest, defs, findings, coverage, read, hookGate = null, stdGate = null, pendingLinks = [], testReportGate = null, decisionGate = null, glossaryGate = null, guidanceGate = null}) {
+export function computeGate({manifest, defs, findings, coverage, read, rowsBy = null, hookGate = null, stdGate = null, pendingLinks = [], testReportGate = null, decisionGate = null, glossaryGate = null, guidanceGate = null}) {
   const gates = [];
   const gate = (id, name, state, reasons = []) => gates.push({id, name, state, reasons: reasons.filter(Boolean)});
   const m = manifest || {};
@@ -1167,7 +1257,9 @@ export function computeGate({manifest, defs, findings, coverage, read, hookGate 
   // G-12 Standards 適用性與版本（CONFLICT，以及 S-01～S-06、S-09）
   const std = read('spec/standards.md');
   const conflicts = [];
-  if (std !== null) for (const t of tables(std)) {
+  if (rowsBy && rowsBy['Standards 適用性']) {
+    for (const r of rowsBy['Standards 適用性']) if (r.vals.applies === 'CONFLICT') conflicts.push((r.vals.standard || [])[0] ?? '');
+  } else if (std !== null) for (const t of tables(std)) {
     const pos = colMap(t.head, {standard: C(['Standard', 'ID', '規範']), applies: C(['適用', 'Applicability'])});
     if ('standard' in pos && 'applies' in pos) for (const r of t.rows) if (r.cells[pos.applies] === 'CONFLICT') conflicts.push(r.cells[pos.standard]);
   }
@@ -1225,30 +1317,32 @@ export function formatGate(g) {
 // ---------- 版控檢查 ----------
 const KIND_LABEL = {added: '新增', modified: '修改', removed: '刪除'};
 
-// 指定 commit 時的 Module（只取 .md／.yaml，不做 git、Secret、manifest、Hook 檢查）：R-05 與 ALM 對照表（A-03）共用
+// 指定 commit 時的 Module（純記憶體解析 .md／.yaml，不寫暫存目錄、不做 git、Secret、manifest、Hook、關聯檢查）：R-05 與 ALM 對照表（A-03）共用
 // top：git 根目錄；rel：Module 相對 top 的路徑（posix）；opts：另外傳給 checkModule 的選項（cache 也用於讀 git）
 export function moduleAt(top, rel, commit, opts = {}) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'adf-base-'));
-  try {
-    const listed = lsTree(top, commit, rel, opts.cache);
-    prefetchShow(top, listed.filter(f => /\.(md|ya?ml)$/i.test(f)).map(f => `${commit}:${f}`), opts.cache);
-    for (const f of listed) {
-      if (!/\.(md|ya?ml)$/i.test(f)) continue;
-      const content = git(top, ['show', `${commit}:${f}`], opts.cache);
-      if (content === null) continue;
-      const target = path.join(tmp, rel ? path.relative(rel, f) : f);
-      fs.mkdirSync(path.dirname(target), {recursive: true});
-      fs.writeFileSync(target, content);
-    }
-    return checkModule(tmp, {git: false, secrets: false, manifest: false, project: tmp, hooks: false, alm: false, glossary: false, guidance: false, moduleMap: false, ...opts, cache: undefined});
-  } finally { fs.rmSync(tmp, {recursive: true, force: true}); }
+  const listed = lsTree(top, commit, rel, opts.cache);
+  const mdFiles = listed.filter(f => /\.(md|ya?ml)$/i.test(f));
+  prefetchShow(top, mdFiles.map(f => `${commit}:${f}`), opts.cache);
+  const virtualFiles = new Map();
+  const prefix = rel ? `${rel}/` : '';
+  for (const f of mdFiles) {
+    const content = git(top, ['show', `${commit}:${f}`], opts.cache);
+    if (content === null) continue;
+    virtualFiles.set(prefix && f.startsWith(prefix) ? f.slice(prefix.length) : f, content);
+  }
+  return checkModule(rel || '.', {
+    git: false, secrets: false, manifest: false, project: null,
+    hooks: false, links: false, testReport: false, alm: false,
+    decisions: false, glossary: false, guidance: false, moduleMap: false, standards: false,
+    ...opts, virtualFiles, cache: undefined,
+  });
 }
 
 // git 根目錄與 Module 相對它的路徑（posix）；不在版控內時回傳 null
 export function gitLocation(dir, cache) {
   const top = git(dir, ['rev-parse', '--show-toplevel'], cache)?.trim();
   if (!top) return null;
-  return {top, rel: path.relative(fs.realpathSync(top), fs.realpathSync(dir)).split(path.sep).join('/')};
+  return {top, rel: path.relative(realpath(top, cache), realpath(dir, cache)).split(path.sep).join('/')};
 }
 
 function gitChecks({dir, manifest, defs, add, cache, project}) {
@@ -1261,25 +1355,27 @@ function gitChecks({dir, manifest, defs, add, cache, project}) {
     if (wi.base_ref !== null && wi.base_ref !== undefined) add('INFO', 'R-05', F, null, null, '不在 git 版控內（或沒有安裝 git），略過 base_ref 檢查（M-09）與實際差異比對（R-05）');
     return;
   }
-  const rel = path.relative(fs.realpathSync(top), fs.realpathSync(dir)).split(path.sep).join('/');
+  const realTop = realpath(top, cache);
+  const rel = path.relative(realTop, realpath(dir, cache)).split(path.sep).join('/');
   const relFile = f => (rel ? `${rel}/${f}` : f);
 
   // M-09：base_ref 和這個 Work Item 第一次記錄的值相同。
   // 例外：建立時沒有版控（null），之後導入 git 再補上 commit，允許一次 null → commit；補上之後同樣不得改寫，也不可改回 null。
   const empty = v => v === null || v === undefined || v === '';
   const commits = (git(top, ['log', '--format=%H', '--', relFile('manifest.yaml')], cache) || '').split('\n').filter(Boolean).reverse();
+  const base = wi.base_ref;
+  if (cache && !empty(base)) prefetchExists(top, [`${base}^{commit}`], cache);
+  const baseExists = !empty(base) && git(top, ['cat-file', '-e', `${base}^{commit}`], cache) !== null;
   // 有快取時，manifest 歷史與 R-05 要用的 base 檔案以同一次 git cat-file --batch 讀取
   const baseFiles = () => {
-    const b = wi.base_ref;
-    if (!cache || empty(b) || !isObj(wi.changes) || git(top, ['cat-file', '-e', `${b}^{commit}`], cache) === null) return [];
-    return lsTree(top, b, rel, cache).filter(f => /\.(md|ya?ml)$/i.test(f)).map(f => `${b}:${f}`);
+    if (!cache || !baseExists || !isObj(wi.changes)) return [];
+    return lsTree(top, base, rel, cache).filter(f => /\.(md|ya?ml)$/i.test(f)).map(f => `${base}:${f}`);
   };
   // 專案層級、base_ref 時的 Hook 與導引登記檔（H-08、I-06）也一併預讀
   const projectFiles = () => {
-    const b = wi.base_ref;
-    if (!cache || !project || empty(b) || git(top, ['cat-file', '-e', `${b}^{commit}`], cache) === null) return [];
-    const pr = path.relative(fs.realpathSync(top), fs.realpathSync(project)).split(path.sep).join('/');
-    return [HOOKS_FILE, GUIDANCE_FILE].map(f => `${b}:${pr ? `${pr}/` : ''}${f}`);
+    if (!cache || !project || !baseExists) return [];
+    const pr = path.relative(realTop, realpath(project, cache)).split(path.sep).join('/');
+    return [HOOKS_FILE, GUIDANCE_FILE].map(f => `${base}:${pr ? `${pr}/` : ''}${f}`);
   };
   prefetchShow(top, [...commits.map(c => `${c}:${relFile('manifest.yaml')}`), ...baseFiles(), ...projectFiles()], cache);
   let first = null;
@@ -1291,16 +1387,15 @@ function gitChecks({dir, manifest, defs, add, cache, project}) {
     if (!first) first = {commit: c, value: ow.base_ref};
     if (!empty(ow.base_ref)) { first = {commit: c, value: ow.base_ref}; break; }
   }
-  if (first && !empty(first.value) && String(first.value) !== String(wi.base_ref ?? 'null'))
-    add('ERROR', 'M-09', F, null, null, `work_item.base_ref 建立後不得改寫：第一次記錄（${first.commit.slice(0, 7)}）為 ${first.value}，目前為 ${wi.base_ref ?? 'null'}`);
-  else if (first && empty(first.value) && !empty(wi.base_ref))
-    add('INFO', 'M-09', F, null, null, `work_item.base_ref 建立時為 null（${first.commit.slice(0, 7)}），之後補上 ${String(wi.base_ref).slice(0, 12)}；導入版控後補一次是允許的，之後不得再改寫`);
+  if (first && !empty(first.value) && String(first.value) !== String(base ?? 'null'))
+    add('ERROR', 'M-09', F, null, null, `work_item.base_ref 建立後不得改寫：第一次記錄（${first.commit.slice(0, 7)}）為 ${first.value}，目前為 ${base ?? 'null'}`);
+  else if (first && empty(first.value) && !empty(base))
+    add('INFO', 'M-09', F, null, null, `work_item.base_ref 建立時為 null（${first.commit.slice(0, 7)}），之後補上 ${String(base).slice(0, 12)}；導入版控後補一次是允許的，之後不得再改寫`);
 
   // R-05：changes 與 base_ref 起的實際差異
-  const base = wi.base_ref;
   const ch = wi.changes;
-  if (base === null || base === undefined || base === '') { add('INFO', 'R-05', F, null, null, 'work_item.base_ref 為 null（專案沒有版控基準），略過實際差異比對'); return; }
-  if (git(top, ['cat-file', '-e', `${base}^{commit}`], cache) === null) { add('WARN', 'M-09', F, null, null, `找不到 base_ref 指向的 commit ${base}（可能是 shallow clone 或尚未 fetch），無法比對實際差異`); return; }
+  if (empty(base)) { add('INFO', 'R-05', F, null, null, 'work_item.base_ref 為 null（專案沒有版控基準），略過實際差異比對'); return; }
+  if (!baseExists) { add('WARN', 'M-09', F, null, null, `找不到 base_ref 指向的 commit ${base}（可能是 shallow clone 或尚未 fetch），無法比對實際差異`); return; }
   if (!isObj(ch)) return;
   let baseDefs;
   try { baseDefs = moduleAt(top, rel, base, {cache}).defs; } catch (e) {
@@ -1356,7 +1451,17 @@ function metric(ids, isCovered, isDraftOnly = () => false) {
 
 export function computeCoverage({defs, rowsBy, manifest}) {
   const get = name => rowsBy[name] || [];
-  const live = prefixes => [...defs].filter(([id, d]) => !d.removed && prefixes.includes(prefixOf(id))).map(([id]) => id);
+  const liveByPrefix = new Map();
+  let hasLb = false;
+  for (const [id, d] of defs) {
+    const p = prefixOf(id);
+    if (p === 'LB') hasLb = true;
+    if (d.removed) continue;
+    let a = liveByPrefix.get(p);
+    if (!a) { a = []; liveByPrefix.set(p, a); }
+    a.push(id);
+  }
+  const live = p => liveByPrefix.get(p) || [];
   const tcStatus = new Map(get('Test Case').filter(r => r.id && !r.removed).map(r => [r.id, r.status]));
 
   // 每個 REQ／Rule／FS 連到的有效 TC（含 DRAFT 等未核准者，供「只有未核准測試」使用）
@@ -1366,17 +1471,25 @@ export function computeCoverage({defs, rowsBy, manifest}) {
     for (const s of tc.vals.source || []) link(s, tc.id);
     for (const f of tc.vals.scenario || []) link(f, tc.id);
   }
-  for (const t of get('Traceability')) for (const tc of t.vals.test || [])
-    for (const s of [...(t.vals.source || []), ...(t.vals.rule || []), ...(t.vals.fs || [])]) link(s, tc);
+  for (const t of get('Traceability')) for (const tc of t.vals.test || []) {
+    for (const s of t.vals.source || []) link(s, tc);
+    for (const s of t.vals.rule || []) link(s, tc);
+    for (const s of t.vals.fs || []) link(s, tc);
+  }
   for (const f of get('Functional Scenario')) if (f.id && !f.removed) for (const tc of f.vals.tests || []) link(f.id, tc);
   for (const r of [...get('Rule'), ...get('Migration Rule')]) if (r.id && !r.removed) for (const s of r.vals.source || []) for (const tc of tests.get(r.id) || []) link(s, tc);
 
-  const covered = id => [...(tests.get(id) || [])].some(tc => GOOD_TC.includes(tcStatus.get(tc)));
-  const draftOnly = id => (tests.get(id)?.size || 0) > 0 && !covered(id);
+  const covered = id => {
+    const set = tests.get(id);
+    if (!set) return false;
+    for (const tc of set) if (GOOD_TC.includes(tcStatus.get(tc))) return true;
+    return false;
+  };
+  const draftOnly = id => (tests.get(id)?.size || 0) > 0;
   const out = {
-    requirement: metric(live(['REQ']), covered, draftOnly),
-    rules: Object.fromEntries(RULE_PREFIXES.map(p => [p, metric(live([p]), covered, draftOnly)])),
-    scenario: metric(live(['FS']), covered, draftOnly),
+    requirement: metric(live('REQ'), covered, draftOnly),
+    rules: Object.fromEntries(RULE_PREFIXES.map(p => [p, metric(live(p), covered, draftOnly)])),
+    scenario: metric(live('FS'), covered, draftOnly),
   };
 
   // 本次變更
@@ -1386,16 +1499,26 @@ export function computeCoverage({defs, rowsBy, manifest}) {
 
   // Legacy 行為（沿用 adf-result-comparison 步驟 5）
   const lbRows = get('Legacy 行為清單').filter(r => r.id && !r.removed);
-  if (lbRows.length || defs.size && [...defs.keys()].some(id => prefixOf(id) === 'LB')) {
+  if (lbRows.length || hasLb) {
     const cmp = get('差異清單');
     const classes = new Map();
     for (const r of cmp) for (const tc of r.vals.tc || []) (classes.get(tc) || classes.set(tc, []).get(tc)).push(r.vals.cls);
-    const finalTc = tc => (classes.get(tc) || []).length > 0 && classes.get(tc).every(FINAL_CLASS);
+    const finalTc = tc => { const c = classes.get(tc); return !!c && c.length > 0 && c.every(FINAL_CLASS); };
     const lbTests = new Map(lbRows.map(r => [r.id, new Set()]));
     for (const tc of get('Test Case')) if (tc.id && !tc.removed) for (const s of tc.vals.source || []) lbTests.get(s)?.add(tc.id);
     for (const r of cmp) for (const lb of r.vals.lb || []) for (const tc of r.vals.tc || []) lbTests.get(lb)?.add(tc);
-    const compared = id => [...lbTests.get(id)].some(finalTc);
-    const passed = id => compared(id) && [...lbTests.get(id)].filter(finalTc).every(tc => classes.get(tc).every(c => PASS_CLASS.includes(c)));
+    const comparedSet = new Set();
+    const lbFinal = new Map();
+    for (const [id, set] of lbTests) {
+      const finals = [];
+      for (const tc of set) if (finalTc(tc)) finals.push(tc);
+      if (finals.length) { comparedSet.add(id); lbFinal.set(id, finals); }
+    }
+    const compared = id => comparedSet.has(id);
+    const passed = id => {
+      const finals = lbFinal.get(id);
+      return !!finals && finals.every(tc => classes.get(tc).every(c => PASS_CLASS.includes(c)));
+    };
     const ids = lbRows.map(r => r.id), high = lbRows.filter(r => r.vals.risk === 'HIGH').map(r => r.id);
     const overall = metric(ids, compared), comparedIds = ids.filter(compared);
     out.legacy = {

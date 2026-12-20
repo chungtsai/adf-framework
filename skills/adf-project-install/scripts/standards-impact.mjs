@@ -8,7 +8,7 @@
 // module-check.mjs 匯入 standardsChecks 做 S-* 檢查與結案預檢 G-12／G-08 的規範部分。本工具不修改任何 Module Artifact。
 import fs from 'node:fs';
 import path from 'node:path';
-import {git, memo, prefetchShow} from './run-cache.mjs';
+import {git, memo, prefetchShow, prefetchExists, createRunCache, realpath} from './run-cache.mjs';
 import {fileURLToPath} from 'node:url';
 import {checkModule, tables, fmValue, parseYaml, YamlError} from './module-check.mjs';
 
@@ -76,12 +76,19 @@ export function parseApplies(raw) {
 
 /** 解析一份規範：frontmatter 的 id、version、status、change_policy、applies 與子項 <id>-R<n> */
 export function parseStandard(text) {
-  text = String(text ?? '').replace(/^﻿/, '');
+  text = String(text ?? '').replace(/^\uFEFF/, '');
   const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
   const body = fm ? text.slice(fm[0].length) : text;
   const guess = /^#\s+((?:DEV|MIG)(?:-[A-Z0-9]+)+)(?![A-Za-z0-9-])/m.exec(body)?.[1] ?? null;
   if (!fm) return {fm: false, id: null, guess};
-  const get = k => fmValue((new RegExp(`^${k}:[ \\t]*(.*?)\\s*$`, 'm').exec(fm[1]) || [])[1]);
+  const kv = new Map();
+  for (const line of fm[1].split(/\r?\n/)) {
+    const i = line.indexOf(':');
+    if (i <= 0) continue;
+    const k = line.slice(0, i).trim();
+    if (!kv.has(k)) kv.set(k, fmValue(line.slice(i + 1).trim()));
+  }
+  const get = k => kv.get(k);
   const id = get('id') || null;
   const subs = new Set(id ? (body.match(new RegExp(`(?<![A-Za-z0-9-])${id.replace(/[-]/g, '\\-')}-R\\d+(?![A-Za-z0-9])`, 'g')) || []) : []);
   return {fm: true, id, guess, status: get('status') || '', version: normVersion(get('version')), policyRaw: get('change_policy') || '', appliesRaw: get('applies'), subs};
@@ -125,8 +132,10 @@ export function standardsAt(root, base, cache) {
 }
 function standardsAtUncached(root, base, cache) {
   const top = git(root, ['rev-parse', '--show-toplevel'], cache)?.trim();
-  if (!top || git(top, ['cat-file', '-e', `${base}^{commit}`], cache) === null) return undefined;
-  const rel = toPosix(path.relative(fs.realpathSync(top), path.join(fs.realpathSync(root), 'standards')));
+  if (!top) return undefined;
+  prefetchExists(top, [`${base}^{commit}`], cache);
+  if (git(top, ['cat-file', '-e', `${base}^{commit}`], cache) === null) return undefined;
+  const rel = toPosix(path.relative(realpath(top, cache), path.join(realpath(root, cache), 'standards')));
   const map = new Map();
   const files = (git(top, ['ls-tree', '-r', '--name-only', base, '--', rel], cache) || '').split('\n').filter(x => x.endsWith('.md'));
   prefetchShow(top, files.map(f => `${base}:${f}`), cache);
@@ -398,10 +407,14 @@ const LEVEL_LABEL = {ACTION: '需處理', HUMAN: '交 Human', NONE: '不需處�
 const KIND_LABEL = {unassessed: '未評估', drift: '版本落差', no_version: '未記錄版本', ahead: '版本比現行新', scope: '適用範圍不符', impact_record: '缺影響分析紀錄', comparison_drift: '比對版本落差', comparison_missing: '比對未套用', comparison_no_version: '比對未記錄版本'};
 const CLASSES = ['PASS', 'APPROVED_BEHAVIOR_CHANGE', 'MIGRATION_DEFECT', 'SPEC_GAP', 'LEGACY_UNKNOWN', 'TEST_DATA_PROBLEM', 'REVIEW_REQUIRED'];
 
-function comparisonCounts(moduleDir) {
+function comparisonCounts(moduleDir, rowsBy = null) {
+  const counts = Object.fromEntries(CLASSES.map(c => [c, 0]));
+  if (rowsBy && rowsBy['差異清單']) {
+    for (const r of rowsBy['差異清單']) { const v = String(r.vals?.cls ?? '').trim(); if (v in counts) counts[v]++; }
+    return counts;
+  }
   const p = path.join(moduleDir, 'verification/comparison.md');
   if (!fs.existsSync(p)) return null;
-  const counts = Object.fromEntries(CLASSES.map(c => [c, 0]));
   for (const t of tables(fs.readFileSync(p, 'utf8'))) {
     const tc = t.head.findIndex(h => norm(h) === 'tc'), cls = t.head.findIndex(h => norm(h) === '分類');
     if (tc < 0 || cls < 0) continue;
@@ -439,13 +452,16 @@ export function analyzeImpact({project, ids = null}) {
   const selected = ids && ids.length
     ? ids.map(id => std.map.get(id) || fail(`專案 standards/ 中找不到規範 ${id}`))
     : [...std.map.values()].filter(s => s.status === 'APPROVED');
+  const moduleNames = findModules(root);
+  const cache = createRunCache();
+  cache.memo.set(`standards\0${root}`, std);
   const modules = [];
-  for (const name of findModules(root)) {
+  for (const name of moduleNames) {
     const dir = path.join(root, 'modules', name), rel = `modules/${name}`;
     let manifest, check;
     try {
-      manifest = parseYaml(fs.readFileSync(path.join(dir, 'manifest.yaml'), 'utf8'));
-      check = checkModule(dir, {project: root, hooks: false, secrets: false});
+      check = checkModule(dir, {project: root, hooks: false, secrets: false, links: false, testReport: false, alm: false, decisions: false, glossary: false, guidance: false, moduleMap: false, manifest: false, gitChecks: false, cache});
+      manifest = check.manifest;
     } catch (e) {
       modules.push({module: rel, error: e instanceof YamlError ? `manifest.yaml 超出支援的 YAML 範圍：${e.message}` : e.message, results: selected.map(s => ({standard: s.id, level: 'HUMAN', result: '無法分析', action: '修正 manifest.yaml 後重新執行', stages: [], messages: []}))});
       continue;
@@ -456,7 +472,7 @@ export function analyzeImpact({project, ids = null}) {
       const its = (check.standards || []).filter(x => x.standard === s.id);
       return {standard: s.id, ...decide(s, mod, its), messages: its.map(x => `${x.code} ${x.message}`)};
     });
-    if (type === 'MIGRATION' && selected.some(s => s.id.startsWith('MIG-'))) mod.comparison = comparisonCounts(dir);
+    if (type === 'MIGRATION' && selected.some(s => s.id.startsWith('MIG-'))) mod.comparison = comparisonCounts(dir, check.rowsBy);
     modules.push(mod);
   }
   const all = modules.flatMap(m => m.results);

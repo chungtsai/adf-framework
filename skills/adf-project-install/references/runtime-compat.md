@@ -4,12 +4,12 @@
 
 ## 資源解析
 - 官方資源唯一位置以 `adf-project-install/references/resources.json` 為準；不複製到專案 `.adf/templates/`，不使用客製範本。
-- 從本專案 `.agents/skills/` 或 `.claude/skills/` 解析來源，使用 `node <adf-project-install>/scripts/project.mjs resolve <project> <resource-key>`。
+- 從本專案 `.agents/skills/` 或 `.claude/skills/` 解析來源，使用 `node <adf-project-install>/scripts/project.mjs resolve <project> <resource-key>`；一次需要多個資源時可傳多個 `<resource-key>` 批次解析（只執行一次程式與雜湊檢查）。
 - 兩處版本或內容衝突時停止，不回退到全域 Skill。
 - 來源 Skill 未安裝或版本不相容時，提示透過 `npx skills` 在專案層級安裝適用正式版本；需要 Review 的 Stage 不可跳過，直接停止。
 
 ## 執行前讀取順序
-1. 本 Skill 引用的 `core/*` 與 `review/*` 共用規範。
+1. 本 Skill 引用的 `core/*` 共用規範（`review/*` 僅在遇到 `UNKNOWN`、`REVIEW_REQUIRED`、`CONFLICT` 或進入 Human Review 時按需讀取，不必預先全部讀入）。
 2. 專案 `standards/` 與已核准 Evidence。
 3. 本 Module 的 manifest 與相關 Artifact。
 

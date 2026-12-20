@@ -336,8 +336,7 @@ function cells(line) {
     .replace(/\*\*(.+?)\*\*/g, '$1').replace(/`([^`]*)`/g, '$1').trim());
 }
 
-function sectionTable(md, headingRe) {
-  const lines = String(md).replace(/^\uFEFF/, '').replace(/<!--[\s\S]*?-->/g, m => m.replace(/[^\n]/g, '')).split(/\r?\n/);
+function sectionTable(lines, headingRe) {
   const start = lines.findIndex(l => headingRe.test(l.trim()));
   if (start < 0) return null;
   const level = /^#+/.exec(lines[start].trim())[0].length;
@@ -382,8 +381,8 @@ function normalizeE2ePolicy(raw) {
   return null;
 }
 
-function parseSummarySection(md, add) {
-  const t = sectionTable(md, /^#{2,4}\s*(?:\d+\.\s*)?(測試摘要|Test Summary)(?:\s*[（(].*)?$/i);
+function parseSummarySection(srcLines, add) {
+  const t = sectionTable(srcLines, /^#{2,4}\s*(?:\d+\.\s*)?(測試摘要|Test Summary)(?:\s*[（(].*)?$/i);
   if (!t) {
     add('ERROR', 'T-01', null, null, '測試報告缺少「## 1. 測試摘要」章節');
     return {found: false, meta: {}, lines: {}};
@@ -471,8 +470,8 @@ function parseRunCellTcs(raw, line, id, add) {
   return tcIds;
 }
 
-function parseRunsSection(md, add) {
-  const t = sectionTable(md, /^#{2,4}\s*(?:\d+\.\s*)?(測試執行紀錄|Test Execution Records?)(?:\s*[（(].*)?$/i);
+function parseRunsSection(lines, add) {
+  const t = sectionTable(lines, /^#{2,4}\s*(?:\d+\.\s*)?(測試執行紀錄|Test Execution Records?)(?:\s*[（(].*)?$/i);
   if (!t) {
     add('ERROR', 'T-01', null, null, '測試報告缺少「## 2. 測試執行紀錄」章節');
     return {found: false, runs: []};
@@ -555,8 +554,8 @@ function parseRunsSection(md, add) {
   return {found: true, runs};
 }
 
-function parseEvidenceSection(md, add) {
-  const t = sectionTable(md, /^#{2,4}\s*(?:\d+\.\s*)?(證據檔案清單|Evidence Files|Test Evidence Files)(?:\s*[（(].*)?$/i);
+function parseEvidenceSection(lines, add) {
+  const t = sectionTable(lines, /^#{2,4}\s*(?:\d+\.\s*)?(證據檔案清單|Evidence Files|Test Evidence Files)(?:\s*[（(].*)?$/i);
   if (!t) return {found: false, evidences: []};
   if (!t.head) {
     add('ERROR', 'T-12', t.line, null, '「證據檔案清單」章節下沒有表格');
@@ -606,12 +605,11 @@ function parseEvidenceSection(md, add) {
   return {found: true, evidences};
 }
 
-function collectMarkdownLinkPaths(md) {
+function collectMarkdownLinkPaths(rawLines) {
   const out = [];
-  const lines = String(md).replace(/^\uFEFF/, '').split(/\r?\n/);
   let fence = false, inEvidenceSec = false;
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i];
+  for (let i = 0; i < rawLines.length; i++) {
+    const raw = rawLines[i];
     if (/^\s*(```|~~~)/.test(raw)) { fence = !fence; continue; }
     if (fence) continue;
     if (/^#{1,6}\s/.test(raw)) {
@@ -628,10 +626,13 @@ function collectMarkdownLinkPaths(md) {
 export function parseTestReport(md) {
   const problems = [];
   const add = (level, code, line, id, message) => problems.push({level, code, line: line ?? null, id: id ?? null, message});
-  const summary = parseSummarySection(md, add);
-  const runs = parseRunsSection(md, add);
-  const ev = parseEvidenceSection(md, add);
-  const inlineLinks = collectMarkdownLinkPaths(md);
+  const cleaned = String(md).replace(/^\uFEFF/, '');
+  const rawLines = cleaned.split(/\r?\n/);
+  const lines = cleaned.includes('<!--') ? cleaned.replace(/<!--[\s\S]*?-->/g, m => m.replace(/[^\n]/g, '')).split(/\r?\n/) : rawLines;
+  const summary = parseSummarySection(lines, add);
+  const runs = parseRunsSection(lines, add);
+  const ev = parseEvidenceSection(lines, add);
+  const inlineLinks = collectMarkdownLinkPaths(rawLines);
   return {
     summaryFound: summary.found,
     runsFound: runs.found,
