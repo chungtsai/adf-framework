@@ -4,6 +4,13 @@
 
 ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「相信可驗證的證據」。透過分析、規格、標準、設計、開發、測試、比對、Traceability 與 Human Gate，降低 AI 誤解需求與 Legacy 行為的風險。
 
+## v5.14.0 重點
+- **基準切換（`module.baseline`、`baseline-cutover.mjs`、`B-01～B-06`、`G-18`）**：移轉完成並切換上線後，比對基準不再是舊程式，而是已核准的新系統。每個 Module 的 `manifest.yaml` 記錄基準權威（`LEGACY`／`APPROVED_BASELINE`）與切換資訊（Human 決定者、時間、切換 commit、舊程式的 `legacy_ref`、舊程式處置）；一次切換整個專案用 `apply --all`（只確認一次），部分切換逐 Module 執行，沒有專案層旗標，兩種情境同一套規則。
+- **切換後的比對策略**：`verification/comparison.md` 凍結（`B-06` 與切換 commit 比對），新發現的行為差異一律開 `CHANGE`，不重新開 MIGRATION；移轉遺漏在 `work_item.trigger` 引用原本的 `LB-*` 與 `legacy_ref` 作為證據。切換後又開 MIGRATION／RETROFIT_VERIFY Work Item 時回報 `B-04`，由 Human 確認。
+- **切換由 Human 決定、工具只寫 `module.baseline`**：`apply` 需要 `--by` 與 `[y/N]` 確認，前置條件是最後一個 MIGRATION Work Item 的 `G-08` 為通過或待 Human 確認（待確認時必須用 `--note` 寫明決策）；`--all` 全部通過才寫入，任何一個不符就一個都不寫。
+- **報表**：「移轉進度」頁與 Excel 新增每個 Module 的基準切換狀態與專案「已切換 X／Y」。
+- 欄位是選填：沒有 `module.baseline` 的既有 Module 照常進行，`G-18` 為不適用，不需要修改任何 Module 文件。由 v5.13 升級見 [v5.13 → v5.14 SOP](docs/upgrades/5.13-to-5.14.md)，版本說明見 [docs/releases/5.14.md](docs/releases/5.14.md)。
+
 ## v5.13.0 重點
 - **報表「移轉進度」頁**：移轉專案一眼看出整體做到哪裡。總摘要列出移轉完成（有 `module-map.md` 時以地圖中所有移轉作業為分母，含還沒建立 Module 的作業，「不做」不計）、Legacy 行為（`LB-*`）整體涵蓋、高風險涵蓋、通過率、比對 TC 與 `MIGRATION_DEFECT`／`REVIEW_REQUIRED` 數；各 Module 一覽顯示移轉狀態（完成／比對完成／比對中／尚未比對／尚未建立／不做）、涵蓋與比對分類，可依狀態篩選。總覽有摘要卡，Module 詳細有「移轉進度」區塊（未涵蓋的 LB、缺陷 TC），Excel 新增「移轉進度」工作表。數字沿用 `adf-result-comparison` 步驟 5 與 `comparison.md`，不另訂規則；分類統計以 TC 為單位，同一 TC 取最嚴重的分類。
 - **追溯圖可處理上千條關聯**：項目超過 150 個或連結超過 300 條時，點 ID 只畫它的上下游，要畫的範圍超過上限時先不畫圖；新的「查詢清單」可切換需求／規則／情境／測試為主欄、每格最多 5 個 ID、每頁 50 筆，另有「測試 FAIL／BLOCKED」篩選。
@@ -404,9 +411,9 @@ ADF_REF=main; t=$(mktemp -d) && curl -fsSL "https://codeload.github.com/chungtsa
 $r='main'; $t=Join-Path $env:TEMP "adf-$(New-Guid)"; Invoke-WebRequest -UseBasicParsing "https://codeload.github.com/chungtsai/adf-framework/zip/$r" -OutFile "$t.zip"; Expand-Archive "$t.zip" $t; & (Get-ChildItem "$t\*\scripts\install.ps1").FullName; Remove-Item -Recurse -Force $t, "$t.zip"
 ```
 
-`ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.13.0）安裝，才能留下 `skills-lock.json` 來源紀錄。
+`ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.14.0）安裝，才能留下 `skills-lock.json` 來源紀錄。
 
-腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.13.0 全部 38 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
+腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.14.0 全部 38 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
 
 安裝完成後的位置（Claude Code 預設）：
 

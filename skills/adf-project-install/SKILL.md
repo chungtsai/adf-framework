@@ -15,6 +15,7 @@ description: 導入 ADF v5.1、將 v5.0 手動或 clone 導入轉為專案層級
 7. 需要回復時執行 `RESTORE <project> <backup-id>`；回復前檢查新異動，遇到衝突停止。還原 Skill 版本依外部安裝前備份與原始來源紀錄，腳本不修改安裝工具 lockfile。
 
 ## 模組地圖
+- 基準切換：`node <本Skill>/scripts/baseline-cutover.mjs status|plan|apply <project>`（`B-01～B-06`、`G-18`）。移轉完成後把比對基準由 Legacy 改為 Approved Baseline，需要 Human 確認，只寫 manifest 的 `module.baseline`；流程由 `adf-migrate` 說明，規格見 `core/module-format.md` 第 18 節。
 - 安裝與 VERIFY 完成後，建立第一個 Module 前建議盤點專案：`node <本Skill>/scripts/module-map.mjs scan <project>` 推薦切分策略與候選 Module，`plan --write` 產生 `module-map.md` 草稿，`check` 比對地圖與 `modules/`（`K-01～K-06`，不阻擋結案）。流程由 `adf-feature-init` 執行，格式見 `core/module-format.md` 第 17 節。
 
 ## 專案自訂 Hook

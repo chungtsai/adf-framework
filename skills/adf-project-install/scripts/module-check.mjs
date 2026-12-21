@@ -10,6 +10,7 @@
 // 專案通用語言（U-*：專案根目錄 glossary.md）由 glossary.mjs 的 glossaryChecks 檢查，併入 G-16。
 // 模組地圖（K-02：專案根目錄 module-map.md 沒有列出本 Module）由 module-map.mjs 的 mapChecks 檢查，只提示、不併入結案預檢。
 // 專案導引（I-*：standards/guidance.md 與 Module 的 verification/guidance.md）由 guidance.mjs 的 guidanceChecks 檢查，併入 G-17。
+// 基準切換（B-*：manifest.yaml 的 module.baseline）由 baseline-cutover.mjs 的 baselineChecks 檢查，併入 G-18。
 // 用法：node module-check.mjs <module-dir> [--project <專案根目錄>] [--json] [--no-git] [--gate] [--no-rerun-hooks]
 // exit code：0 沒有 ERROR；1 有 ERROR；2 工具無法執行（找不到 Module、manifest 超出 YAML 子集等）
 // --gate（結案預檢）：0 READY；1 BLOCKED；3 HUMAN_REQUIRED；2 工具無法執行
@@ -28,6 +29,7 @@ import {decisionChecks} from './decisions.mjs';
 import {glossaryChecks} from './glossary.mjs';
 import {guidanceChecks, GUIDANCE_FILE} from './guidance.mjs';
 import {mapChecks} from './module-map.mjs';
+import {baselineChecks} from './baseline-cutover.mjs';
 
 export const FORMAT = 1;
 
@@ -97,6 +99,7 @@ const REVIEW_STATUS = ['IN_PROGRESS', 'QUESTIONS_PENDING', 'READY_FOR_REVIEW', '
 const STAGE_STATUS = ['pending', 'done', 'passed', 'not_applicable', 'provisional'];
 const ACCEPT_ONLY = ['in_review', 'failed'];
 const PRE_55 = p => p === 'work_item.base_ref' || p.startsWith('work_item.changes') || p === 'status.verification.acceptance';
+const PRE_514 = p => p.startsWith('module.baseline'); // 5.14.0 新增（基準切換，選填）；缺少時不提示，欄位不完整由 B-01 判定
 // 欄位清單以 owner Skill 的範本為唯一來源（repo 與安裝後的 Skill 目錄結構相同）
 const TEMPLATE = fileURLToPath(new URL('../../adf-feature-init/assets/manifest.yaml', import.meta.url));
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -474,7 +477,7 @@ function checkManifest(m, add) {
   // M-01：範本中的欄位
   if (fs.existsSync(TEMPLATE)) {
     const missing = leaves(parseYaml(fs.readFileSync(TEMPLATE, 'utf8'))).filter(p => getPath(m, p) === undefined);
-    const old = missing.filter(PRE_55), other = missing.filter(p => !PRE_55(p));
+    const old = missing.filter(PRE_55), other = missing.filter(p => !PRE_55(p) && !PRE_514(p));
     if (other.length) add('ERROR', 'M-01', F, null, null, `缺少欄位：${other.join('、')}`);
     if (old.length) add('INFO', 'M-01', F, null, null, `缺少 5.5.0 新增的欄位：${old.join('、')}（5.5.0 之前建立的 Work Item 照常進行）`);
   } else add('INFO', 'M-01', F, null, null, '找不到 adf-feature-init 的 manifest 範本，略過欄位完整性檢查');
@@ -982,6 +985,14 @@ export function checkModule(moduleDir, opts = {}) {
     guidanceGate = ic.gate;
   }
 
+  // B-*：基準切換（core/module-format.md 第 18 節）；manifest 沒有 module.baseline 時 G-18 不適用
+  let baselineGate = null;
+  if (manifest && opts.baseline !== false) {
+    const bc = baselineChecks({dir, manifest, gitEnabled: opts.git !== false, cache});
+    findings.push(...bc.findings);
+    baselineGate = bc.gate;
+  }
+
   // K-02：模組地圖（core/module-format.md 第 17 節）；專案沒有 module-map.md 時不檢查，其他 K-* 由 module-map.mjs check 報告
   if (manifest && opts.moduleMap !== false && project) findings.push(...mapChecks({root: fs.realpathSync(project), module: path.basename(dir), cache}).findings);
 
@@ -1013,7 +1024,7 @@ export function checkModule(moduleDir, opts = {}) {
     coverage: computeCoverage({defs, rowsBy, manifest}),
     standards: sc.items,
   };
-  if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read, hookGate, stdGate: sc, pendingLinks, testReportGate, decisionGate, glossaryGate, guidanceGate});
+  if (opts.gate) result.gate = computeGate({manifest, defs, findings, coverage: result.coverage, read, hookGate, stdGate: sc, pendingLinks, testReportGate, decisionGate, glossaryGate, guidanceGate, baselineGate});
   Object.defineProperty(result, 'defs', {value: defs, enumerable: false}); // 供 R-05 讀 base_ref 版本用，不輸出
   Object.defineProperty(result, 'rowsBy', {value: rowsBy, enumerable: false}); // 供進度報表的追溯圖用，不輸出
   Object.defineProperty(result, 'standardsContext', {value: sc.context, enumerable: false}); // 供影響分析用，不輸出
@@ -1025,7 +1036,7 @@ export function checkModule(moduleDir, opts = {}) {
 // 工具只報告事實：結論為 READY 也只代表沒有找到阻擋項目，結案仍須 Human 在 Development Complete Gate 確認。
 export const GATE_STATES = {PASS: '通過', BLOCKED: '阻擋', HUMAN: '待確認', NOT_APPLICABLE: '不適用'};
 
-export function computeGate({manifest, defs, findings, coverage, read, hookGate = null, stdGate = null, pendingLinks = [], testReportGate = null, decisionGate = null, glossaryGate = null, guidanceGate = null}) {
+export function computeGate({manifest, defs, findings, coverage, read, hookGate = null, stdGate = null, pendingLinks = [], testReportGate = null, decisionGate = null, glossaryGate = null, guidanceGate = null, baselineGate = null}) {
   const gates = [];
   const gate = (id, name, state, reasons = []) => gates.push({id, name, state, reasons: reasons.filter(Boolean)});
   const m = manifest || {};
@@ -1036,7 +1047,7 @@ export function computeGate({manifest, defs, findings, coverage, read, hookGate 
   const done = v => DONE.includes(v);
 
   // G-01 檢查工具
-  const errors = findings.filter(f => f.level === 'ERROR' && !f.code.startsWith('H-') && !f.code.startsWith('T-') && !f.code.startsWith('I-')); // H-* 由 G-13、T-* 由 G-14、I-* 由 G-17 判定
+  const errors = findings.filter(f => f.level === 'ERROR' && !f.code.startsWith('H-') && !f.code.startsWith('T-') && !f.code.startsWith('I-') && !f.code.startsWith('B-')); // H-* 由 G-13、T-* 由 G-14、I-* 由 G-17、B-* 由 G-18 判定
   const byCode = [...new Set(errors.map(f => f.code))];
   gate('G-01', '格式、manifest 與連結檢查', errors.length ? 'BLOCKED' : 'PASS',
     errors.length ? [`有 ${errors.length} 個錯誤（${byCode.join('、')}），請先修正`] : ['沒有錯誤']);
@@ -1199,6 +1210,18 @@ export function computeGate({manifest, defs, findings, coverage, read, hookGate 
   // G-17 專案導引（guidance.mjs）
   if (guidanceGate) gates.push(guidanceGate);
   else gate('G-17', '專案導引', 'NOT_APPLICABLE', ['找不到專案根目錄，未檢查專案導引']);
+
+  // G-18 基準切換（baseline-cutover.mjs）：切換時結案的 Work Item 另要求 G-08 不是 BLOCKED
+  if (baselineGate) {
+    const g = {...baselineGate};
+    delete g.closing;
+    if (baselineGate.closing && g.state !== 'BLOCKED') {
+      const g08 = gates.find(x => x.id === 'G-08');
+      if (g08 && g08.state === 'BLOCKED') { g.state = 'BLOCKED'; g.reasons = [...g.reasons, '切換時結案的 Work Item 的 G-08 被阻擋（切換前必須完成 Legacy 行為比對）'].filter(Boolean); }
+      else if (g08 && g08.state === 'HUMAN' && g.state === 'PASS') { g.state = 'HUMAN'; g.reasons = [...g.reasons, '切換時結案的 Work Item 的 G-08 待 Human 確認；請確認 note 已寫明 Human 的決策'].filter(Boolean); }
+    }
+    gates.push(g);
+  } else gate('G-18', '基準切換（Legacy → Approved Baseline）', 'NOT_APPLICABLE', ['沒有 manifest，未檢查基準切換']);
 
   const count = s => gates.filter(g => g.state === s).length;
   const verdict = count('BLOCKED') ? 'BLOCKED' : count('HUMAN') ? 'HUMAN_REQUIRED' : 'READY';

@@ -2,6 +2,22 @@ module:
   id: CHANGE_ME
   name: CHANGE_ME
   origin: NEW
+  # 基準權威（core/module-format.md 第 18 節）：比對基準是 Legacy 還是已核准的新系統。
+  # - NEW Module：authority: APPROVED_BASELINE、cutover.status: NOT_APPLICABLE（預設值）。
+  # - MIGRATION Module：建立時改為 authority: LEGACY、cutover.status: PENDING；
+  #   移轉驗證完成並切換後，由 baseline-cutover.mjs apply 寫入（需要 Human 確認），不要手動修改。
+  # 切換後 comparison.md 凍結；行為差異改開 CHANGE，並在 trigger 引用 LB-* 與 legacy_ref。
+  baseline:
+    authority: APPROVED_BASELINE
+    cutover:
+      status: NOT_APPLICABLE
+      work_item: null
+      decided_by: null
+      decided_at: null
+      ref: null
+      legacy_ref: null
+      legacy_disposition: null
+      note: null
 work_item:
   id: CHANGE_ME
   type: NEW

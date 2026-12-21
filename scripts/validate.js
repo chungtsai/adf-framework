@@ -194,6 +194,21 @@ for(const d of fs.readdirSync(path.join(root,'skills'))){
  const tpl=parseGlossary(fs.readFileSync(path.join(root,'skills/adf-feature-init/assets/glossary.md'),'utf8'));
  if(!same(tpl.termHead,TERM_FIELDS.map(f=>f.name))||!same(tpl.changeHead,CHANGE_FIELDS.map(f=>f.name))||tpl.problems.length) errors.push('adf-feature-init/assets/glossary.md 的表頭必須與 TERM_FIELDS／CHANGE_FIELDS 一致且沒有格式錯誤');
 }
+// 基準切換（core/module-format.md 第 18 節）：欄位表、檢查代碼表與 manifest 範本以 baseline-cutover.mjs 為準
+{
+ const {BASELINE_FIELDS,B_CODES,AUTHORITY,CUTOVER_STATUS}=await import('../skills/adf-project-install/scripts/baseline-cutover.mjs');
+ const {parseYaml}=await import('../skills/adf-project-install/scripts/module-check.mjs');
+ const fmt=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-module-format.md'),'utf8');
+ const sec=(a,b)=>{const i=fmt.indexOf(a);return i<0?'':fmt.slice(i,b&&fmt.indexOf(b,i)>0?fmt.indexOf(b,i):undefined);};
+ const names=t=>[...t.matchAll(/^\| `([^`]+)` \|/gm)].map(m=>m[1]);
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ if(!same(names(sec('### 18.2','### 18.3')),BASELINE_FIELDS.map(f=>f.name))) errors.push(`core-module-format.md 18.2 的欄位表與 baseline-cutover.mjs BASELINE_FIELDS 不一致：${names(sec('### 18.2','### 18.3')).join(',')}`);
+ if(!same(names(sec('### 18.3','### 18.4')),Object.keys(B_CODES))) errors.push(`core-module-format.md 18.3 的 B-* 代碼表與 baseline-cutover.mjs B_CODES 不一致：${names(sec('### 18.3','### 18.4')).join(',')}`);
+ const tpl=parseYaml(fs.readFileSync(path.join(root,'skills/adf-feature-init/assets/manifest.yaml'),'utf8'));
+ const b=tpl.module&&tpl.module.baseline;
+ if(!b||BASELINE_FIELDS.some(f=>f.path.reduce((x,k)=>x&&typeof x==='object'?x[k]:undefined,b)===undefined)) errors.push('adf-feature-init/assets/manifest.yaml 的 module.baseline 必須含 BASELINE_FIELDS 的全部欄位');
+ else if(b.authority!=='APPROVED_BASELINE'||b.cutover.status!=='NOT_APPLICABLE'||!AUTHORITY.includes(b.authority)||!CUTOVER_STATUS.includes(b.cutover.status)) errors.push('manifest 範本的 module.baseline 預設值必須是 NEW Module 的 APPROVED_BASELINE／NOT_APPLICABLE');
+}
 // 專案導引（core/module-format.md 第 16 節）：欄位表、檢查代碼表、階段對應 Skill 與範例以 guidance.mjs 為準；範例一律 DRAFT、停用
 {
  const {GUIDE_FIELDS,RECORD_FIELDS,I_CODES,STAGE_SKILLS,parseGuidance}=await import('../skills/adf-project-install/scripts/guidance.mjs');
