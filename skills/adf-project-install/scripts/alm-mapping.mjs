@@ -8,7 +8,7 @@
 // 所有代碼都不阻擋結案（INFO／WARN），規格在 core/module-format.md 第 11 節。
 import {tables, moduleAt, gitLocation} from './module-check.mjs';
 import {parseTestReport, reportFileFor} from './test-report.mjs';
-import {git} from './run-cache.mjs';
+import {git, prefetchExists} from './run-cache.mjs';
 
 export const A_CODES = {
   'A-01': '對照表格式錯誤',
@@ -139,6 +139,11 @@ export function almChecks({dir, read, manifest, defs, rows, gitEnabled = true, c
   if (!loc) { add('INFO', 'A-06', null, null, gitEnabled ? '不在 git 版控內（或沒有安裝 git），無法比對上傳後的修改' : '未啟用 git（--no-git），略過上傳後的修改比對'); return findings; }
   const tcRows = new Map(rows.TC.filter(r => r.id && !r.removed).map(r => [r.id, r]));
   const snaps = new Map(), skipped = {blank: [], dirty: [], unknown: []};
+  if (cache) {
+    const commits = [];
+    for (const e of targets) { const m = COMMIT.exec(e.commit); if (m) commits.push(`${m[1]}^{commit}`); }
+    prefetchExists(loc.top, commits, cache);
+  }
   for (const e of targets) {
     const m = COMMIT.exec(e.commit);
     if (!m) { skipped.blank.push(e.adf); continue; }
@@ -146,7 +151,7 @@ export function almChecks({dir, read, manifest, defs, rows, gitEnabled = true, c
     const commit = m[1];
     if (!snaps.has(commit)) {
       let snap = null;
-      try { snap = git(loc.top, ['cat-file', '-e', `${commit}^{commit}`], cache) === null ? null : moduleAt(loc.top, loc.rel, commit, {cache, links: false, testReport: false, standards: false}); } catch { snap = null; }
+      try { snap = git(loc.top, ['cat-file', '-e', `${commit}^{commit}`], cache) === null ? null : moduleAt(loc.top, loc.rel, commit, {cache, links: false, testReport: false, standards: false, decisions: false}); } catch { snap = null; }
       snaps.set(commit, snap && snap.defs.size ? snap.defs : null);
     }
     const old = snaps.get(commit);

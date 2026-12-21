@@ -4,11 +4,14 @@ import { fileURLToPath } from 'node:url';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const registry=JSON.parse(fs.readFileSync(path.join(root,'skills/adf-project-install/references/resources.json')));
 const expected=JSON.parse(fs.readFileSync(path.join(root,'skills/adf-project-install/references/skills.json')));
-const dirs=fs.readdirSync(path.join(root,'skills')).filter(d=>fs.existsSync(path.join(root,'skills',d,'SKILL.md'))).sort();
+const allSkillEntries=fs.readdirSync(path.join(root,'skills')).sort();
+const dirs=allSkillEntries.filter(d=>fs.existsSync(path.join(root,'skills',d,'SKILL.md')));
 const errors=[];
+const skillTexts=new Map();
 if(JSON.stringify(dirs)!==JSON.stringify(expected)||dirs.length!==38) errors.push('Expected the 38 declared skills');
 for(const name of dirs) {
  const folder=path.join(root,'skills',name),text=fs.readFileSync(path.join(folder,'SKILL.md'),'utf8');
+ skillTexts.set(name,text);
  const front=text.match(/^---\s*\n([\s\S]*?)\n---/);
  if(!front||!front[1].includes(`name: ${name}`)||!/^description: .+/m.test(front?.[1]||'')) errors.push(`${name}: invalid frontmatter`);
  if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)||name.length>64) errors.push(`${name}: invalid name`);
@@ -21,14 +24,14 @@ const contract=fs.readFileSync(path.join(root,'skills/adf-project-install/refere
 const canonical=contract.match(/```markdown\n(## 共用規範\n[\s\S]*?)```/)?.[1].trim();
 if(!canonical) errors.push('skill-contract.md: canonical shared block not found');
 const sharedLines=new Set((canonical||'').split('\n').map(l=>l.trim()).filter(Boolean));
-const RETIRED_SECTIONS=['ADF 共通不變條件','v5.1 資源與舊專案相容性','Evidence-Guided Q&A'];
+const RETIRED_SECTIONS=['ADF 共通不變條件','v5.1 資源與舊專案相容性','Evidence-Guided Q&A'].map(h=>[h,new RegExp(`^## ${h.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}\\s*$`,'m')]);
 const lineOwners=new Map();
 for(const name of dirs) {
  if(name==='adf-project-install') continue; // owner of the shared resources
- const text=fs.readFileSync(path.join(root,'skills',name,'SKILL.md'),'utf8');
+ const text=skillTexts.get(name);
  const block=text.match(/^## 共用規範\n[\s\S]*?(?=^## |(?![\s\S]))/m)?.[0].trim();
  if(block!==canonical) errors.push(`${name}: missing or modified "## 共用規範" block (copy it from core/skill-contract.md)`);
- for(const h of RETIRED_SECTIONS) if(new RegExp(`^## ${h.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}\\s*$`,'m').test(text)) errors.push(`${name}: duplicated shared section "${h}"; reference core/* instead`);
+ for(const [h,re] of RETIRED_SECTIONS) if(re.test(text)) errors.push(`${name}: duplicated shared section "${h}"; reference core/* instead`);
  for(const key of text.match(/`((?:core|review|template|standard)\/[^`\s]+)`/g)||[]) {
   const k=key.slice(1,-1); if(!registry.resources[k]) errors.push(`${name}: unknown resource key ${k}`);
  }
@@ -45,6 +48,13 @@ for(const [key,r] of Object.entries(registry.resources)) {
  if(seen.has(p))errors.push(`${key}: duplicate owner`);seen.add(p);
  if(!fs.existsSync(path.join(root,p)))errors.push(`${key}: missing resource`);
 }
+const stdTexts=new Map();
+for(const [k,r] of Object.entries(registry.resources)) {
+ if(k.startsWith('standard/')) {
+  const full=path.join(root,'skills',r.skill,r.path);
+  if(fs.existsSync(full)) stdTexts.set(k,fs.readFileSync(full,'utf8'));
+ }
+}
 // Starter standard packs may only install official standard/* resources; recommended packs come first (list numbers follow file order).
 const packs=JSON.parse(fs.readFileSync(path.join(root,'skills/adf-project-install/references/standard-packs.json'))).packs,packIds=new Set();
 if(packs.findIndex(p=>p.category==='optional')>=0&&packs.slice(packs.findIndex(p=>p.category==='optional')).some(p=>p.category==='recommended')) errors.push('standard-packs.json: recommended packs must come before optional packs');
@@ -52,14 +62,39 @@ for(const p of packs) {
  if(!/^[a-z0-9-]+$/.test(p.id)||packIds.has(p.id)) errors.push(`standard-packs.json: invalid or duplicate id ${p.id}`);packIds.add(p.id);
  if(!['recommended','optional'].includes(p.category)) errors.push(`standard-packs.json: ${p.id} category must be recommended or optional`);
  for(const k of p.resources||[]) if(!k.startsWith('standard/')||!registry.resources[k]) errors.push(`standard-packs.json: ${p.id} references unknown standard ${k}`);
- for(const k of p.resources||[]) {const r=registry.resources[k];if(r&&!/^---\n[\s\S]*?^id:\s*\S+[\s\S]*?^status:\s*DRAFT$/m.test(fs.readFileSync(path.join(root,'skills',r.skill,r.path),'utf8'))) errors.push(`${k}: starter standard needs frontmatter id and status: DRAFT`);}
+ for(const k of p.resources||[]) {const t=stdTexts.get(k);if(t!==undefined&&!/^---\n[\s\S]*?^id:\s*\S+[\s\S]*?^status:\s*DRAFT$/m.test(t)) errors.push(`${k}: starter standard needs frontmatter id and status: DRAFT`);}
 }
+const fmt=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-module-format.md'),'utf8');
+const [
+ {parseStandard,parseApplies,defaultApplies,POLICIES,STD_ID,S_CODES},
+ {A_CODES},
+ {STAGES,parseHooks},
+ {LINK_FIELDS,ENTRY_FIELDS,X_CODES},
+ {REPORT_META_FIELDS,REPORT_RUN_FIELDS,REPORT_EVIDENCE_FIELDS,T_CODES},
+ {HISTORY_FIELDS},
+ {DEC_FIELDS,P_CODES,parseDecisions},
+ {DEFAULT_POLICY},
+ {TERM_FIELDS,CHANGE_FIELDS,U_CODES,parseGlossary},
+ {GUIDE_FIELDS,RECORD_FIELDS,I_CODES,STAGE_SKILLS,parseGuidance},
+ {MAP_FIELDS,UNASSIGNED_FIELDS,K_CODES,STRATEGIES,parseMap},
+]=await Promise.all([
+ import('../skills/adf-project-install/scripts/standards-impact.mjs'),
+ import('../skills/adf-project-install/scripts/alm-mapping.mjs'),
+ import('../skills/adf-project-install/scripts/hooks.mjs'),
+ import('../skills/adf-project-install/scripts/module-links.mjs'),
+ import('../skills/adf-project-install/scripts/test-report.mjs'),
+ import('../skills/adf-project-install/scripts/test-archive.mjs'),
+ import('../skills/adf-project-install/scripts/decisions.mjs'),
+ import('../skills/adf-project-install/scripts/autopilot.mjs'),
+ import('../skills/adf-project-install/scripts/glossary.mjs'),
+ import('../skills/adf-project-install/scripts/guidance.mjs'),
+ import('../skills/adf-project-install/scripts/module-map.mjs'),
+]);
 // 官方規範範例（standard/*）：frontmatter 必須能被 module-check／standards-impact 讀取；pack 的 applies 等於所含規範適用範圍的聯集
 {
- const {parseStandard,parseApplies,defaultApplies,POLICIES,STD_ID,S_CODES}=await import('../skills/adf-project-install/scripts/standards-impact.mjs');
  const eff=new Map();
- for(const [k,r] of Object.entries(registry.resources).filter(([k])=>k.startsWith('standard/'))) {
-  const p=parseStandard(fs.readFileSync(path.join(root,'skills',r.skill,r.path),'utf8'));
+ for(const [k,text] of stdTexts) {
+  const p=parseStandard(text);
   const want=k.startsWith('standard/migration/')?'MIG-':'DEV-';
   if(!p.id||!STD_ID.test(p.id)||!p.id.startsWith(want)) {errors.push(`${k}: frontmatter id 必須是 ${want}*`);continue;}
   if(!p.version) errors.push(`${k}: frontmatter 缺少 version`);
@@ -75,13 +110,11 @@ for(const p of packs) {
   if(norm(p.applies||[])!==norm(union)) errors.push(`standard-packs.json: ${p.id} 的 applies（${norm(p.applies||[])}）應等於所含規範的適用範圍（${norm(union)}）`);
  }
  // core/module-format.md 9.3 的 S-* 代碼表與工具一致
- const fmt=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-module-format.md'),'utf8');
  const at=fmt.indexOf('### 9.3'),sec=at<0?'':fmt.slice(at,fmt.indexOf('\n### ',at+5)>0?fmt.indexOf('\n### ',at+5):undefined);
  const documented=[...sec.matchAll(/^\| `(S-\d\d)` \|/gm)].map(m=>m[1]);
  if(JSON.stringify(documented)!==JSON.stringify(Object.keys(S_CODES))) errors.push(`core-module-format.md 9.3 的 S-* 代碼表與 standards-impact.mjs S_CODES 不一致：${documented.join(',')}`);
  // core/module-format.md 13.4 的 A-* 代碼表與 alm-mapping.mjs A_CODES 一致
  {
-  const {A_CODES}=await import('../skills/adf-project-install/scripts/alm-mapping.mjs');
   const at=fmt.indexOf('### 13.4'),sec=at<0?'':fmt.slice(at,fmt.indexOf('\n## ',at)>0?fmt.indexOf('\n## ',at):undefined);
   const documented=[...sec.matchAll(/^\| `(A-\d\d)` \|/gm)].map(m=>m[1]);
   if(JSON.stringify(documented)!==JSON.stringify(Object.keys(A_CODES))) errors.push(`core-module-format.md 13.4 的 A-* 代碼表與 alm-mapping.mjs A_CODES 不一致：${documented.join(',')}`);
@@ -98,13 +131,13 @@ if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/test-report
 if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/autopilot.mjs'))) errors.push('Missing adf-project-install/scripts/autopilot.mjs');
 // 開啟報表網頁有副作用（本機伺服器、瀏覽器），只由使用者輸入 /adf-report 觸發；adf-ask 只用 --json
 {
- const rep=fs.readFileSync(path.join(root,'skills/adf-report/SKILL.md'),'utf8').match(/^---\s*\n([\s\S]*?)\n---/)?.[1]||'';
+ const rep=(skillTexts.get('adf-report')||'').match(/^---\s*\n([\s\S]*?)\n---/)?.[1]||'';
  if(!/^disable-model-invocation: true$/m.test(rep)) errors.push('adf-report: frontmatter 必須有 disable-model-invocation: true');
- const ask=fs.readFileSync(path.join(root,'skills/adf-ask/SKILL.md'),'utf8');
+ const ask=skillTexts.get('adf-ask')||'';
  for(const m of ask.matchAll(/`node [^`]*report\.mjs[^`]*`/g)) if(!m[0].includes('--json')) errors.push(`adf-ask: report.mjs 只能以 --json 執行：${m[0]}`);
 }
 // 在使用者專案執行的工具不可在 Windows 彈出主控台視窗（git、Hook、背景伺服器、開啟瀏覽器）：每個子程序呼叫都要 windowsHide: true
-for(const d of fs.readdirSync(path.join(root,'skills'))){
+for(const d of allSkillEntries){
  const dir=path.join(root,'skills',d,'scripts');
  if(!fs.existsSync(dir)) continue;
  for(const f of fs.readdirSync(dir).filter(x=>/\.m?js$/.test(x))){
@@ -117,8 +150,6 @@ for(const d of fs.readdirSync(path.join(root,'skills'))){
 }
 // 專案自訂 Hook（core/module-format.md 第 8 節）：插入點表與工具一致；範例預設不生效（DRAFT、全部停用），bat 只含 ASCII
 {
- const {STAGES,parseHooks}=await import('../skills/adf-project-install/scripts/hooks.mjs');
- const fmt=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-module-format.md'),'utf8');
  const sec=fmt.slice(fmt.indexOf('### 8.2 插入點'),fmt.indexOf('### 8.3'));
  const documented=[...sec.matchAll(/^\| `([a-z_.]+)` \|/gm)].map(m=>m[1]).filter(x=>x!=='completion');
  if(JSON.stringify(documented)!==JSON.stringify(Object.keys(STAGES))) errors.push(`core-module-format.md 8.2 插入點表與 hooks.mjs STAGES 不一致：${documented.join(',')}`);
@@ -133,8 +164,6 @@ for(const d of fs.readdirSync(path.join(root,'skills'))){
 }
 // 模組關聯（core/module-format.md 第 11 節）：欄位表、檢查代碼表與 design.md 範本的表頭都以 module-links.mjs 為準
 {
- const {LINK_FIELDS,ENTRY_FIELDS,X_CODES}=await import('../skills/adf-project-install/scripts/module-links.mjs');
- const fmt=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-module-format.md'),'utf8');
  const sec=(a,b)=>{const i=fmt.indexOf(a);return i<0?'':fmt.slice(i,b&&fmt.indexOf(b,i)>0?fmt.indexOf(b,i):undefined);};
  const names=t=>[...t.matchAll(/^\| `([^`]+)` \|/gm)].map(m=>m[1]);
  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -148,8 +177,6 @@ for(const d of fs.readdirSync(path.join(root,'skills'))){
 }
 // 測試報告（core/module-format.md 第 12 節）：欄位表、檢查代碼表與 test-report.md 範本都以 test-report.mjs 為準
 {
- const {REPORT_META_FIELDS,REPORT_RUN_FIELDS,REPORT_EVIDENCE_FIELDS,T_CODES}=await import('../skills/adf-project-install/scripts/test-report.mjs');
- const fmt=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-module-format.md'),'utf8');
  const sec=(a,b)=>{const i=fmt.indexOf(a);return i<0?'':fmt.slice(i,b&&fmt.indexOf(b,i)>0?fmt.indexOf(b,i):undefined);};
  const names=t=>[...t.matchAll(/^\| `([^`]+)` \|/gm)].map(m=>m[1]);
  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -163,14 +190,10 @@ for(const d of fs.readdirSync(path.join(root,'skills'))){
  const headOf=heading=>{const idx=tpl.indexOf(heading);const l=idx<0?null:tpl.slice(idx).split('\n').find(x=>x.startsWith('|'));return l?l.split('|').slice(1,-1).map(x=>x.trim()):[];};
  if(!same(headOf('## 2. 測試執行紀錄'),REPORT_RUN_FIELDS.map(f=>f.name))) errors.push('adf-new-test/assets/test-report.md 的測試執行紀錄表頭必須與 REPORT_RUN_FIELDS 一致');
  if(!same(headOf('## 3. 證據檔案清單'),REPORT_EVIDENCE_FIELDS.map(f=>f.name))) errors.push('adf-new-test/assets/test-report.md 的證據檔案清單表頭必須與 REPORT_EVIDENCE_FIELDS 一致');
- const {HISTORY_FIELDS}=await import('../skills/adf-project-install/scripts/test-archive.mjs');
  if(!same(names(sec('### 12.7','## 13.')),HISTORY_FIELDS.map(f=>f.name))) errors.push(`core-module-format.md 12.7 的封存紀錄欄位表與 test-archive.mjs HISTORY_FIELDS 不一致：${names(sec('### 12.7','## 13.')).join(',')}`);
 }
 // 自動駕駛（core/module-format.md 第 14 節）：欄位表、檢查代碼表、決策紀錄範本表頭以 decisions.mjs 為準；policy 範本可解析且數值合理
 {
- const {DEC_FIELDS,P_CODES,parseDecisions}=await import('../skills/adf-project-install/scripts/decisions.mjs');
- const {DEFAULT_POLICY}=await import('../skills/adf-project-install/scripts/autopilot.mjs');
- const fmt=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-module-format.md'),'utf8');
  const sec=(a,b)=>{const i=fmt.indexOf(a);return i<0?'':fmt.slice(i,b&&fmt.indexOf(b,i)>0?fmt.indexOf(b,i):undefined);};
  const names=t=>[...t.matchAll(/^\| `([^`]+)` \|/gm)].map(m=>m[1]);
  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -183,8 +206,6 @@ for(const d of fs.readdirSync(path.join(root,'skills'))){
 }
 // 專案通用語言（core/module-format.md 第 15 節）：欄位表、檢查代碼表與範本表頭以 glossary.mjs 為準
 {
- const {TERM_FIELDS,CHANGE_FIELDS,U_CODES,parseGlossary}=await import('../skills/adf-project-install/scripts/glossary.mjs');
- const fmt=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-module-format.md'),'utf8');
  const sec=(a,b)=>{const i=fmt.indexOf(a);return i<0?'':fmt.slice(i,b&&fmt.indexOf(b,i)>0?fmt.indexOf(b,i):undefined);};
  const names=t=>[...t.matchAll(/^\| `([^`]+)` \|/gm)].map(m=>m[1]);
  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -196,9 +217,6 @@ for(const d of fs.readdirSync(path.join(root,'skills'))){
 }
 // 專案導引（core/module-format.md 第 16 節）：欄位表、檢查代碼表、階段對應 Skill 與範例以 guidance.mjs 為準；範例一律 DRAFT、停用
 {
- const {GUIDE_FIELDS,RECORD_FIELDS,I_CODES,STAGE_SKILLS,parseGuidance}=await import('../skills/adf-project-install/scripts/guidance.mjs');
- const {STAGES}=await import('../skills/adf-project-install/scripts/hooks.mjs');
- const fmt=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-module-format.md'),'utf8');
  const sec=(a,b)=>{const i=fmt.indexOf(a);return i<0?'':fmt.slice(i,b&&fmt.indexOf(b,i)>0?fmt.indexOf(b,i):undefined);};
  const names=t=>[...t.matchAll(/^\| `([^`]+)` \|/gm)].map(m=>m[1]);
  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -224,8 +242,6 @@ for(const d of fs.readdirSync(path.join(root,'skills'))){
 }
 // 模組地圖（core/module-format.md 第 17 節）：欄位表、代碼表、策略表與範本表頭以 module-map.mjs 為準
 {
- const {MAP_FIELDS,UNASSIGNED_FIELDS,K_CODES,STRATEGIES,parseMap}=await import('../skills/adf-project-install/scripts/module-map.mjs');
- const fmt=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-module-format.md'),'utf8');
  const sec=(a,b)=>{const i=fmt.indexOf(a);return i<0?'':fmt.slice(i,b&&fmt.indexOf(b,i)>0?fmt.indexOf(b,i):undefined);};
  const names=t=>[...t.matchAll(/^\| `([^`]+)` \|/gm)].map(m=>m[1]);
  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -241,8 +257,10 @@ for(const d of fs.readdirSync(path.join(root,'skills'))){
 {
  for(const f of ['index.html','flows.html']){
   const src=path.join(root,'docs/workbench',f),dst=path.join(root,'skills/adf-tech/assets/site',f);
-  if(!fs.existsSync(dst)||!fs.readFileSync(src).equals(fs.readFileSync(dst))) {errors.push(`skills/adf-tech/assets/site/${f} 與 docs/workbench/${f} 不一致，請執行 npm run sync-site`);continue;}
-  const html=fs.readFileSync(dst,'utf8');
+  if(!fs.existsSync(dst)) {errors.push(`skills/adf-tech/assets/site/${f} 與 docs/workbench/${f} 不一致，請執行 npm run sync-site`);continue;}
+  const dstBuf=fs.readFileSync(dst);
+  if(!fs.readFileSync(src).equals(dstBuf)) {errors.push(`skills/adf-tech/assets/site/${f} 與 docs/workbench/${f} 不一致，請執行 npm run sync-site`);continue;}
+  const html=dstBuf.toString('utf8');
   if(/<(script|img|iframe)[^>]+src=["']?https?:|<link[^>]+href=["']?https?:[^>]*>/i.test(html)) errors.push(`skills/adf-tech/assets/site/${f}: 不可載入外部資源`);
  }
 }

@@ -346,8 +346,19 @@ export function buildInventory(project, {modules: filterModules = null, standard
 
   // 專案導引（core/module-format.md 第 16 節）：多個 Module 以 APPLIED 回應同一條導引時，列為升格成規範或 Hook 的候選
   const loadedGuidance = loadGuidance(root);
+  const appliedByGuide = new Map();
+  if (loadedGuidance.guides.length) {
+    for (const id of targetModules) {
+      for (const r of readGuidanceRecords(path.join(root, 'modules', id))) {
+        if (r.result !== 'APPLIED') continue;
+        let arr = appliedByGuide.get(r.guide);
+        if (!arr) { arr = []; appliedByGuide.set(r.guide, arr); }
+        if (arr[arr.length - 1] !== id) arr.push(id);
+      }
+    }
+  }
   const guidance = loadedGuidance.guides.map(g => {
-    const applied = targetModules.filter(id => readGuidanceRecords(path.join(root, 'modules', id)).some(r => r.guide === g.id && r.result === 'APPLIED'));
+    const applied = appliedByGuide.get(g.id) || [];
     return {id: g.id, position: g.position, enabled: g.enabled, respond: g.respond, skills: g.skills, description: g.desc, appliedModules: applied};
   });
 

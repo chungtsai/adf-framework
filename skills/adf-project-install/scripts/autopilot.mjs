@@ -21,8 +21,11 @@ import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {checkModule, parseYaml} from './module-check.mjs';
 import {STAGES} from './report.mjs';
-import {readDecisionFiles, appendDecision, updateDecision, decisionFile, splitList, LEVELS} from './decisions.mjs';
-import {GLOSSARY_FILE} from './glossary.mjs';
+import {readDecisionFiles, appendDecision, updateDecisions, decisionFile, splitList, LEVELS} from './decisions.mjs';
+import {GLOSSARY_FILE, readGlossary, termsFor} from './glossary.mjs';
+import {loadHooks, HOOKS_FILE} from './hooks.mjs';
+import {loadGuidance, GUIDANCE_FILE, appliesTo as guideAppliesTo, live as guideLive} from './guidance.mjs';
+import {createRunCache} from './run-cache.mjs';
 
 export const FORMAT = 1;
 export const AP_DIR = '.adf/autopilot';
@@ -67,19 +70,22 @@ export function loadPolicy(project) {
   return {policy, hash: sha(text)};
 }
 
-function addLearnedOverride(project, category) {
+function addLearnedOverrides(project, categories) {
+  const uniq = [...new Set(categories.filter(Boolean))];
+  if (!uniq.length) return;
   const p = path.join(project, AP_DIR, 'policy.yaml');
   fs.mkdirSync(path.dirname(p), {recursive: true});
-  let text = readText(p) ?? POLICY_TEMPLATE;
+  const text0 = readText(p) ?? POLICY_TEMPLATE;
   const {policy} = loadPolicy(project);
-  if (policy.learned_overrides.includes(category)) return;
-  const list = [...policy.learned_overrides, category];
-  const lines = text.split('\n');
+  const added = uniq.filter(c => !policy.learned_overrides.includes(c));
+  if (!added.length) return;
+  const list = [...policy.learned_overrides, ...added];
+  const lines = text0.split('\n');
   const at = lines.findIndex(l => /^learned_overrides:/.test(l));
   const flow = `learned_overrides: [${list.map(x => JSON.stringify(x)).join(', ')}]`;
   if (at < 0) lines.push(flow);
   else { let end = at + 1; while (end < lines.length && /^\s+-\s/.test(lines[end])) end++; lines.splice(at, end - at, flow); }
-  text = lines.join('\n');
+  const text = lines.join('\n');
   fs.writeFileSync(p, text.endsWith('\n') ? text : text + '\n');
 }
 
@@ -115,10 +121,14 @@ function readManifest(project, id) {
   if (text === null) fail(`找不到 modules/${id}/manifest.yaml`);
   return {text, manifest: parseYaml(text), file: p};
 }
-function setStage(project, id, stage, value) {
+function setStages(project, id, updates) {
+  if (!updates.length) return;
   const {text, file} = readManifest(project, id);
-  fs.writeFileSync(file, setYamlScalar(text, manifestKey(stage), value));
+  let nextText = text;
+  for (const [stage, value] of updates) nextText = setYamlScalar(nextText, manifestKey(stage), value);
+  if (nextText !== text) fs.writeFileSync(file, nextText);
 }
+function setStage(project, id, stage, value) { setStages(project, id, [[stage, value]]); }
 
 export function skillFor(manifest, stage) {
   const intents = Array.isArray(manifest?.work_item?.intents) ? manifest.work_item.intents : [];
@@ -154,22 +164,42 @@ function requireRun(project) { return activeRun(project) || fail('沒有進行�
 function journal(project, plan, event, data = {}) {
   fs.appendFileSync(path.join(runDir(project, plan.run), 'journal.jsonl'), JSON.stringify({at: now(), event, ...data}) + '\n');
 }
-function savePlan(project, plan) {
+function savePlan(project, plan, ctx = {}) {
   const d = runDir(project, plan.run);
   fs.mkdirSync(d, {recursive: true});
+  const prog = renderProgress(project, plan, ctx);
   fs.writeFileSync(path.join(d, 'plan.json'), JSON.stringify(plan, null, 2) + '\n');
-  fs.writeFileSync(path.join(d, 'progress.md'), renderProgress(project, plan));
+  fs.writeFileSync(path.join(d, 'progress.md'), prog);
+  return prog;
 }
 
-const taskOf = (plan, id) => plan.tasks.find(t => t.id === id) || fail(`run ${plan.run} 沒有任務 ${id}`);
-const depsOf = (plan, t) => t.depends_on.map(d => taskOf(plan, d));
-function upstream(plan, t) {
-  const out = [];
-  const walk = x => { for (const d of depsOf(plan, x)) { out.push(d); walk(d); } };
+const taskMapOf = plan => new Map(plan.tasks.map(t => [t.id, t]));
+const taskOf = (plan, id, map = null) => (map ? map.get(id) : plan.tasks.find(t => t.id === id)) || fail(`run ${plan.run} 沒有任務 ${id}`);
+const depsOf = (plan, t, map = null) => t.depends_on.map(d => taskOf(plan, d, map));
+function upstream(plan, t, map = null) {
+  const m = map || taskMapOf(plan);
+  const out = [], seen = new Set();
+  const walk = x => { for (const d of depsOf(plan, x, m)) if (!seen.has(d.id)) { seen.add(d.id); out.push(d); walk(d); } };
   walk(t);
   return out;
 }
-const downstream = (plan, t) => plan.tasks.filter(x => upstream(plan, x).includes(t));
+function downstream(plan, t) {
+  const children = new Map();
+  for (const x of plan.tasks) for (const d of x.depends_on) {
+    let arr = children.get(d);
+    if (!arr) { arr = []; children.set(d, arr); }
+    arr.push(x);
+  }
+  const out = [], seen = new Set(), stack = [...(children.get(t.id) || [])];
+  while (stack.length) {
+    const x = stack.pop();
+    if (seen.has(x.id)) continue;
+    seen.add(x.id);
+    out.push(x);
+    for (const c of children.get(x.id) || []) stack.push(c);
+  }
+  return out;
+}
 
 export function runId(date = new Date()) {
   return date.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
@@ -213,17 +243,19 @@ function decisionsByTask(project, plan) {
 }
 
 /** 相依與先行深度是否允許執行（不看並行上限） */
-export function ready(plan, t, policy) {
-  if (!depsOf(plan, t).every(d => ['DONE', 'PROVISIONAL'].includes(d.status))) return false;
-  return upstream(plan, t).filter(d => d.status === 'PROVISIONAL').length <= policy.provisional_depth;
+export function ready(plan, t, policy, map = null) {
+  const m = map || taskMapOf(plan);
+  if (!depsOf(plan, t, m).every(d => ['DONE', 'PROVISIONAL'].includes(d.status))) return false;
+  return upstream(plan, t, m).filter(d => d.status === 'PROVISIONAL').length <= policy.provisional_depth;
 }
 
 export function runnable(plan, policy) {
+  const m = taskMapOf(plan);
   const running = plan.tasks.filter(t => t.status === 'RUNNING');
   const busy = new Set(running.map(t => t.module));
   const out = [];
   for (const t of plan.tasks) {
-    if (t.status !== 'TODO' || busy.has(t.module) || !ready(plan, t, policy)) continue;
+    if (t.status !== 'TODO' || busy.has(t.module) || !ready(plan, t, policy, m)) continue;
     out.push(t);
     busy.add(t.module);
   }
@@ -236,8 +268,10 @@ function checkPolicy(project, plan) {
   return {policy, stop: null};
 }
 
-function stopState(project, plan, policy) {
-  const d4 = [...decisionsByTask(project, plan).values()].filter(d => d.level === 'D4' && d.status === 'DEFERRED' && plan.tasks.some(t => t.id === d.task));
+function stopState(project, plan, policy, preDecs = null) {
+  const taskIds = new Set(plan.tasks.map(t => t.id));
+  const allDecs = preDecs || decisionsByTask(project, plan);
+  const d4 = [...allDecs.values()].filter(d => d.level === 'D4' && d.status === 'DEFERRED' && taskIds.has(d.task));
   if (policy.stop_on.includes('D4') && (d4.length || plan.tasks.some(t => t.status === 'BLOCKED')))
     return 'D4：有不可回復的動作或阻擋事項待 Human 確認';
   const pending = plan.tasks.filter(t => ['TODO', 'RUNNING'].includes(t.status));
@@ -265,24 +299,95 @@ export function next(project) {
 const ARTIFACTS = ['manifest.yaml', 'specification.md', 'spec/requirements.md', 'analysis/legacy-behavior.md', 'spec/rules.md', 'spec/standards.md',
   'design/design.md', 'verification/functional-scenarios.md', 'verification/test-cases.md', 'verification/comparison.md', 'verification/traceability.md'];
 
-export function handoff(project, taskId) {
-  const plan = requireRun(project);
+// 依 Stage 標示本階段必讀檔案，讓冷啟動子代理不必盲讀全部 11 份文件
+const STAGE_MUST_READ = {
+  analysis: ['manifest.yaml', 'spec/requirements.md', 'analysis/legacy-behavior.md'],
+  specification: ['manifest.yaml', 'spec/requirements.md', 'analysis/legacy-behavior.md', 'spec/rules.md'],
+  standards: ['manifest.yaml', 'spec/rules.md', 'spec/standards.md'],
+  prototype: ['manifest.yaml', 'spec/rules.md', 'specification.md'],
+  design: ['manifest.yaml', 'spec/rules.md', 'spec/standards.md', 'design/design.md'],
+  'development.backend': ['manifest.yaml', 'spec/rules.md', 'spec/standards.md', 'design/design.md'],
+  'development.frontend': ['manifest.yaml', 'spec/rules.md', 'spec/standards.md', 'design/design.md'],
+  'verification.test_generation': ['manifest.yaml', 'spec/requirements.md', 'analysis/legacy-behavior.md', 'spec/rules.md', 'verification/functional-scenarios.md', 'verification/test-cases.md'],
+  'verification.execution': ['manifest.yaml', 'verification/test-cases.md', 'verification/traceability.md'],
+  'verification.security': ['manifest.yaml', 'spec/standards.md', 'design/design.md'],
+  'verification.legacy_baseline': ['manifest.yaml', 'analysis/legacy-behavior.md', 'verification/test-cases.md'],
+  'verification.normalization': ['manifest.yaml', 'spec/standards.md', 'verification/comparison.md'],
+  'verification.comparison': ['manifest.yaml', 'analysis/legacy-behavior.md', 'spec/standards.md', 'verification/comparison.md'],
+  'verification.traceability': ['manifest.yaml', 'spec/requirements.md', 'analysis/legacy-behavior.md', 'spec/rules.md', 'verification/functional-scenarios.md', 'verification/test-cases.md', 'verification/traceability.md'],
+};
+
+function resolveSkillRoot(project) {
+  try {
+    const skillsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+    const rel = posix(path.relative(project, skillsDir));
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return rel;
+  } catch { /* 沿用佔位 */ }
+  return '<Skill 目錄>';
+}
+
+function preflightSummary(project, moduleId, stage, skill, workType) {
+  const lines = [];
+  const hookStage = stage.split('.')[0];
+  try {
+    const h = loadHooks(project);
+    if (!h.exists || !h.active) lines.push('- Hook：無（未啟用 `standards/hooks.md`），可略過 `hooks.mjs`');
+    else {
+      const n = h.hooks.filter(x => x.enabled && (!workType || x.applies.has(workType)) && (x.position === `before:${hookStage}` || x.position === `after:${hookStage}`)).length;
+      lines.push(n ? `- Hook：本階段有 ${n} 個適用 Hook，進入／完成前依規範執行 \`hooks.mjs run\`` : '- Hook：本階段無適用 Hook，可略過 `hooks.mjs`');
+    }
+  } catch { lines.push('- Hook：請自行確認 `standards/hooks.md`'); }
+  try {
+    const g = loadGuidance(project);
+    if (!g.exists || !g.active) lines.push('- 導引：無（未啟用 `standards/guidance.md`），可略過 `guidance.mjs`');
+    else {
+      const n = g.guides.filter(x => guideLive(x) && x.position === `before:${hookStage}` && guideAppliesTo(x, workType, skill)).length;
+      lines.push(n ? `- 導引：本階段有 ${n} 條適用導引，開始前執行 \`guidance.mjs list\`` : '- 導引：本階段無適用導引，可略過 `guidance.mjs`');
+    }
+  } catch { lines.push('- 導引：請自行確認 `standards/guidance.md`'); }
+  try {
+    const gl = readGlossary(project);
+    if (!gl) lines.push('- 術語：無 `glossary.md`，可略過 `glossary.mjs`');
+    else {
+      const n = termsFor(gl, moduleId).length;
+      lines.push(n ? `- 術語：適用 ${n} 個術語，執行 \`glossary.mjs <project> --module ${moduleId}\`` : '- 術語：本 Module 無適用術語，無須讀整份 `glossary.md`');
+    }
+  } catch { lines.push('- 術語：請自行確認 `glossary.md`'); }
+  return lines;
+}
+
+export function handoff(project, taskId, ctx = null) {
+  const plan = ctx?.plan || requireRun(project);
   const t = taskOf(plan, taskId);
   if (!['TODO', 'RUNNING'].includes(t.status)) fail(`${t.id} 的狀態是 ${t.status}，不能派發`);
-  const {policy, stop} = checkPolicy(project, plan);
+  const {policy, stop} = ctx?.policyInfo || checkPolicy(project, plan);
   if (stop) fail(stop);
   if (plan.state === 'WAITING_REVIEW') fail('審查包等待 Human 回覆，回覆並執行 apply-review 後才能派發');
   if (!ready(plan, t, policy)) fail(`${t.id} 的上游尚未完成或超過先行深度（provisional_depth: ${policy.provisional_depth}），不能派發`);
   if (t.status === 'TODO' && plan.tasks.some(x => x.status === 'RUNNING' && x.module === t.module)) fail(`${t.module} 已有執行中的任務，同一個 Module 一次只跑一個任務`);
   const dir = moduleDir(project, t.module);
-  const inputs = ARTIFACTS.filter(f => fs.existsSync(path.join(dir, f))).map(f => `- modules/${t.module}/${f}`);
-  if (fs.existsSync(path.join(project, GLOSSARY_FILE))) inputs.unshift(`- ${GLOSSARY_FILE}（專案通用語言：先讀適用本 Module 的術語，產出與決策一律使用標準術語）`);
+  const mustSet = new Set(STAGE_MUST_READ[t.stage] || ['manifest.yaml']);
+  const mustInputs = [], otherInputs = [];
+  for (const f of ARTIFACTS) {
+    if (!fs.existsSync(path.join(dir, f))) continue;
+    const item = `- modules/${t.module}/${f}`;
+    if (mustSet.has(f)) mustInputs.push(item); else otherInputs.push(item);
+  }
+  const hasGlossary = fs.existsSync(path.join(project, GLOSSARY_FILE));
+  if (hasGlossary) mustInputs.unshift(`- ${GLOSSARY_FILE}（專案通用語言：優先以 \`glossary.mjs\` 查詢適用本 Module 的術語，產出與決策一律使用標準術語）`);
   const dec = decisionFile(t.work_item);
-  if (fs.existsSync(path.join(dir, dec))) inputs.push(`- modules/${t.module}/${dec}（本 Work Item 已有的決策，沿用不重複決定）`);
+  if (fs.existsSync(path.join(dir, dec))) mustInputs.push(`- modules/${t.module}/${dec}（本 Work Item 已有的決策，沿用不重複決定）`);
   const provisional = upstream(plan, t).filter(d => d.status === 'PROVISIONAL').map(d => `${d.id}（${d.stage}）`);
-  const cli = 'node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs';
-  let errs = null;
-  try { errs = checkModule(dir, {project, git: false}).summary.error; } catch { errs = null; }
+  const skillRoot = resolveSkillRoot(project);
+  const cli = `node ${skillRoot}/adf-project-install/scripts/autopilot.mjs`;
+  const runCache = ctx?.runCache || createRunCache();
+  let errs = null, workType = null;
+  try {
+    const ck = checkModule(dir, {project, git: false, cache: runCache});
+    errs = ck.summary.error;
+    workType = ck.manifest?.work_item?.type ?? null;
+  } catch { errs = null; }
+  const preflight = preflightSummary(project, t.module, t.stage, t.skill, workType);
   t.errors_before = errs;
   const body = `# ${t.id} ${t.module}／${t.stage}（${t.skill}）
 
@@ -293,9 +398,12 @@ ${plan.goal}
 
 本任務：依 \`${t.skill}\` 的 SKILL.md 完成 Module \`${t.module}\`（Work Item \`${t.work_item}\`）的 \`${t.stage}\` Stage。${t.note ? `\n\n**本次重做原因（Human 回覆）**：${t.note}` : ''}
 
-## 輸入（只讀這些與 Skill 指定的資源）
-${inputs.join('\n') || '- （Module 尚無 Artifact）'}
-${provisional.length ? `\n上游尚未經 Human 核准（先行）：${provisional.join('、')}。以其內容為準繼續，不得把上游標為 APPROVED。\n` : ''}
+## Preflight（工具已預查，標示「無」者可略過）
+${preflight.join('\n')}
+
+## 本階段必讀
+${mustInputs.join('\n') || '- （Module 尚無 Artifact）'}
+${otherInputs.length ? `\n### 其他既有檔案（按需再讀）\n${otherInputs.join('\n')}\n` : ''}${provisional.length ? `\n上游尚未經 Human 核准（先行）：${provisional.join('、')}。以其內容為準繼續，不得把上游標為 APPROVED。\n` : ''}
 ## 決策規則（policy：${AP_DIR}/policy.yaml）
 遇到 \`UNKNOWN\`、\`REVIEW_REQUIRED\`、\`CONFLICT\` 或缺資料時，**不要問 Human**，依 Risk 分級後登記決策：
 
@@ -336,7 +444,7 @@ note:              # 一句話摘要（≤ 80 字）
   fs.writeFileSync(p, body);
   t.status = 'RUNNING';
   t.attempts_started = (t.attempts_started || 0) + 1;
-  savePlan(project, plan);
+  if (!ctx?.deferSave) savePlan(project, plan, {policy});
   journal(project, plan, 'handoff', {task: t.id, errors_before: errs});
   return {run: plan.run, task: t.id, handoff: posix(path.relative(project, p)), policy: {provisional_depth: policy.provisional_depth}};
 }
@@ -387,22 +495,29 @@ export function parseReport(text) {
   return {report: y};
 }
 
-export function record(project, taskId) {
-  const plan = requireRun(project);
+export function record(project, taskId, ctx = null) {
+  const plan = ctx?.plan || requireRun(project);
   const t = taskOf(plan, taskId);
   if (t.status !== 'RUNNING') fail(`${t.id} 的狀態是 ${t.status}，只能登記 RUNNING 的任務（先執行 handoff）`);
-  const {policy} = loadPolicy(project);
+  const policy = ctx?.policy || loadPolicy(project).policy;
   const p = path.join(runDir(project, plan.run), 'handoff', `${t.id}.md`);
   const {report, error} = parseReport(readText(p));
-  const decs = [...decisionsByTask(project, plan).values()].filter(d => d.task === t.id);
+  const allDecs = ctx?.allDecs || decisionsByTask(project, plan);
+  const decs = [...allDecs.values()].filter(d => d.task === t.id);
   t.decisions = [...new Set([...t.decisions, ...decs.map(d => d.id)])];
   let failure = error || null;
   let errorsAfter = null;
+  const runCache = ctx?.runCache || createRunCache();
+  let curManifest = null;
+  const getManifest = () => { if (!curManifest) curManifest = readManifest(project, t.module).manifest; return curManifest; };
   if (!failure && report.result === 'DONE') {
-    const {manifest} = readManifest(project, t.module);
-    const raw = stageRaw(manifest, t.stage);
+    const raw = stageRaw(getManifest(), t.stage);
     if (!DONE_RAW.includes(raw) && raw !== 'provisional') failure = `回報 DONE，但 manifest ${manifestKey(t.stage)} 是 ${raw ?? '未填'}`;
-    try { errorsAfter = checkModule(moduleDir(project, t.module), {project, git: false}).summary.error; } catch (e) { failure = failure || `module-check 無法執行：${e.message}`; }
+    try {
+      const ck = checkModule(moduleDir(project, t.module), {project, git: false, cache: runCache});
+      errorsAfter = ck.summary.error;
+      if (ck.manifest) curManifest = ck.manifest;
+    } catch (e) { failure = failure || `module-check 無法執行：${e.message}`; }
     if (!failure && t.errors_before !== null && t.errors_before !== undefined && errorsAfter > t.errors_before)
       failure = `module-check 的 ERROR 由 ${t.errors_before} 增加為 ${errorsAfter}`;
   }
@@ -422,23 +537,26 @@ export function record(project, taskId) {
     const provisional = t.gate || depsOf(plan, t).some(d => d.status === 'PROVISIONAL');
     if (deferred.length) { t.status = 'DEFERRED'; t.note = `等待 Human 決定：${deferred.map(d => d.id).join('、')}`; }
     else t.status = provisional ? 'PROVISIONAL' : 'DONE';
-    const raw = stageRaw(readManifest(project, t.module).manifest, t.stage);
+    const raw = stageRaw(getManifest(), t.stage);
     if (raw !== 'not_applicable') setStage(project, t.module, t.stage, t.status === 'DONE' ? 'done' : t.status === 'PROVISIONAL' ? 'provisional' : 'pending');
     if (t.status !== 'DEFERRED') t.note = null;
   }
-  const stop = stopState(project, plan, policy);
+  const stop = stopState(project, plan, policy, allDecs);
   if (stop && plan.state === 'ACTIVE' && !plan.tasks.some(x => x.status === 'RUNNING')) { plan.state = 'STOPPED'; plan.stop_reason = stop; }
-  savePlan(project, plan);
+  if (!ctx?.deferSave) savePlan(project, plan, {policy, decs: allDecs});
   journal(project, plan, 'record', {task: t.id, status: t.status, attempts: t.attempts, failure, errors_after: errorsAfter, decisions: t.decisions});
   return {run: plan.run, task: t.id, status: t.status, failure, decisions: t.decisions, stop: !!stop, reason: stop};
 }
 
 // ---------- progress ----------
 const STATUS_LABEL = {TODO: '待辦', RUNNING: '執行中', DONE: '完成', PROVISIONAL: '先行（待核准）', BLOCKED: '阻擋', DEFERRED: '等待 Human 決定', FAILED: '失敗'};
-export function renderProgress(project, plan) {
+export function renderProgress(project, plan, ctx = {}) {
   let compact = 5;
-  try { compact = loadPolicy(project).policy.compact_every; } catch { /* policy 錯誤時用預設 */ }
-  const decs = [...decisionsByTask(project, plan).values()].filter(d => plan.tasks.some(t => t.id === d.task));
+  if (ctx.policy) compact = ctx.policy.compact_every;
+  else try { compact = loadPolicy(project).policy.compact_every; } catch { /* policy 錯誤時用預設 */ }
+  const taskIds = new Set(plan.tasks.map(t => t.id));
+  const allDecs = ctx.decs || decisionsByTask(project, plan);
+  const decs = [...allDecs.values()].filter(d => taskIds.has(d.task));
   const count = f => decs.filter(f).length;
   const lines = [`# 自動駕駛進度：${plan.run}`, '', `- 目標：${plan.goal}`, `- 狀態：${plan.state}${plan.stop_reason ? `（${plan.stop_reason}）` : ''}`, ''];
   const done = plan.tasks.filter(t => t.status === 'DONE');
@@ -466,7 +584,9 @@ const cell = v => String(v ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ') || '
 export function packet(project) {
   const plan = requireRun(project);
   if (plan.tasks.some(t => t.status === 'RUNNING')) fail('仍有執行中的任務，先 record 後再產生審查包');
-  const decs = [...decisionsByTask(project, plan).values()].filter(d => plan.tasks.some(t => t.id === d.task));
+  const taskIds = new Set(plan.tasks.map(t => t.id));
+  const allDecs = decisionsByTask(project, plan);
+  const decs = [...allDecs.values()].filter(d => taskIds.has(d.task));
   const stuck = plan.tasks.filter(t => ['BLOCKED', 'FAILED'].includes(t.status));
   const d4 = decs.filter(d => d.status === 'DEFERRED' && d.level === 'D4');
   const deferred = decs.filter(d => d.status === 'DEFERRED' && d.level !== 'D4');
@@ -516,19 +636,24 @@ export function packet(project) {
   const p = path.join(runDir(project, plan.run), 'review-packet.md');
   fs.writeFileSync(p, out.join('\n'));
   plan.state = 'WAITING_REVIEW';
-  savePlan(project, plan);
+  savePlan(project, plan, {decs: allDecs});
   journal(project, plan, 'packet', {stuck: stuck.length, d4: d4.length, deferred: deferred.length, gates: gates.length, d2: d2.length, d1: d1.length});
   return {run: plan.run, packet: posix(path.relative(project, p)), counts: {stuck: stuck.length, d4: d4.length, deferred: deferred.length, gates: gates.length, d2: d2.length, d1: d1.length}};
 }
 
 // ---------- apply-review ----------
-function reset(project, plan, t, note) {
+function reset(project, plan, t, note, stageQueue = null) {
+  const manifestCache = new Map();
   for (const x of [t, ...downstream(plan, t)]) {
     if (x.status === 'TODO' && x !== t) continue;
     x.status = 'TODO'; x.attempts = 0;
     if (x === t) x.note = note; else x.note = `上游 ${t.id} 重做`;
-    const raw = stageRaw(readManifest(project, x.module).manifest, x.stage);
-    if (raw !== 'not_applicable') setStage(project, x.module, x.stage, 'pending');
+    if (!manifestCache.has(x.module)) manifestCache.set(x.module, readManifest(project, x.module).manifest);
+    const raw = stageRaw(manifestCache.get(x.module), x.stage);
+    if (raw !== 'not_applicable') {
+      if (stageQueue) { let arr = stageQueue.get(x.module); if (!arr) { arr = []; stageQueue.set(x.module, arr); } arr.push([x.stage, 'pending']); }
+      else setStage(project, x.module, x.stage, 'pending');
+    }
   }
 }
 
@@ -542,54 +667,63 @@ export function applyReview(project) {
   try { y = parseYaml(m[1]) || {}; } catch (e) { fail(`answers 無法解析：${e.message}`); }
   const ans = Object.fromEntries(Object.entries(isObj(y.answers) ? y.answers : {}).filter(([, v]) => v !== null && String(v).trim() !== '').map(([k, v]) => [k, String(v).trim()]));
   const decs = decisionsByTask(project, plan);
+  const taskIds = new Set(plan.tasks.map(t => t.id));
+  const taskIndex = new Map(plan.tasks.map((t, i) => [t.id, i]));
+  const taskMap = new Map(plan.tasks.map(t => [t.id, t]));
   const applied = [], problems = [];
-  const order = id => plan.tasks.findIndex(t => t.id === id);
+  const stageQueue = new Map();
+  const queueStage = (mod, stage, val) => { let arr = stageQueue.get(mod); if (!arr) { arr = []; stageQueue.set(mod, arr); } arr.push([stage, val]); };
+  const decQueue = new Map();
+  const queueDec = (mod, id, patch) => { let arr = decQueue.get(mod); if (!arr) { arr = []; decQueue.set(mod, arr); } arr.push({id, patch}); };
+  const newOverrides = [];
+  const order = id => taskIndex.get(id) ?? -1;
   // 1. Gate 核准（依任務順序，讓同一批核准可以一路往下）與重做
   for (const t of [...plan.tasks]) {
     const a = ans[t.id];
     if (!a) continue;
     if (t.status === 'PROVISIONAL' && t.gate) {
       if (a === 'APPROVE') {
-        const pending = depsOf(plan, t).filter(d => d.status !== 'DONE');
+        const pending = depsOf(plan, t, taskMap).filter(d => d.status !== 'DONE');
         if (pending.length) { problems.push(`${t.id}：上游 ${pending.map(d => d.id).join('、')} 尚未核准，這次不核准`); continue; }
-        t.status = 'DONE'; setStage(project, t.module, t.stage, 'done'); applied.push(`${t.id} 核准`);
+        t.status = 'DONE'; queueStage(t.module, t.stage, 'done'); applied.push(`${t.id} 核准`);
         // 依賴本任務的非 Gate 先行任務，上游都核准後一併完成
         let changed = true;
         while (changed) {
           changed = false;
-          for (const x of plan.tasks) if (x.status === 'PROVISIONAL' && !x.gate && depsOf(plan, x).every(d => d.status === 'DONE')) {
-            x.status = 'DONE'; setStage(project, x.module, x.stage, 'done'); applied.push(`${x.id} 隨上游核准完成`); changed = true;
+          for (const x of plan.tasks) if (x.status === 'PROVISIONAL' && !x.gate && depsOf(plan, x, taskMap).every(d => d.status === 'DONE')) {
+            x.status = 'DONE'; queueStage(x.module, x.stage, 'done'); applied.push(`${x.id} 隨上游核准完成`); changed = true;
           }
         }
-      } else if (/^CHANGES\s*:/.test(a)) { reset(project, plan, t, `Human 要求修改：${a.replace(/^CHANGES\s*:\s*/, '')}`); applied.push(`${t.id} 退回修改`); }
+      } else if (/^CHANGES\s*:/.test(a)) { reset(project, plan, t, `Human 要求修改：${a.replace(/^CHANGES\s*:\s*/, '')}`, stageQueue); applied.push(`${t.id} 退回修改`); }
       else problems.push(`${t.id}：回覆必須是 APPROVE 或 CHANGES: <說明>`);
     } else if (['FAILED', 'BLOCKED'].includes(t.status)) {
       if (/^RETRY\b/.test(a)) { t.status = 'TODO'; t.attempts = 0; t.note = a.replace(/^RETRY\s*:?\s*/, '') || `Human 要求重試（原因：${t.note}）`; applied.push(`${t.id} 重試`); }
       else problems.push(`${t.id}：回覆必須是 RETRY 或 RETRY: <指示>`);
     } else problems.push(`${t.id}：目前狀態 ${t.status}，不需要回覆`);
   }
-  // 2. 決策
+  // 2. 決策（在記憶體更新狀態，最後批次寫回決策檔、manifest 與 policy）
   const decide1 = (id, d, a) => {
-    const t = plan.tasks.find(x => x.id === d.task);
-    const dir = moduleDir(project, d.module);
+    const t = taskMap.get(d.task);
     if (d.status === 'AUTO') {
-      if (a === 'ACCEPT') { updateDecision(dir, id, {status: 'CONFIRMED'}); applied.push(`${id} 確認`); return; }
+      if (a === 'ACCEPT') { d.status = 'CONFIRMED'; queueDec(d.module, id, {status: 'CONFIRMED'}); applied.push(`${id} 確認`); return; }
       if (!/^OVERRIDE\s*:/.test(a)) { problems.push(`${id}：回覆必須是 ACCEPT 或 OVERRIDE: <新決定>`); return; }
       const nd = a.replace(/^OVERRIDE\s*:\s*/, '');
-      updateDecision(dir, id, {status: 'OVERRIDDEN', original: d.decision, decision: nd, decider: 'HUMAN'});
-      if (d.category) addLearnedOverride(project, d.category);
+      const patch = {status: 'OVERRIDDEN', original: d.decision, decision: nd, decider: 'HUMAN'};
+      Object.assign(d, patch); queueDec(d.module, id, patch);
+      if (d.category) newOverrides.push(d.category);
       const stages = splitList(d.stages);
       const cands = plan.tasks.filter(x => x.module === d.module && (stages.includes(x.stage) || x === t));
       const first = cands.sort((a1, b1) => order(a1.id) - order(b1.id))[0];
-      if (first) reset(project, plan, first, `${id} 被 Human 推翻，改為：${nd}`);
+      if (first) reset(project, plan, first, `${id} 被 Human 推翻，改為：${nd}`, stageQueue);
       applied.push(`${id} 推翻${first ? `，${first.id} 起重做` : ''}`);
       return;
     }
     if (d.status === 'DEFERRED') {
-      updateDecision(dir, id, {status: 'CONFIRMED', decision: a, decider: 'HUMAN'});
+      const patch = {status: 'CONFIRMED', decision: a, decider: 'HUMAN'};
+      Object.assign(d, patch); queueDec(d.module, id, patch);
       if (t && ['DEFERRED', 'BLOCKED'].includes(t.status)) {
-        const still = [...decisionsByTask(project, plan).values()].filter(x => x.task === t.id && x.status === 'DEFERRED');
-        if (!still.length) { t.status = 'TODO'; t.attempts = 0; t.note = `Human 已決定：${t.decisions.map(x => x === id ? `${id}＝${a}` : x).join('；')}`; }
+        const still = [...decs.values()].some(x => x.task === t.id && x.status === 'DEFERRED');
+        if (!still) { t.status = 'TODO'; t.attempts = 0; t.note = `Human 已決定：${t.decisions.map(x => x === id ? `${id}＝${a}` : x).join('；')}`; }
       }
       applied.push(`${id} 由 Human 決定`);
       return;
@@ -603,14 +737,19 @@ export function applyReview(project) {
     decide1(k, d, a);
   }
   if (ans.D1_ALL === 'ACCEPT')
-    for (const [id, d] of decs) if (d.level === 'D1' && d.status === 'AUTO' && !ans[id] && plan.tasks.some(t => t.id === d.task)) { updateDecision(moduleDir(project, d.module), id, {status: 'CONFIRMED'}); applied.push(`${id} 確認`); }
-  for (const k of Object.keys(ans)) if (!/^DEC-\d+$/.test(k) && k !== 'D1_ALL' && !plan.tasks.some(t => t.id === k)) problems.push(`${k}：不認得的項目`);
+    for (const [id, d] of decs) if (d.level === 'D1' && d.status === 'AUTO' && !ans[id] && taskIds.has(d.task)) { d.status = 'CONFIRMED'; queueDec(d.module, id, {status: 'CONFIRMED'}); applied.push(`${id} 確認`); }
+  for (const k of Object.keys(ans)) if (!/^DEC-\d+$/.test(k) && k !== 'D1_ALL' && !taskIds.has(k)) problems.push(`${k}：不認得的項目`);
+
+  for (const [mod, updates] of stageQueue) setStages(project, mod, updates);
+  for (const [mod, updates] of decQueue) updateDecisions(moduleDir(project, mod), updates);
+  if (newOverrides.length) addLearnedOverrides(project, newOverrides);
 
   fs.renameSync(p, path.join(runDir(project, plan.run), `review-packet-${runId()}.applied.md`));
-  plan.policy_hash = loadPolicy(project).hash;
+  const pol = loadPolicy(project);
+  plan.policy_hash = pol.hash;
   plan.stop_reason = null;
   plan.state = plan.tasks.every(t => t.status === 'DONE') ? 'DONE' : 'ACTIVE';
-  savePlan(project, plan);
+  savePlan(project, plan, {policy: pol.policy, decs});
   journal(project, plan, 'apply-review', {answers: ans, applied, problems});
   const todo = plan.tasks.filter(t => t.status === 'TODO').length;
   return {run: plan.run, state: plan.state, applied, problems,
@@ -647,12 +786,29 @@ export function main(argv) {
   const project = path.resolve(projectArg);
   if (!fs.existsSync(path.join(project, 'modules'))) fail(`找不到 ${projectArg}/modules`);
   switch (cmd) {
-    case 'start': { const plan = start(project, {goal: a.goal, modules: a.module}); print(plan, a.json, r => `已建立 ${r.run}：${r.tasks.length} 個任務\n${renderProgress(project, r)}`); return 0; }
+    case 'start': { const plan = start(project, {goal: a.goal, modules: a.module}); print(plan, a.json, r => `已建立 ${r.run}：${r.tasks.length} 個任務\n${readText(path.join(runDir(project, r.run), 'progress.md')) ?? ''}`); return 0; }
     case 'status': { const s = status(project); print(s, a.json, r => (r.run ? r.progress_text : '沒有自動駕駛紀錄')); return 0; }
     case 'next': { const n = next(project); print(n, a.json, r => (r.stop ? `停止：${r.reason}` : r.done ? r.reason : r.tasks.map(t => `${t.id} ${t.module}／${t.stage}（${t.skill}）`).join('\n'))); return n.stop ? 3 : 0; }
-    case 'handoff': { const h = handoff(project, a._[0] || fail('handoff 需要任務 ID')); print(h, a.json, r => r.handoff); return 0; }
+    case 'handoff': {
+      if (!a._.length) fail('handoff 需要任務 ID');
+      if (a._.length === 1) { const h = handoff(project, a._[0]); print(h, a.json, r => r.handoff); return 0; }
+      const plan = requireRun(project), policyInfo = checkPolicy(project, plan), runCache = createRunCache();
+      const list = a._.map(id => handoff(project, id, {plan, policyInfo, runCache, deferSave: true}));
+      savePlan(project, plan, {policy: policyInfo.policy});
+      print({run: plan.run, handoffs: list}, a.json, r => r.handoffs.map(x => x.handoff).join('\n'));
+      return 0;
+    }
     case 'decide': { const d = decide(project, a); print(d, a.json, r => `${r.id} ${r.level} ${r.status}${r.upgraded.length ? `（升級：${r.upgraded.join('；')}）` : ''}\n${r.instruction}`); return d.level === 'D4' ? 3 : 0; }
-    case 'record': { const r = record(project, a._[0] || fail('record 需要任務 ID')); print(r, a.json, x => `${x.task} → ${x.status}${x.failure ? `（${x.failure}）` : ''}${x.stop ? `\n停止：${x.reason}` : ''}`); return r.stop ? 3 : 0; }
+    case 'record': {
+      if (!a._.length) fail('record 需要任務 ID');
+      if (a._.length === 1) { const r = record(project, a._[0]); print(r, a.json, x => `${x.task} → ${x.status}${x.failure ? `（${x.failure}）` : ''}${x.stop ? `\n停止：${x.reason}` : ''}`); return r.stop ? 3 : 0; }
+      const plan = requireRun(project), {policy} = loadPolicy(project), allDecs = decisionsByTask(project, plan), runCache = createRunCache();
+      const list = a._.map(id => record(project, id, {plan, policy, allDecs, runCache, deferSave: true}));
+      savePlan(project, plan, {policy, decs: allDecs});
+      const anyStop = list.some(x => x.stop);
+      print({run: plan.run, records: list, stop: anyStop}, a.json, r => r.records.map(x => `${x.task} → ${x.status}${x.failure ? `（${x.failure}）` : ''}${x.stop ? `\n停止：${x.reason}` : ''}`).join('\n'));
+      return anyStop ? 3 : 0;
+    }
     case 'packet': { const r = packet(project); print(r, a.json, x => x.packet); return 3; }
     case 'apply-review': { const r = applyReview(project); print(r, a.json, x => [...x.applied, ...x.problems.map(p => `未套用：${p}`), x.next].join('\n')); return 0; }
     default: fail(usage);

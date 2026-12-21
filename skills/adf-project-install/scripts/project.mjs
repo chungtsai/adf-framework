@@ -60,13 +60,16 @@ function snapshot(root) {
   return Object.assign({},...['standards','modules','CLAUDE.md','AGENTS.md','.adf/project.yaml','.adf/templates','.adf/relocations.json','skills-lock.json'].map(p=>files(root,p)));
 }
 function protectedSnapshot(root) {return Object.assign({},...['standards','modules','CLAUDE.md','AGENTS.md'].map(p=>files(root,p)));}
-function skillLocation(root, name) {
+function skillLocation(root, name, rootReal = null) {
   const candidates=['.agents/skills/','.claude/skills/'].map(p=>path.join(root,p,name)).filter(p=>fs.existsSync(p));
   if(!candidates.length) fail(`Missing project skill: ${name}; install with npx skills`);
   const real=candidates.map(p=>fs.realpathSync(p));
-  for(const p of real) if(!p.startsWith(root+path.sep)) fail(`Global/external skill refused: ${name}`);
-  const fingerprints=real.map(p=>files(p,''));
-  if(fingerprints.some(f=>!equal(f,fingerprints[0]))) fail(`Conflicting project skills: ${name}`);
+  const rr=rootReal??fs.realpathSync(root);
+  for(const p of real) if(!p.startsWith(rr+path.sep)) fail(`Global/external skill refused: ${name}`);
+  if(real.length>1) {
+    const fingerprints=real.map(p=>files(p,''));
+    if(fingerprints.some(f=>!equal(f,fingerprints[0]))) fail(`Conflicting project skills: ${name}`);
+  }
   for(const p of real) {
     const release=json(safe(p,'references/release.json'));
     if(release.version!==VERSION) fail(`Incompatible skill version: ${name}`);
@@ -75,18 +78,27 @@ function skillLocation(root, name) {
   }
   return real[0];
 }
-export function resolveResource(root,key) {
+export function resolveResource(root,key,locCache=null) {
   const r=registry.resources[key];if(!r) fail(`Unknown resource: ${key}`);
-  const owner=skillLocation(root,r.skill);const p=safe(owner,r.path);
+  let owner;
+  if(locCache&&locCache.has(r.skill)) owner=locCache.get(r.skill);
+  else { owner=skillLocation(root,r.skill); if(locCache) locCache.set(r.skill,owner); }
+  const p=safe(owner,r.path);
   if(!fs.existsSync(p)) fail(`Missing resource: ${key}`);return p;
 }
 function inventory(root) {
-  const blockers=[], sources={};
+  const blockers=[], sources={}, locations={}, locErr={};
+  const rootReal=fs.realpathSync(root);
   const owners=[...new Set(['adf-project-install',...Object.values(registry.resources).map(r=>r.skill)])];
   // A completed installation requires all 38 skills, not merely resource owners.
   const names=json(path.join(here,'../references/skills.json'));
-  for(const name of [...new Set([...owners,...names])]) try {const p=skillLocation(root,name);sources[name]=files(p,'');} catch(e){blockers.push(e.message);}
-  for(const key of Object.keys(registry.resources)) try {resolveResource(root,key);}catch(e){blockers.push(e.message);}
+  for(const name of [...new Set([...owners,...names])]) try {const p=skillLocation(root,name,rootReal);locations[name]=p;sources[name]=files(p,'');} catch(e){locErr[name]=e.message;blockers.push(e.message);}
+  for(const key of Object.keys(registry.resources)) try {
+    const r=registry.resources[key];
+    if(!locations[r.skill]) fail(locErr[r.skill]||`Missing project skill: ${r.skill}; install with npx skills`);
+    const p=safe(locations[r.skill],r.path);
+    if(!fs.existsSync(p)) fail(`Missing resource: ${key}`);
+  }catch(e){blockers.push(e.message);}
   let lock=null, ref=null;
   try {
     lock=json(safe(root,'skills-lock.json'));
@@ -98,7 +110,7 @@ function inventory(root) {
       if(ref&&entry.ref!==ref) fail(`Mixed npx source refs: ${ref} and ${entry.ref} (${name})`);
       ref=entry.ref;
       if(sources[name]) {
-        const folder=skillLocation(root,name);
+        const folder=locations[name];
         if(skillHash(folder,Object.keys(sources[name]),lock.version)!==entry.computedHash) fail(`Installed skill differs from npx lock: ${name}`);
       }
     }
@@ -294,8 +306,10 @@ if(process.argv[1]&&isMain()) {
     const status=opt('--status'),ref=opt('--ref'),sel={select:opt('--select'),exclude:opt('--exclude'),add:opt('--add'),recommended:flag('--recommended')},dry=flag('--dry-run');
     const [mode,target,arg]=argv;if(!target) fail('Usage: project.mjs CHECK|PLAN|APPLY|VERIFY|RESTORE|resolve|STANDARDS <project> [argument]');
     const root=path.resolve(target);
+    const resolveKeys=argv.slice(2);
+    const resolveMany=()=>{const cache=new Map(),paths={};for(const k of resolveKeys) paths[k]=resolveResource(root,k,cache);return {paths};};
     const picked=mode!=='STANDARDS'?null:arg!==undefined?(Object.values(sel).some(v=>v)?fail('Give pack IDs or selection options, not both'):arg.split(',').map(x=>x.trim()).filter(Boolean)):Object.values(sel).some(v=>v)?standardsSelect(root,sel):null;
-    const result=mode==='STANDARDS'?(!picked?standardsList(root):dry?standardsPreview(root,picked):standardsInstall(root,picked,{status,ref})):mode==='CHECK'?plan(root):mode==='PLAN'?plan(root,arg?json(arg):undefined):mode==='APPLY'?apply(root,json(arg)):mode==='VERIFY'?verify(root):mode==='RESTORE'?restore(root,arg):mode==='resolve'?{path:resolveResource(root,arg)}:fail('Unknown mode');
+    const result=mode==='STANDARDS'?(!picked?standardsList(root):dry?standardsPreview(root,picked):standardsInstall(root,picked,{status,ref})):mode==='CHECK'?plan(root):mode==='PLAN'?plan(root,arg?json(arg):undefined):mode==='APPLY'?apply(root,json(arg)):mode==='VERIFY'?verify(root):mode==='RESTORE'?restore(root,arg):mode==='resolve'?(resolveKeys.length>1?resolveMany():{path:resolveResource(root,arg)}):fail('Unknown mode');
     console.log(JSON.stringify(result,null,2));if(result.blockers?.length) process.exitCode=1;
   }catch(e){console.error(e.message);process.exitCode=1;}
 }

@@ -4,6 +4,10 @@
 
 ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「相信可驗證的證據」。透過分析、規格、標準、設計、開發、測試、比對、Traceability 與 Human Gate，降低 AI 誤解需求與 Legacy 行為的風險。
 
+## v5.13.1 重點
+- 修正版：專案放在經過 symlink 的路徑下（例如 macOS 的 `/var`、`/tmp` 實際是 `/private/var`、`/private/tmp`）時，`project.mjs` 會把專案內的 Skill 誤判為全域而拒絕（`Global/external skill refused`），導致安裝、更新與 `VERIFY` 失敗；`test-archive.mjs restore --to` 指定尚不存在的資料夾時，可能漏掉「不得取回到 Module 內」的檢查。兩者都改為以實際路徑比對。
+- Skill 流程、範本與檢查規則不變；已在 v5.13.0 的專案直接更新。版本說明見 [docs/releases/5.13.md](docs/releases/5.13.md)。
+
 ## v5.13.0 重點
 - **報表「移轉進度」頁**：移轉專案一眼看出整體做到哪裡。總摘要列出移轉完成（有 `module-map.md` 時以地圖中所有移轉作業為分母，含還沒建立 Module 的作業，「不做」不計）、Legacy 行為（`LB-*`）整體涵蓋、高風險涵蓋、通過率、比對 TC 與 `MIGRATION_DEFECT`／`REVIEW_REQUIRED` 數；各 Module 一覽顯示移轉狀態（完成／比對完成／比對中／尚未比對／尚未建立／不做）、涵蓋與比對分類，可依狀態篩選。總覽有摘要卡，Module 詳細有「移轉進度」區塊（未涵蓋的 LB、缺陷 TC），Excel 新增「移轉進度」工作表。數字沿用 `adf-result-comparison` 步驟 5 與 `comparison.md`，不另訂規則；分類統計以 TC 為單位，同一 TC 取最嚴重的分類。
 - **追溯圖可處理上千條關聯**：項目超過 150 個或連結超過 300 條時，點 ID 只畫它的上下游，要畫的範圍超過上限時先不畫圖；新的「查詢清單」可切換需求／規則／情境／測試為主欄、每格最多 5 個 ID、每頁 50 筆，另有「測試 FAIL／BLOCKED」篩選。
@@ -404,9 +408,9 @@ ADF_REF=main; t=$(mktemp -d) && curl -fsSL "https://codeload.github.com/chungtsa
 $r='main'; $t=Join-Path $env:TEMP "adf-$(New-Guid)"; Invoke-WebRequest -UseBasicParsing "https://codeload.github.com/chungtsai/adf-framework/zip/$r" -OutFile "$t.zip"; Expand-Archive "$t.zip" $t; & (Get-ChildItem "$t\*\scripts\install.ps1").FullName; Remove-Item -Recurse -Force $t, "$t.zip"
 ```
 
-`ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.13.0）安裝，才能留下 `skills-lock.json` 來源紀錄。
+`ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.13.1）安裝，才能留下 `skills-lock.json` 來源紀錄。
 
-腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.13.0 全部 38 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
+腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.13.1 全部 38 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
 
 安裝完成後的位置（Claude Code 預設）：
 
