@@ -14,6 +14,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {STAGES, stageState, safeInside, fileAtBase} from './hooks.mjs';
+import {memo} from './run-cache.mjs';
 import {parseYaml, findIds, prefixOf} from './module-check.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -100,7 +101,16 @@ function cells(line) {
 }
 function frontmatter(text) {
   const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
-  return k => fm ? (new RegExp(`^${k}:[ \\t]*(.*?)\\s*(?:#.*)?$`, 'm').exec(fm[1]) || [])[1]?.replace(/^['"]|['"]$/g, '') ?? '' : '';
+  const map = new Map();
+  if (fm) {
+    for (const line of fm[1].split(/\r?\n/)) {
+      const i = line.indexOf(':');
+      if (i <= 0) continue;
+      const k = line.slice(0, i).trim();
+      if (!map.has(k)) map.set(k, line.slice(i + 1).replace(/[ \t]*#.*$/, '').trim().replace(/^['"]|['"]$/g, ''));
+    }
+  }
+  return k => map.get(k) ?? '';
 }
 
 // 讀 heading 之後的第一張表
@@ -277,9 +287,9 @@ export function guidanceChecks({root, moduleDir, manifest, defs = new Map(), git
   const add = (code, file, line, id, message, level = I_CODES[code].level) => findings.push({level, code, file, line: line ?? null, id: id ?? null, message});
   const G = (state, reasons) => ({id: 'G-17', name: '專案導引', state, reasons});
   const wi = manifest?.work_item?.id ?? null, type = manifest?.work_item?.type ?? null, base = gitEnabled ? manifest?.work_item?.base_ref ?? null : null;
-  const cfg = loadGuidance(root);
+  const cfg = memo(cache, 'guidance', root, () => loadGuidance(root));
   const baseText = gitEnabled ? fileAtBase(root, base, GUIDANCE_FILE, cache) : undefined; // 有快取時已由 module-check 的 gitChecks 一併預讀
-  const baseCfg = typeof baseText === 'string' ? parseGuidance(baseText) : null;
+  const baseCfg = typeof baseText === 'string' ? memo(cache, 'guidanceBase', baseText, () => parseGuidance(baseText)) : null;
   const baseActive = baseCfg?.status === 'APPROVED';
 
   // I-06：本次範圍內刪除或弱化導引

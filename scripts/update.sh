@@ -15,7 +15,7 @@ set -euo pipefail
 main() {
 
 REPO="https://github.com/chungtsai/adf-framework"
-VERSION="${ADF_VERSION:-v5.13.0}"
+VERSION="${ADF_VERSION:-v5.13.1}"
 AGENT="${ADF_AGENT:-}"
 PROJECT="."
 COPY_MODE=""   # 空白＝沿用目前安裝方式；copy / link
@@ -169,13 +169,27 @@ for d in .claude/skills .agents/skills; do
 done
 [ -n "$NEW_INST" ] || abort "更新後找不到 adf-project-install"
 say "檢查安裝檔案完整性"
-missing=0; total=0
-while IFS= read -r rel; do
-  total=$((total+1))
-  if [ ! -f "$NEW_INST/$rel" ]; then printf '        缺少：%s/%s\n' "$NEW_INST" "$rel" >&2; missing=$((missing+1))
-  elif ! cmp -s "$SRC/skills/$rel" "$NEW_INST/$rel"; then printf '        內容不同：%s/%s\n' "$NEW_INST" "$rel" >&2; missing=$((missing+1)); fi
-done < <(cd "$SRC/skills" && find . -type f | sed 's|^\./||' | sort)
-[ "$missing" -eq 0 ] || abort "$missing 個檔案缺少或不一致（共 $total 個）"
+VERIFY_OUT="$(node -e '
+const fs=require("fs"),path=require("path");
+const [src,inst]=process.argv.slice(1);
+let total=0,missing=0;
+const walk=(dir,rel)=>{
+  const list=fs.readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
+  for(const e of list){
+    const r=rel?rel+"/"+e.name:e.name, s=path.join(dir,e.name);
+    if(e.isDirectory()){walk(s,r);continue;}
+    if(!e.isFile()) continue;
+    total++;
+    const d=path.join(inst,r);
+    if(!fs.existsSync(d)||!fs.statSync(d).isFile()){process.stderr.write("        缺少："+inst+"/"+r+"\n");missing++;}
+    else if(!fs.readFileSync(s).equals(fs.readFileSync(d))){process.stderr.write("        內容不同："+inst+"/"+r+"\n");missing++;}
+  }
+};
+walk(src,"");
+console.log(total+" "+missing);
+' "$SRC/skills" "$NEW_INST" </dev/null)"
+read -r total missing <<< "$VERIFY_OUT"
+[ "${missing}" -eq 0 ] || abort "${missing} 個檔案缺少或不一致（共 ${total} 個）"
 TOOL="$NEW_INST/adf-project-install/scripts/project.mjs"
 
 # 9. 以新版工具 VERIFY（含 skills-lock.json 來源、雜湊、舊/未知 Skill、專案設定相容性）

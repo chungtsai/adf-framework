@@ -30,10 +30,10 @@ description: 連續自動執行 ADF Stage 的調度者：把 Module 的待辦 St
 
 1. **續跑或建立**：執行 `autopilot status`。有進行中的 run 時從它續跑（不重做已完成或先行完成的任務）；狀態為 `WAITING_REVIEW` 時跳到第 7 步。沒有時執行 `autopilot start --goal "<目標>" --module <id>...`。
 2. **取得任務**：執行 `autopilot next`。`done: true` 時跳到第 8 步；`stop: true`（exit 3）時跳到第 6 步；否則取得最多 `parallel` 個可執行任務（同一個 Module 一次一個）。
-3. **派發**：對每個任務執行 `autopilot handoff <T-id>` 產生交接檔，再派一個子代理，提示只寫：「讀取 `<handoff 路徑>` 並依其完成；回覆只寫『已完成』，結果寫在交接檔尾端的回報區塊。」互不相依的任務並行派發。執行環境不支援子代理時改用第 9 步的序列模式。
-4. **登記**：每個子代理結束後執行 `autopilot record <T-id>`。**只讀工具的 JSON 輸出**，不讀子代理的完整回覆、交接檔內容或 Artifact。
+3. **派發**：對本波次所有任務一次執行 `autopilot handoff <T-1> [T-2 ...]` 批次產生交接檔，再派子代理，提示只寫：「讀取 `<handoff 路徑>` 並依其完成；回覆只寫『已完成』，結果寫在交接檔尾端的回報區塊。」互不相依的任務並行派發。執行環境不支援子代理時改用第 9 步的序列模式。
+4. **登記**：子代理結束後執行 `autopilot record <T-1> [T-2 ...]`（可單筆或批次）。**只讀工具的 JSON 輸出**，不讀子代理的完整回覆、交接檔內容或 Artifact。
 5. **循環**：讀 `.adf/autopilot/runs/<run>/progress.md`（≤40 行），回到第 2 步。`record` 回傳 `stop: true` 時等其他執行中的任務都 `record` 後跳到第 6 步。
-6. **獨立驗收**：派一個沒有參與執行的子代理，提示：「對 run 涉及的每個 Module 執行 `module-check.mjs modules/<id> --gate --no-rerun-hooks --json`，並逐一閱讀 `decisions/<work_item.id>.md` 中 `AUTO` 的 `D2` 決策與其 Evidence；Evidence 不支持決定時以 `autopilot decide` 另登記一筆 `D3`（同一問題，`--conflict`）。回覆 ≤10 行：各 Module 的預檢結論與新增的 DEC。」
+6. **獨立驗收**：先以 `report.mjs <project> --json` 或 `module-check.mjs modules/<id> --gate --no-rerun-hooks --json` 取得各 Module 的唯讀預檢結果；若本次 run 有 `AUTO` 的 `D2` 決策，再派一個沒有參與執行的子代理逐一檢查那些 `D2` 決策與其 Evidence（不支持時以 `autopilot decide` 另登記 `D3`、`--conflict`），回覆 ≤10 行。沒有 `AUTO` `D2` 決策時可省去額外審查子代理。
 7. **批次審查包**：執行 `autopilot packet`，回覆使用者一段摘要（完成、先行、等待決定、待核准 Gate 與各等級決策的數量）與審查包路徑 `.adf/autopilot/runs/<run>/review-packet.md`，然後結束本次執行。使用者回覆後（在檔案填寫 `answers`，或在對話中回覆），把**使用者明確給的答案**逐字填入 `answers`，執行 `autopilot apply-review`，回報結果，再從第 2 步續跑。
 8. **結束**：全部任務完成時，回報各 Module 的狀態，建議使用者執行 `adf-acceptance-checklist`（Human 簽核驗收）後再執行 `adf-development-complete`；兩者不由本 Skill 執行。
 9. **序列模式**（沒有子代理時）：自己依交接檔執行一個任務、填寫回報區塊後 `record`，然後建議使用者清空上下文再輸入 `/adf-autopilot` 續跑；所有狀態都在檔案中，續跑結果相同。

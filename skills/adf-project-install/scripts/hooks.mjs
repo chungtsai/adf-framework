@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {git} from './run-cache.mjs';
+import {git, memo} from './run-cache.mjs';
 import {fileURLToPath} from 'node:url';
 import {tables, parseYaml} from './module-check.mjs';
 import {skillHash} from './project.mjs';
@@ -88,10 +88,11 @@ export function safeInside(root, rel) {
 
 // ---------- 表格 ----------
 function headMap(head, spec) {
-  const names = head.map(norm), pos = {};
+  const names = head.map(norm), pos = {}, used = new Set();
   for (const [k, list] of Object.entries(spec)) {
-    const i = names.findIndex((n, j) => list.map(norm).includes(n) && !Object.values(pos).includes(j));
-    if (i >= 0) pos[k] = i;
+    const want = list.map(norm);
+    const i = names.findIndex((n, j) => !used.has(j) && want.includes(n));
+    if (i >= 0) { pos[k] = i; used.add(i); }
   }
   return pos;
 }
@@ -110,8 +111,16 @@ const REC_HEAD = ['Work Item', 'Hook', '位置', 'Result', 'Commit', '時間', '
 
 function frontmatter(text) {
   const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
-  const get = k => fm && (new RegExp(`^${k}:\\s*(.*?)\\s*$`, 'm').exec(fm[1]) || [])[1]?.replace(/^['"]|['"]$/g, '');
-  return {get};
+  const map = new Map();
+  if (fm) {
+    for (const line of fm[1].split(/\r?\n/)) {
+      const i = line.indexOf(':');
+      if (i <= 0) continue;
+      const k = line.slice(0, i).trim();
+      if (!map.has(k)) map.set(k, line.slice(i + 1).trim().replace(/^['"]|['"]$/g, ''));
+    }
+  }
+  return {get: k => map.get(k)};
 }
 
 /** 指令欄：腳本路徑與固定參數 */
@@ -343,8 +352,9 @@ export function runHooks({project, module, at = null, all = false, completion = 
   // 結案重跑時保留已豁免（WAIVED）的 Hook：豁免由 Human 在 G-13 確認
   const waived = h => commandsOnly && lastRecord(records, wi, h.id)?.result === 'WAIVED';
   const targets = cfg.hooks.filter(h => applies(h, type) && !stageNA(h.position) && !waived(h) && (at ? h.position === at : reached(manifest, h.position, {completion})));
-  const gs = gitState(root, moduleDir);
-  const changed = changedFiles(root, base) || [];
+  const needCmd = targets.some(h => h.type === 'command');
+  const gs = needCmd ? gitState(root, moduleDir) : null;
+  const changed = needCmd ? (changedFiles(root, base) || []) : [];
   for (const h of targets) {
     if (h.type === 'command') {
       const r = execHook(root, moduleDir, h, {wi, type, base, changed, platform});
@@ -422,9 +432,9 @@ export function hookChecks({root, moduleDir, manifest, gate = false, gitEnabled 
   const findings = [], reasons = [];
   const add = (level, code, file, line, id, message) => findings.push({level, code, file, line: line ?? null, id: id ?? null, message});
   const wi = manifest?.work_item?.id ?? null, type = manifest?.work_item?.type ?? null, base = gitEnabled ? manifest?.work_item?.base_ref ?? null : null;
-  const cfg = loadHooks(root);
+  const cfg = memo(cache, 'hooks', root, () => loadHooks(root));
   const baseText = gitEnabled ? fileAtBase(root, base, HOOKS_FILE, cache) : undefined;
-  const baseCfg = typeof baseText === 'string' ? parseHooks(baseText) : null;
+  const baseCfg = typeof baseText === 'string' ? memo(cache, 'hooksBase', baseText, () => parseHooks(baseText)) : null;
   const baseActive = baseCfg?.status === 'APPROVED';
   let rerunResult = null;
 
@@ -523,7 +533,7 @@ export function hookChecks({root, moduleDir, manifest, gate = false, gitEnabled 
 
   // H-12：檢查工具完整性（結案時）
   if (gate) {
-    const ti = toolIntegrity(root);
+    const ti = memo(cache, 'toolIntegrity', root, () => toolIntegrity(root));
     if (ti.state === 'fail') add('ERROR', 'H-12', null, null, null, ti.message);
     else if (ti.state === 'skip') add('INFO', 'H-12', null, null, null, ti.message);
   }

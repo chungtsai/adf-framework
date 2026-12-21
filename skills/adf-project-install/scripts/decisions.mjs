@@ -147,7 +147,10 @@ export function decisionChecks({dir, manifest, defs = new Map(), texts = []}) {
   }
   for (const {file, text} of texts) {
     if (DECISION_FILE.test(path.basename(file)) && file.startsWith(`${DECISIONS_DIR}/`)) continue;
-    String(text).split(/\r?\n/).forEach((l, i) => {
+    const raw = String(text);
+    if (!raw.includes('DEC-')) continue;
+    raw.split(/\r?\n/).forEach((l, i) => {
+      if (!l.includes('DEC-')) return;
       for (const ref of new Set(l.match(DEC_REF) || [])) if (!all.has(ref)) add('P-02', file, i + 1, ref, `引用的 ${ref} 不存在於 ${DECISIONS_DIR}/decisions-*.md`);
     });
   }
@@ -204,19 +207,32 @@ export function appendDecision(dir, workItemId, v) {
 
 /** 更新既有的一列（依 ID，搜尋 Module 內所有決策檔）。patch 為 {key: value}。回傳更新後的值或 null */
 export function updateDecision(dir, id, patch) {
+  return updateDecisions(dir, [{id, patch}]).get(id) ?? null;
+}
+
+/** 批次更新多列（單次讀取與寫回各決策檔）。updates 為 [{id, patch}]。回傳 Map(id → 更新後的值) */
+export function updateDecisions(dir, updates) {
+  const results = new Map();
+  if (!updates?.length) return results;
+  const byId = new Map();
+  for (const u of updates) byId.set(u.id, u.patch);
   for (const {file, text, parsed} of readDecisionFiles(dir)) {
-    const r = parsed.rows.find(x => x.v.id === id);
-    if (!r) continue;
-    const lines = text.split('\n');
-    const c = [...r.cells];
-    for (const [k, val] of Object.entries(patch)) {
-      const at = parsed.pos[k];
-      if (at !== undefined) c[at] = val;
+    let lines = null;
+    for (const r of parsed.rows) {
+      const patch = byId.get(r.v.id);
+      if (!patch) continue;
+      if (!lines) lines = text.split('\n');
+      const c = [...r.cells];
+      for (const [k, val] of Object.entries(patch)) {
+        const at = parsed.pos[k];
+        if (at !== undefined) c[at] = val;
+      }
+      lines[r.line - 1] = `| ${c.map(escapeCell).join(' | ')} |`;
+      results.set(r.v.id, {...r.v, ...patch});
+      byId.delete(r.v.id);
     }
-    lines[r.line - 1] = `| ${c.map(escapeCell).join(' | ')} |`;
-    fs.writeFileSync(path.join(dir, file), lines.join('\n'));
-    const v = {...r.v, ...patch};
-    return v;
+    if (lines) fs.writeFileSync(path.join(dir, file), lines.join('\n'));
+    if (!byId.size) break;
   }
-  return null;
+  return results;
 }

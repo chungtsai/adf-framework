@@ -46,8 +46,7 @@ const SCRIPT = `import fs from 'node:fs';
 const mode = process.argv[2] || 'ok';
 if (process.env.ADF_RESULT && mode !== 'nojson') fs.writeFileSync(process.env.ADF_RESULT, JSON.stringify({format: 1, summary: '假檢查', findings: mode === 'fail' || mode === 'okfind' ? [{rule: 'DEV-X-001-R1', file: 'a.java', line: 3, message: '違規'}] : []}));
 if (mode === 'env') fs.writeFileSync('env.json', JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('ADF_')))));
-if (mode === 'sleep') { const end = Date.now() + 5000; while (Date.now() < end); }
-process.exit({ok: 0, okfind: 0, nojson: 0, env: 0, fail: 1, crash: 2}[mode] ?? 0);
+if (mode === 'sleep') { setTimeout(() => {}, 5000); } else process.exit({ok: 0, okfind: 0, nojson: 0, env: 0, fail: 1, crash: 2}[mode] ?? 0);
 `;
 
 function project(t, {rows = [], status = 'APPROVED', m = {}} = {}) {

@@ -148,6 +148,16 @@ test('--dry-run（planArchive）不寫檔；封存後檔案移除、留下紀錄
   assert.throws(() => restoreArchive({project: root, module: 'modules/account', workItem: 'WI-009'}), /沒有 WI-009/);
 });
 
+test('專案經過 symlink 路徑開啟（macOS /var → /private/var）時，仍不得取回到 Module 內尚未存在的資料夾', t => {
+  const {root} = setup(t);
+  applyArchive(planArchive({project: root, module: 'modules/account'}), {project: root});
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'adf-link-'));
+  t.after(() => fs.rmSync(base, {recursive: true, force: true}));
+  fs.symlinkSync(path.dirname(root), path.join(base, 'tmp'), 'dir');
+  const viaLink = path.join(base, 'tmp', path.basename(root));
+  assert.throws(() => restoreArchive({project: viaLink, module: 'modules/account', workItem: 'WI-001', to: path.join(viaLink, 'modules/account/new/x')}), /不得取回到 Module/);
+});
+
 test('安全檢查：未提交、提交後又修改、仍被本次報告引用時整批不刪', t => {
   const uncommitted = setup(t, {commitOld: false});
   const p1 = planArchive({project: uncommitted.root, module: 'modules/account'});

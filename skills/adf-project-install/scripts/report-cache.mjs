@@ -16,7 +16,7 @@ import {fileURLToPath} from 'node:url';
 import {parseYaml} from './module-check.mjs';
 import {readModuleLinks} from './module-links.mjs';
 import {loadHooks, changedFiles} from './hooks.mjs';
-import {git, memo} from './run-cache.mjs';
+import {git, memo, prefetchExists, realpath} from './run-cache.mjs';
 
 export const CACHE_FORMAT = 1;
 export const CACHE_DIR = '.adf/reports/cache';
@@ -70,7 +70,7 @@ export function openReportCache(project, {codeId, git: gitEnabled = true, allIds
   const stats = {reused: 0, computed: 0, reasons: {}};
 
   // 全域輸入
-  const hooks = loadHooks(root);
+  const hooks = memo(runCache, 'hooks', root, () => loadHooks(root));
   const top = gitEnabled ? git(root, ['rev-parse', '--show-toplevel'], runCache)?.trim() || null : null;
   // Hook 生效但沒有版控資訊時，Hook 腳本是否存在等專案層狀態無法判斷：不沿用
   const usable = !(hooks.active && !top);
@@ -86,20 +86,26 @@ export function openReportCache(project, {codeId, git: gitEnabled = true, allIds
     standards: dirSig(path.join(root, 'standards')), lock: fileSig(path.join(root, 'skills-lock.json')), glossary: fileSig(path.join(root, 'glossary.md')), moduleMap: fileSig(path.join(root, 'module-map.md')), hookGit,
   });
 
-  // 每個 Module 的資料夾特徵與 Module Links（解析一次，所有 Module 共用）
-  const dirSigs = new Map(), links = new Map();
+  // 每個 Module 的資料夾特徵、Module Links 與反向 incoming map（解析一次，所有 Module 共用，O(N*L)）
+  const dirSigs = new Map(), links = new Map(), incomingByTarget = new Map(), baseById = new Map();
   for (const id of allIds) {
     const d = path.join(modulesDir, id);
     dirSigs.set(id, dirSig(d));
-    let ls = null;
-    try { ls = readModuleLinks(d); } catch { ls = null; }
-    links.set(id, ls?.links || []);
+    const ls = memo(runCache, 'links', d, () => { try { return readModuleLinks(d); } catch { return null; } });
+    const list = ls?.links || [];
+    links.set(id, list);
+    for (const l of list) {
+      if (!l.target || l.target === id) continue;
+      let arr = incomingByTarget.get(l.target);
+      if (!arr) { arr = []; incomingByTarget.set(l.target, arr); }
+      arr.push([id, l]);
+    }
   }
   // HEAD 時各 Module 資料夾的 tree（一次列出 modules/）
   const trees = new Map();
   if (top) {
     let rel = null;
-    try { rel = toPosix(path.relative(fs.realpathSync(top), fs.realpathSync(modulesDir))); } catch { rel = null; }
+    try { rel = toPosix(path.relative(realpath(top, runCache), realpath(modulesDir, runCache))); } catch { rel = null; }
     if (rel !== null && !rel.startsWith('..')) {
       for (const line of (git(top, ['ls-tree', 'HEAD', '--', rel ? `${rel}/` : '.'], runCache) || '').split('\n')) {
         const m = /^\d+ tree ([0-9a-f]+)\t(.+)$/.exec(line);
@@ -109,17 +115,25 @@ export function openReportCache(project, {codeId, git: gitEnabled = true, allIds
   }
 
   const baseOf = id => {
+    if (baseById.has(id)) return baseById.get(id);
+    let base = null;
     try {
-      const m = parseYaml(fs.readFileSync(path.join(modulesDir, id, 'manifest.yaml'), 'utf8').replace(/^﻿/, ''));
+      const m = parseYaml(fs.readFileSync(path.join(modulesDir, id, 'manifest.yaml'), 'utf8').replace(/^\uFEFF/, ''));
       const b = m?.work_item?.base_ref;
-      return b === null || b === undefined || b === '' ? null : String(b);
-    } catch { return null; }
+      base = b === null || b === undefined || b === '' ? null : String(b);
+    } catch { base = null; }
+    baseById.set(id, base);
+    return base;
   };
+  if (top) {
+    const specs = [];
+    for (const id of allIds) { const b = baseOf(id); if (b) specs.push(`${b}^{commit}`); }
+    prefetchExists(top, specs, runCache);
+  }
   const keyOf = id => {
     const own = links.get(id) || [];
     const targets = [...new Set(own.map(l => l.target).filter(Boolean))].sort().map(t => [t, dirSigs.get(t) ?? null]);
-    const incoming = [];
-    for (const [other, ls] of links) if (other !== id) for (const l of ls) if (l.target === id) incoming.push([other, l]);
+    const incoming = incomingByTarget.get(id) || [];
     let vcs = null;
     if (top) {
       const base = baseOf(id);
@@ -150,7 +164,10 @@ export function openReportCache(project, {codeId, git: gitEnabled = true, allIds
       if (Object.entries(e.files || {}).some(([p, s]) => fileSig(path.join(root, p)) !== s)) return miss(id, 'evidence');
       stats.reused++;
       entries[id] = e;
-      const r = JSON.parse(JSON.stringify(e.report));
+      const src = e.report;
+      const r = src.links?.links
+        ? {...src, links: {...src.links, links: src.links.links.map(l => ({...l}))}}
+        : {...src};
       Object.defineProperty(r, 'changed', {value: e.changed || {}, enumerable: false});
       return r;
     },
@@ -158,14 +175,14 @@ export function openReportCache(project, {codeId, git: gitEnabled = true, allIds
     put(id, report, touched = []) {
       if (!usable) return;
       let realRoot = root;
-      try { realRoot = fs.realpathSync(root); } catch { /* 沿用 */ }
+      try { realRoot = realpath(root, runCache); } catch { /* 沿用 */ }
       const own = path.join(realRoot, 'modules', id) + path.sep, files = {};
       for (const p of touched) {
         const rel = path.relative(realRoot, p);
         if (rel.startsWith('..') || path.isAbsolute(rel) || p.startsWith(own)) continue;
         files[toPosix(rel)] = fileSig(p);
       }
-      entries[id] = {key: key(id), files, changed: report.changed || {}, report: JSON.parse(JSON.stringify(report))};
+      entries[id] = {key: key(id), files, changed: report.changed || {}, report};
     },
     /** 寫回快取：只保留這次有計算或沿用的 Module，加上沒有在這次範圍內、仍存在的舊項目 */
     save() {

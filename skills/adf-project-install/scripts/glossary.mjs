@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {memo} from './run-cache.mjs';
 
 export const GLOSSARY_FILE = 'glossary.md';
 export const TERM_SECTION = '## 術語';
@@ -146,17 +147,18 @@ const wordRe = w => (/^[\x20-\x7E]+$/.test(w) ? new RegExp(`(?<![A-Za-z0-9_])${e
  * defs：module-check 的 ID 定義；texts：本 Module 的 Artifact [{file, text}]。
  * 回傳 {findings, gate}；專案沒有 glossary.md 時 gate 為 NOT_APPLICABLE。
  */
-export function glossaryChecks({root, module, manifest, modules = null, defs = new Map(), texts = []}) {
+export function glossaryChecks({root, module, manifest, modules = null, defs = new Map(), texts = [], cache}) {
   const findings = [];
   const add = (code, file, line, id, message) => findings.push({level: U_CODES[code].level, code, file, line: line ?? null, id: id ?? null, message});
-  const g = readGlossary(root);
+  const g = memo(cache, 'glossary', root, () => readGlossary(root));
   if (!g) return {findings, gate: {id: 'G-16', name: '通用語言（glossary.md）', state: 'NOT_APPLICABLE', reasons: ['專案根目錄沒有 glossary.md；由 adf-feature-init 依範本 template/glossary.md 建立後，每個 Work Item 都要記錄']}};
   const F = GLOSSARY_FILE;
   for (const p of g.problems) add('U-01', F, p.line, p.term, p.message);
 
   // U-02：Module 與來源 ID
+  const moduleSet = modules ? memo(cache, 'moduleSet', modules.join('\0'), () => new Set(modules)) : null;
   for (const t of g.terms) {
-    if (modules) for (const m of t.moduleList) if (m !== ALL_MODULES && !modules.includes(m)) add('U-02', F, t.line, t.term, `術語「${t.term}」的 Module「${m}」不存在於 modules/`);
+    if (moduleSet) for (const m of t.moduleList) if (m !== ALL_MODULES && !moduleSet.has(m)) add('U-02', F, t.line, t.term, `術語「${t.term}」的 Module「${m}」不存在於 modules/`);
     for (const s of sourceRefs(t)) {
       if (s.module !== module) continue; // 其他 Module 的來源 ID 由該 Module 的檢查回報
       const d = defs.get(s.id);
@@ -166,31 +168,45 @@ export function glossaryChecks({root, module, manifest, modules = null, defs = n
   }
 
   // U-06：同一個說法對應兩個術語
-  const owner = new Map();
-  for (const t of g.terms) {
-    if (t.status === 'DEPRECATED') continue;
-    for (const w of new Set([t.term, ...t.synonymList, ...t.avoidList].map(norm).filter(Boolean))) {
-      const o = owner.get(w);
-      if (o && o.term !== t.term) add('U-06', F, t.line, t.term, `「${w}」同時屬於術語「${o.term}」（第 ${o.line} 行）與「${t.term}」；一個說法只能對應一個概念`);
-      else owner.set(w, t);
+  const u06 = memo(cache, 'glossaryU06', root, () => {
+    const out = [], owner = new Map();
+    for (const t of g.terms) {
+      if (t.status === 'DEPRECATED') continue;
+      for (const w of new Set([t.term, ...t.synonymList, ...t.avoidList].map(norm).filter(Boolean))) {
+        const o = owner.get(w);
+        if (o && o.term !== t.term) out.push([t.line, t.term, `「${w}」同時屬於術語「${o.term}」（第 ${o.line} 行）與「${t.term}」；一個說法只能對應一個概念`]);
+        else owner.set(w, t);
+      }
     }
-  }
+    return out;
+  });
+  for (const [line, term, msg] of u06) add('U-06', F, line, term, msg);
 
   // U-03：本 Module 的 Artifact 使用避免的說法（APPROVED 術語的「避免使用」、DEPRECATED 術語本身）
-  const banned = [];
-  for (const t of termsFor(g, module, {withDeprecated: true})) {
-    if (t.status === 'APPROVED') for (const w of t.avoidList) banned.push({word: w, re: wordRe(w), use: t.term, keep: wordRe(t.term)});
-    if (t.status === 'DEPRECATED') banned.push({word: t.term, re: wordRe(t.term), use: null, why: t.definition});
-  }
-  if (banned.length) for (const {file, text} of texts) {
+  const bannedKey = `${root}\0${module}`;
+  const {banned, preRe} = memo(cache, 'glossaryBanned', bannedKey, () => {
+    const list = [];
+    for (const t of termsFor(g, module, {withDeprecated: true})) {
+      if (t.status === 'APPROVED') for (const w of t.avoidList) list.push({word: w, re: wordRe(w), use: t.term, keep: wordRe(t.term)});
+      if (t.status === 'DEPRECATED') list.push({word: t.term, re: wordRe(t.term), use: null, why: t.definition});
+    }
+    const re = list.length ? new RegExp(list.map(b => escapeRe(b.word)).join('|'), 'i') : null;
+    return {banned: list, preRe: re};
+  });
+  if (preRe) for (const {file, text} of texts) {
+    const raw = String(text);
+    if (!preRe.test(raw)) continue;
     const reported = new Set();
-    String(text).split(/\r?\n/).forEach((l, i) => {
+    const lines = raw.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (!l || !preRe.test(l)) continue;
       for (const b of banned) {
         if (reported.has(b.word) || !b.re.test(l) || (b.keep && b.keep.test(l))) continue; // 同一行同時寫出標準術語時視為說明對照
         reported.add(b.word);
         add('U-03', file, i + 1, b.word, b.use ? `使用了「${b.word}」，通用語言規定改用「${b.use}」` : `「${b.word}」已 DEPRECATED：${b.why || '請改用定義中指定的術語'}`);
       }
-    });
+    }
   }
 
   // U-04／U-05：本次 Work Item 的紀錄
@@ -198,9 +214,10 @@ export function glossaryChecks({root, module, manifest, modules = null, defs = n
   let gate = {id: 'G-16', name: '通用語言（glossary.md）', state: 'PASS', reasons: []};
   if (wi) {
     const mine = g.changes.filter(c => c.workItem === wi);
-    const draft = g.terms.filter(t => t.workItem === wi && t.status === 'DRAFT').map(t => t.term);
+    const draftTerms = g.terms.filter(t => t.workItem === wi && t.status === 'DRAFT');
+    const draft = draftTerms.map(t => t.term);
     if (!mine.length) add('U-04', F, null, wi, `沒有 ${wi} 的變更紀錄；分析或修改 Artifact 時同步更新術語，沒有新增或修改術語也要記一列「NONE」`);
-    for (const t of draft) add('U-05', F, g.terms.find(x => x.term === t).line, t, `術語「${t}」由 ${wi} 新增或修改，仍為 DRAFT，需 Human 確認後改為 APPROVED`);
+    for (const t of draftTerms) add('U-05', F, t.line, t.term, `術語「${t.term}」由 ${wi} 新增或修改，仍為 DRAFT，需 Human 確認後改為 APPROVED`);
     const list = a => a.slice(0, 20).join('、') + (a.length > 20 ? ` 等 ${a.length} 項` : '');
     if (!mine.length) gate = {...gate, state: 'BLOCKED', reasons: [`${F} 沒有 ${wi} 的變更紀錄（每個 Work Item 都要記錄；沒有新增或修改術語時記「NONE」）`]};
     else if (draft.length) gate = {...gate, state: 'HUMAN', reasons: [`本次新增或修改、尚未確認的術語：${list(draft)}；請 Human 確認定義後改為 APPROVED`]};
