@@ -53,15 +53,77 @@ export function git(cwd, args, cache) {
 
 // 同一個 repo 內的資料夾沿用已查到的 top（中間沒有其他 .git 才沿用）
 function showToplevel(cwd, cache) {
-  let real = null;
-  try { real = fs.realpathSync(cwd); } catch { /* 交給 git 回報 */ }
-  if (real) for (const t of cache.tops) if (inside(real, t.real) && !nestedRepo(real, t.real)) { cache.stats.hit++; return t.out; }
   const k = `${cwd}\0rev-parse\0--show-toplevel`;
   if (cache.git.has(k)) { cache.stats.hit++; return cache.git.get(k); }
+  let real = null;
+  try { real = realpath(cwd, cache); } catch { /* 交給 git 回報 */ }
+  if (real) for (const t of cache.tops) if (inside(real, t.real) && !nestedRepo(real, t.real)) { cache.stats.hit++; cache.git.set(k, t.out); return t.out; }
   const out = spawnGit(cwd, ['rev-parse', '--show-toplevel'], cache);
   cache.git.set(k, out);
-  if (out) { try { cache.tops.push({real: fs.realpathSync(out.trim()), out}); } catch { /* 略過 */ } }
+  if (out) { try { cache.tops.push({real: realpath(out.trim(), cache), out}); } catch { /* 略過 */ } }
   return out;
+}
+
+/** 快取 fs.realpathSync；cache 為 undefined 時直接執行 */
+export function realpath(p, cache) {
+  if (!cache) return fs.realpathSync(p);
+  return memo(cache, 'realpath', p, () => fs.realpathSync(p));
+}
+
+/**
+ * 預先以一次 `git cat-file --batch-check` 檢查多個 `<object>` 是否存在，
+ * 存成與 `git cat-file -e <spec>` 相同的快取結果（存在為 ''，不存在／有歧義為 null）。
+ */
+export function prefetchExists(top, specs, cache) {
+  if (!cache) return;
+  const todo = [...new Set(specs)].filter(s => s && !s.includes('\n') && !cache.git.has(`${top}\0cat-file\0-e\0${s}`));
+  if (!todo.length) return;
+  const out = spawnGit(top, ['cat-file', '--batch-check=%(objecttype)'], cache, Buffer.from(`${todo.join('\n')}\n`, 'utf8'));
+  if (!out) return;
+  const lines = out.toString('utf8').split('\n');
+  for (let i = 0; i < todo.length; i++) {
+    const line = lines[i];
+    if (line === undefined || line === '') return; // 輸出異常：其餘交給逐一執行
+    const k = `${top}\0cat-file\0-e\0${todo[i]}`;
+    if (line.endsWith(' missing') || line.endsWith(' ambiguous')) cache.git.set(k, null);
+    else if (/^(blob|tree|commit|tag)$/.test(line)) cache.git.set(k, '');
+    else return;
+  }
+}
+
+/**
+ * 預先以一次 `git log` 取得 modulesRel 底下所有 `<module>/manifest.yaml` 的 commit 歷史（由新到舊），
+ * 存成與 `git log --format=%H -- <relFile>` 相同的快取結果。knownRelPaths 為已知存在於磁碟的 manifest.yaml 相對路徑陣列。
+ */
+export function prefetchManifestLogs(top, modulesRel, cache, knownRelPaths = []) {
+  if (!cache) return;
+  const key = `${top}\0${modulesRel}`;
+  memo(cache, 'manifestLogs', key, () => {
+    const args = ['-c', 'core.quotePath=false', 'log', '-m', '--name-only', '--format=ADF_COMMIT:%H', '--', modulesRel || '.'];
+    const out = spawnGit(top, args, cache);
+    if (out === null) return false;
+    const prefix = modulesRel ? `${modulesRel}/` : '';
+    const map = new Map();
+    for (const rel of knownRelPaths) map.set(rel, []);
+    let cur = null;
+    for (const raw of out.split('\n')) {
+      const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
+      if (!line) continue;
+      if (line.startsWith('ADF_COMMIT:')) { cur = line.slice(11); continue; }
+      if (!cur || !line.endsWith('/manifest.yaml')) continue;
+      if (prefix && !line.startsWith(prefix)) continue;
+      const rest = prefix ? line.slice(prefix.length) : line;
+      if (rest.indexOf('/') !== rest.lastIndexOf('/')) continue; // 只處理 <module>/manifest.yaml 一層
+      let arr = map.get(line);
+      if (!arr) { arr = []; map.set(line, arr); }
+      if (arr[arr.length - 1] !== cur) arr.push(cur);
+    }
+    for (const [rel, commits] of map) {
+      const k = `${top}\0log\0--format=%H\0--\0${rel}`;
+      if (!cache.git.has(k)) cache.git.set(k, commits.length ? `${commits.join('\n')}\n` : '');
+    }
+    return true;
+  });
 }
 
 /**

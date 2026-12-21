@@ -152,13 +152,20 @@ export function readMap(root) {
 
 // ---------- 範圍比對 ----------
 const escapeRe = s => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+const scopeMatcherCache = new Map();
 function scopeMatcher(item) {
+  let fn = scopeMatcherCache.get(item);
+  if (fn) return fn;
   if (/[*]/.test(item)) {
     const re = new RegExp('^' + escapeRe(item).replace(/\*\*\//g, '\u0000').replace(/\*\*/g, '\u0001').replace(/\*/g, '[^/]*').replace(/\u0000/g, '(?:.*/)?').replace(/\u0001/g, '.*') + '$');
-    return p => re.test(p);
+    fn = p => re.test(p);
+  } else {
+    const dir = item.replace(/\/+$/, '');
+    const prefix = dir + '/';
+    fn = p => p === dir || p.startsWith(prefix);
   }
-  const dir = item.replace(/\/+$/, '');
-  return p => p === dir || p.startsWith(dir + '/');
+  scopeMatcherCache.set(item, fn);
+  return fn;
 }
 /** 路徑是否在範圍清單內 */
 export const inScope = (p, items) => items.some(i => scopeMatcher(i)(p));
@@ -269,9 +276,11 @@ export function scanProject(root, {legacy = null, limit = MAX_FILES} = {}) {
   const mdir = path.join(root, 'modules');
   const modules = fs.existsSync(mdir) ? fs.readdirSync(mdir, {withFileTypes: true}).filter(e => e.isDirectory() && fs.existsSync(path.join(mdir, e.name, 'manifest.yaml'))).map(e => e.name).sort() : [];
   const {files, truncated} = walk(root, limit);
-  const text = new Map();
+  const fileSet = new Set(files);
+  const text = new Map(), tableCache = new Map();
   const get = rel => { if (!text.has(rel)) text.set(rel, readSmall(root, rel)); return text.get(rel); };
-  const entries = [], includedBy = new Map(), menus = [];
+  const getTables = rel => { if (!tableCache.has(rel)) tableCache.set(rel, tablesIn(get(rel))); return tableCache.get(rel); };
+  const entries = [], includedBy = new Map(), includesOf = new Map(), menus = [];
   const tech = new Set();
   for (const rel of files) {
     const ext = path.extname(rel).slice(1).toLowerCase();
@@ -282,16 +291,23 @@ export function scanProject(root, {legacy = null, limit = MAX_FILES} = {}) {
     else if (ext === 'jsx' || ext === 'tsx') tech.add('React');
     else if (ext === 'java' || ext === 'kt') tech.add('Java');
     else if (ext === 'cs') tech.add('.NET');
-    if (PAGE_EXT.test(rel) || /\.(inc|jspf|ascx)$/i.test(rel)) for (const inc of includesIn(get(rel), rel)) { if (!includedBy.has(inc)) includedBy.set(inc, new Set()); includedBy.get(inc).add(rel); }
+    if (PAGE_EXT.test(rel) || /\.(inc|jspf|ascx)$/i.test(rel)) {
+      const incs = includesIn(get(rel), rel);
+      if (incs.length) {
+        includesOf.set(rel, incs);
+        for (const inc of incs) { if (!includedBy.has(inc)) includedBy.set(inc, new Set()); includedBy.get(inc).add(rel); }
+      }
+    }
     if (MENU_NAME.test(path.basename(rel)) && /\.(xml|json|js|mjs|ts|ya?ml|properties|inc|asp|jsp|html?)$/i.test(rel)) menus.push(rel);
   }
+  const entryPaths = new Set();
   for (const rel of files) {
-    if (PAGE_EXT.test(rel)) { if (!includedBy.has(rel)) entries.push({path: rel, kind: 'page'}); }
-    else if (VIEW_EXT.test(rel) && rel.split('/').slice(0, -1).some(s => /^(views|pages|screens)$/i.test(s))) entries.push({path: rel, kind: 'view'});
-    else if (/\.(java|kt|cs)$/i.test(rel)) { const t = get(rel); if (isController(rel, t)) { tech.add('API'); entries.push({path: rel, kind: 'api', routes: routesIn(t)}); } }
+    if (PAGE_EXT.test(rel)) { if (!includedBy.has(rel)) { entries.push({path: rel, kind: 'page'}); entryPaths.add(rel); } }
+    else if (VIEW_EXT.test(rel) && rel.split('/').slice(0, -1).some(s => /^(views|pages|screens)$/i.test(s))) { entries.push({path: rel, kind: 'view'}); entryPaths.add(rel); }
+    else if (/\.(java|kt|cs)$/i.test(rel)) { const t = get(rel); if (isController(rel, t)) { tech.add('API'); entries.push({path: rel, kind: 'api', routes: routesIn(t)}); entryPaths.add(rel); } }
   }
   // 選單：入口檔名出現在選單檔的第一行即為依據
-  const menuLines = menus.filter(m => !entries.some(e => e.path === m)).map(m => ({file: m, lines: get(m).split(/\r?\n/)}));
+  const menuLines = menus.filter(m => !entryPaths.has(m)).map(m => ({file: m, lines: get(m).split(/\r?\n/)}));
   const baseCount = new Map();
   for (const e of entries) { const b = path.basename(e.path).toLowerCase(); baseCount.set(b, (baseCount.get(b) || 0) + 1); }
   for (const e of entries) {
@@ -305,9 +321,10 @@ export function scanProject(root, {legacy = null, limit = MAX_FILES} = {}) {
     }
     found: for (const needle of needles) {
       const re = new RegExp(`(?<![\\w.-])${escapeRe(needle)}(?![\\w-])`, e.kind === 'page' ? 'i' : '');
-      for (const m of menuLines) {
+      for (let mi = 0; mi < menuLines.length; mi++) {
+        const m = menuLines[mi];
         const i = m.lines.findIndex(l => re.test(l));
-        if (i >= 0) { e.menu = `${m.file}:${i + 1}`; e.menuOrder = menuLines.indexOf(m) * 1e6 + i; e.label = menuLabel(m.lines[i]); break found; }
+        if (i >= 0) { e.menu = `${m.file}:${i + 1}`; e.menuOrder = mi * 1e6 + i; e.label = menuLabel(m.lines[i]); break found; }
       }
     }
   }
@@ -321,16 +338,17 @@ export function scanProject(root, {legacy = null, limit = MAX_FILES} = {}) {
   }
   for (const e of entries) {
     const tabs = new Set(), related = new Set([e.path]);
-    if (e.kind === 'page') for (const [inc, by] of includedBy) if (by.has(e.path) && by.size < 3) related.add(inc);
+    const incs = includesOf.get(e.path) || [];
+    if (e.kind === 'page') for (const inc of incs) if ((includedBy.get(inc)?.size || 0) < 3) related.add(inc);
     if (e.kind !== 'page') for (const r of byStem.get(stemOf(e.path, e.kind).toLowerCase()) || []) related.add(r);
-    for (const r of related) for (const t of tablesIn(get(r))) tabs.add(t);
+    for (const r of related) for (const t of getTables(r)) tabs.add(t);
     e.tables = [...tabs].sort();
     e.legacy = legacyOf(e.path, legacy);
     e.domain = domainOf(e.path);
     e.stem = stemOf(e.path, e.kind);
-    e.includes = [...includedBy].filter(([, by]) => by.has(e.path)).map(([inc]) => inc);
+    e.includes = incs;
   }
-  const shared = [...includedBy].filter(([inc, by]) => by.size >= 3 && files.includes(inc)).map(([inc, by]) => ({path: inc, by: by.size})).sort((a, b) => b.by - a.by || a.path.localeCompare(b.path));
+  const shared = [...includedBy].filter(([inc, by]) => by.size >= 3 && fileSet.has(inc)).map(([inc, by]) => ({path: inc, by: by.size})).sort((a, b) => b.by - a.by || a.path.localeCompare(b.path));
   const hasMenu = entries.some(e => e.menu);
   const sourceFiles = files.filter(f => !/\.(json|ya?ml|properties|xml|html?)$/i.test(f) || PAGE_EXT.test(f));
   const state = modules.length ? 'C' : (entries.length || sourceFiles.length ? 'B' : 'A');
@@ -358,8 +376,11 @@ export function candidates(scan, strategy = 'S1', {features = null} = {}) {
   const menuOnly = scan.hasMenu;
   const unassigned = [];
   const groups = new Map();
+  const menuPageKeys = new Set();
+  for (const o of scan.entries) if (o.menu && o.kind === 'page') menuPageKeys.add(`${o.stem}\0${path.dirname(o.path)}`);
+  const sharedSet = new Set(scan.shared.map(s => s.path));
   for (const e of scan.entries) {
-    if (menuOnly && e.kind === 'page' && !e.menu && !scan.entries.some(o => o.menu && o.kind === 'page' && o.stem === e.stem && path.dirname(o.path) === path.dirname(e.path))) { unassigned.push({scope: e.path, reason: '沒有選單入口（可能是管理員工具、彈出視窗或已停用）', action: ''}); continue; }
+    if (menuOnly && e.kind === 'page' && !e.menu && !menuPageKeys.has(`${e.stem}\0${path.dirname(e.path)}`)) { unassigned.push({scope: e.path, reason: '沒有選單入口（可能是管理員工具、彈出視窗或已停用）', action: ''}); continue; }
     let key;
     if (strategy === 'S2') key = e.domain || kebab(e.stem);
     else if (strategy === 'S3') key = posix(path.dirname(e.path)).split('/').filter(s => !GENERIC.has(s.toLowerCase())).slice(-2).map(kebab).join('-') || kebab(path.dirname(e.path)) || 'root';
@@ -381,7 +402,7 @@ export function candidates(scan, strategy = 'S1', {features = null} = {}) {
     const menu = es.filter(e => e.menu).map(e => e.menu);
     const routes = [...new Set(es.flatMap(e => e.routes || []))];
     const evidence = [...menu.slice(0, 2), ...routes.slice(0, 2).map(r => `route ${r}`)].join('；') || es.slice(0, 2).map(e => e.path).join('、');
-    const deps = scan.shared.length && strategy !== 'S3' && es.some(e => e.includes.some(i => scan.shared.some(s => s.path === i))) ? ['common'] : [];
+    const deps = scan.shared.length && strategy !== 'S3' && es.some(e => e.includes.some(i => sharedSet.has(i))) ? ['common'] : [];
     out.push({module: key, name: label || `待確認（${key}）`, scope: es.map(e => e.path), scenario, priority: null, deps, evidence, entries: es, tables: [...new Set(es.flatMap(e => e.tables))].sort(), notes, order: Math.min(...es.map(e => e.menuOrder ?? Infinity))});
   }
   const rest = out.filter(c => c.module !== 'common').sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.module.localeCompare(b.module));
@@ -394,12 +415,22 @@ export function candidates(scan, strategy = 'S1', {features = null} = {}) {
 /** 粒度提示：[{module, kind: 'large'|'small', message}] */
 export function granularity(list, limits = DEFAULT_LIMITS) {
   const out = [];
-  for (const c of list) {
+  const tableSets = list.map(c => new Set(c.tables || []));
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
     const n = c.entries?.length ?? 0, t = c.tables?.length ?? 0;
     if (n > limits.max_entries) out.push({module: c.module, kind: 'large', message: `${c.module} 有 ${n} 個入口（上限 ${limits.max_entries}），可能過大：同一時間只能有一個 Work Item，建議依作業拆開`});
     else if (t > limits.max_tables) out.push({module: c.module, kind: 'large', message: `${c.module} 使用 ${t} 張資料表（上限 ${limits.max_tables}），可能過大，建議確認是否包含多個作業`});
     if (n === 1 && t && !c.entries[0]?.menu) {
-      const twin = list.find(o => o !== c && (o.entries?.length ?? 0) > 0 && c.tables.every(x => o.tables.includes(x)) && (o.entries[0]?.domain ?? '') === (c.entries[0]?.domain ?? ''));
+      const dom = c.entries[0]?.domain ?? '';
+      let twin = null;
+      for (let j = 0; j < list.length; j++) {
+        if (j === i) continue;
+        const o = list[j];
+        if ((o.entries?.length ?? 0) === 0 || (o.entries[0]?.domain ?? '') !== dom) continue;
+        const ts = tableSets[j];
+        if (c.tables.every(x => ts.has(x))) { twin = o; break; }
+      }
       if (twin) out.push({module: c.module, kind: 'small', message: `${c.module} 只有 1 個入口，資料表（${c.tables.slice(0, 3).join('、')}）都與 ${twin.module} 相同，可能過細，可考慮併入 ${twin.module}`});
     }
   }
@@ -458,14 +489,16 @@ export function checkMap(root, {legacy = null, scan = null} = {}) {
   scan = scan || scanProject(root, {legacy});
   const listed = new Set(map.rows.map(r => r.module));
   for (const m of scan.modules) if (!listed.has(m)) add('K-02', null, m, `modules/${m} 已存在，但模組地圖沒有列出；請補一列（Status ACTIVE）`);
-  for (const r of map.rows) if (r.status === 'PLANNED' && !scan.modules.includes(r.module)) add('K-03', r.line, r.module, `${r.module}（${r.name}）尚未建立`);
+  const modSet = new Set(scan.modules);
+  for (const r of map.rows) if (r.status === 'PLANNED' && !modSet.has(r.module)) add('K-03', r.line, r.module, `${r.module}（${r.name}）尚未建立`);
   const live = map.rows.filter(r => r.status !== 'DROPPED');
+  const liveSet = new Set(live);
   const unItems = map.unassigned.flatMap(u => u.scopeList);
   const owners = new Map();
   for (const e of scan.entries) {
     const by = map.rows.filter(r => inScope(e.path, r.scopeList));
     if (!by.length && !inScope(e.path, unItems)) add('K-04', null, e.path, `${e.path} 沒有任何 Module 負責，也不在「未分配」`);
-    const liveBy = by.filter(r => live.includes(r));
+    const liveBy = by.filter(r => liveSet.has(r));
     if (liveBy.length > 1) {
       const k = liveBy.map(r => r.module).join('|');
       if (!owners.has(k)) owners.set(k, []);
@@ -474,7 +507,8 @@ export function checkMap(root, {legacy = null, scan = null} = {}) {
   }
   for (const [k, paths] of owners) add('K-05', null, k.split('|').join('、'), `${k.split('|').join('、')} 的範圍重疊：${paths.slice(0, 3).join('、')}${paths.length > 3 ? ` 等 ${paths.length} 個` : ''}`);
   const asCand = live.map(r => { const es = scan.entries.filter(e => inScope(e.path, r.scopeList)); return {module: r.module, line: r.line, entries: es, tables: [...new Set(es.flatMap(e => e.tables))].sort()}; });
-  for (const g of granularity(asCand, map.limits)) add('K-06', asCand.find(c => c.module === g.module)?.line, g.module, g.message);
+  const candByMod = new Map(asCand.map(c => [c.module, c]));
+  for (const g of granularity(asCand, map.limits)) add('K-06', candByMod.get(g.module)?.line, g.module, g.message);
   return {exists: true, findings, map, scan};
 }
 

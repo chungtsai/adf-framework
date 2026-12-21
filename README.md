@@ -11,6 +11,10 @@ ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「
 - **報表**：「移轉進度」頁與 Excel 新增每個 Module 的基準切換狀態與專案「已切換 X／Y」。
 - 欄位是選填：沒有 `module.baseline` 的既有 Module 照常進行，`G-18` 為不適用，不需要修改任何 Module 文件。由 v5.13 升級見 [v5.13 → v5.14 SOP](docs/upgrades/5.13-to-5.14.md)，版本說明見 [docs/releases/5.14.md](docs/releases/5.14.md)。
 
+## v5.13.1 重點
+- 修正版：專案放在經過 symlink 的路徑下（例如 macOS 的 `/var`、`/tmp` 實際是 `/private/var`、`/private/tmp`）時，`project.mjs` 會把專案內的 Skill 誤判為全域而拒絕（`Global/external skill refused`），導致安裝、更新與 `VERIFY` 失敗；`test-archive.mjs restore --to` 指定尚不存在的資料夾時，可能漏掉「不得取回到 Module 內」的檢查。兩者都改為以實際路徑比對。
+- Skill 流程、範本與檢查規則不變；已在 v5.13.0 的專案直接更新。版本說明見 [docs/releases/5.13.md](docs/releases/5.13.md)。
+
 ## v5.13.0 重點
 - **報表「移轉進度」頁**：移轉專案一眼看出整體做到哪裡。總摘要列出移轉完成（有 `module-map.md` 時以地圖中所有移轉作業為分母，含還沒建立 Module 的作業，「不做」不計）、Legacy 行為（`LB-*`）整體涵蓋、高風險涵蓋、通過率、比對 TC 與 `MIGRATION_DEFECT`／`REVIEW_REQUIRED` 數；各 Module 一覽顯示移轉狀態（完成／比對完成／比對中／尚未比對／尚未建立／不做）、涵蓋與比對分類，可依狀態篩選。總覽有摘要卡，Module 詳細有「移轉進度」區塊（未涵蓋的 LB、缺陷 TC），Excel 新增「移轉進度」工作表。數字沿用 `adf-result-comparison` 步驟 5 與 `comparison.md`，不另訂規則；分類統計以 TC 為單位，同一 TC 取最嚴重的分類。
 - **追溯圖可處理上千條關聯**：項目超過 150 個或連結超過 300 條時，點 ID 只畫它的上下游，要畫的範圍超過上限時先不畫圖；新的「查詢清單」可切換需求／規則／情境／測試為主欄、每格最多 5 個 ID、每頁 50 筆，另有「測試 FAIL／BLOCKED」篩選。

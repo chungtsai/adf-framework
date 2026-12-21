@@ -86,11 +86,11 @@ code,.mono{font-family:var(--font-mono);font-size:.88em}
 .controls label{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--soft);cursor:pointer}
 .controls input{accent-color:var(--accent);width:16px;height:16px}
 .bar{height:4px;background:var(--rail);border-radius:4px;overflow:hidden;flex-basis:100%}
-.bar span{display:block;height:100%;width:0;background:var(--accent);transition:width .5s ease}
+.bar span{display:block;height:100%;width:100%;background:var(--accent);transform:scaleX(0);transform-origin:left center;transition:transform .5s ease}
 
 .pipe{position:relative;list-style:none;margin:0;padding:0}
 .pipe::before{content:"";position:absolute;left:17px;top:18px;bottom:18px;width:3px;background:var(--rail);border-radius:3px}
-.pipe .fill{position:absolute;left:17px;top:18px;width:3px;height:var(--fill,0px);background:var(--accent);border-radius:3px;transition:height .55s cubic-bezier(.3,.7,.2,1);box-shadow:0 0 12px rgba(37,100,183,.6)}
+.pipe .fill{position:absolute;left:17px;top:18px;bottom:18px;width:3px;background:var(--accent);border-radius:3px;transform:scaleY(var(--fill-s,0));transform-origin:top center;transition:transform .55s cubic-bezier(.3,.7,.2,1);box-shadow:0 0 12px rgba(37,100,183,.6)}
 .st{position:relative;display:grid;grid-template-columns:38px minmax(0,1fr);gap:12px;padding:6px 0;animation:rise .4s ease-out both}
 .st .mk{position:relative;z-index:1;width:38px;height:38px;display:grid;place-items:center}
 .st .mk i{display:block;width:16px;height:16px;border-radius:50%;background:var(--bg);border:2px solid #a8b6cc;transition:all .3s}
@@ -110,7 +110,7 @@ code,.mono{font-family:var(--font-mono);font-size:.88em}
 @keyframes blink{50%{opacity:0}}
 .st.done .mk i{background:var(--accent);border-color:var(--accent)}
 .st.gate.done .mk i{background:var(--gate);border-color:var(--gate)}
-.st.cur .mk i{border-color:var(--accent);box-shadow:0 0 0 6px rgba(37,100,183,.18);animation:pulse 1.4s ease-in-out infinite}
+.st.cur .mk i{border-color:var(--accent);box-shadow:0 0 0 6px rgba(37,100,183,.18);animation:pulse 1.4s ease-in-out infinite;will-change:transform,opacity}
 .st.gate.cur .mk i{border-color:var(--gate);box-shadow:0 0 0 6px rgba(154,107,26,.2)}
 .st .bx{background:transparent;border:1px solid transparent;border-radius:12px;padding:8px 12px;display:flex;flex-direction:column;gap:3px;text-align:left;color:inherit;min-width:0;transition:background .25s,border-color .25s}
 .st .bx:hover{background:var(--raise)}
@@ -193,7 +193,7 @@ footer{color:#4c627e;font-size:13px}
 @keyframes rise{from{opacity:.2;transform:translateY(8px)}to{opacity:1;transform:none}}
 @keyframes line{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}}
 @keyframes drop{from{opacity:0;transform:translateY(-10px) scale(.96)}to{opacity:1;transform:none}}
-@keyframes pulse{50%{box-shadow:0 0 0 10px rgba(37,100,183,.05)}}
+@keyframes pulse{50%{transform:scale(1.16);opacity:.65}}
 @keyframes flash{0%{transform:scale(1)}40%{transform:scale(1.25)}100%{transform:scale(1)}}
 @media (max-width:1020px){.stage-wrap{grid-template-columns:minmax(0,1fr)}.side{position:static;max-height:none;overflow:visible}.rules{grid-template-columns:1fr}}
 @media (max-width:480px){.cards{grid-template-columns:1fr}.player{padding:14px}.kv{grid-template-columns:1fr}}
@@ -1446,7 +1446,9 @@ function load(id,scroll){
   h.append(e,t,p,mf,c);
   $('caution').textContent=s.caution;
   const pipe=$('pipe');
-  [...pipe.querySelectorAll('.st')].forEach(n=>n.remove());
+  pipe.querySelectorAll('.st').forEach(n=>n.remove());
+  const frag=document.createDocumentFragment();
+  pipeRows=[];
   s.stages.forEach((g,k)=>{
     const li=document.createElement('li');
     li.className='st pending '+(g.kind||'stage');li.style.animationDelay=(k*40)+'ms';
@@ -1461,27 +1463,38 @@ function load(id,scroll){
       bx.appendChild(pr);}
     bx.addEventListener('click',()=>showNow(k));
     bx.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();showNow(k);}});
-    li.append(mk,bx);pipe.appendChild(li);
+    li.append(mk,bx);frag.appendChild(li);pipeRows.push(li);
   });
+  pipe.appendChild(frag);
   $('doneBox').replaceChildren();
   $('vpath').textContent='檔案內容';$('vchip').replaceChildren();
   $('vbody').innerHTML='<p class="empty">播放後，每個 Stage 產生的檔案會在這裡逐行顯示。也可以點 Stage 上的檔名先預覽。</p>';
   renderShelf();enter(0);
   if(scroll)$('scHead').scrollIntoView({behavior:reduce?'auto':'smooth',block:'start'});
 }
-function rows(){return [...$('pipe').querySelectorAll('.st')];}
+let pipeRows=[];
+function rows(){return pipeRows;}
 function updateRail(){
   const r=rows(),cur=r[Math.min(st.i,r.length-1)];
   if(!cur)return;
-  const first=r[0];
-  const h=(cur.offsetTop+cur.querySelector('.mk').offsetTop+19)-(first.offsetTop+first.querySelector('.mk').offsetTop+19);
-  $('pipe').style.setProperty('--fill',Math.max(0,h)+'px');
+  const first=r[0],last=r[r.length-1];
+  const fTop=first.offsetTop+first.firstElementChild.offsetTop+19;
+  const total=Math.max(1,(last.offsetTop+last.firstElementChild.offsetTop+19)-fTop);
+  const h=(cur.offsetTop+cur.firstElementChild.offsetTop+19)-fTop;
+  $('pipe').style.setProperty('--fill-s',Math.min(1,Math.max(0,h/total)));
   const n=st.sc.stages.length;const done=r.filter(x=>x.classList.contains('done')).length;
-  $('count').textContent=done+' / '+n;$('barFill').style.width=(done/n*100)+'%';
+  $('count').textContent=done+' / '+n;$('barFill').style.transform='scaleX('+(done/n)+')';
   $('prevBtn').disabled=!hist.length;
 }
 function enter(k){
   st.i=k;const r=rows();
+  if(quiet){
+    const g=st.sc.stages[k];
+    if(g.kind==='gate'||g.kind==='branch')st.waiting=true;
+    else if(g.kind==='exit')st.finished=true,st.waiting=false;
+    else st.waiting=false;
+    return;
+  }
   r.forEach((x,j)=>{x.classList.toggle('cur',j===k&&!st.finished);x.classList.toggle('pending',j>k&&!x.classList.contains('done'));});
   r[k].classList.remove('pending');
   const g=st.sc.stages[k];
@@ -1519,8 +1532,10 @@ function complete(){
     const k=ART[a].kind;
     setArt(a,k==='obs'?'OBSERVED':(k==='done'||k==='cfg')?'DONE':'DRAFT');
   });
-  renderShelf();
-  if(g.p&&g.p.length)openFile(g.p[g.p.length-1],!quiet);else refreshView();
+  if(!quiet){
+    renderShelf();
+    if(g.p&&g.p.length)openFile(g.p[g.p.length-1],true);else refreshView();
+  }else if(g.p&&g.p.length)st.view=g.p[g.p.length-1];
   rows()[st.i].classList.add('done');
   next();
 }
@@ -1530,7 +1545,7 @@ function approve(){
   st.waiting=false;
   const changed=[];
   for(const a in st.art)if(st.art[a]==='DRAFT'){st.art[a]='APPROVED';changed.push(a);}
-  renderShelf(changed);refreshView();
+  if(!quiet){renderShelf(changed);refreshView();}
   rows()[st.i].classList.add('done');
   if(!quiet)toast(changed.length?'已由 Human 核准：'+changed.length+' 份 DRAFT 改為 APPROVED':'已由 Human 核准',true);
   next();
@@ -1570,13 +1585,15 @@ function back(){
   stop();
   const h=hist.pop();
   st.art=h.art;st.order=h.order;st.finished=false;st.branch=h.branch;
+  st.i=h.i;st.view=(h.view&&st.art[h.view])?h.view:null;
+  if(quiet){rows().forEach((r,j)=>r.classList.toggle('done',h.done[j]));return true;}
   rows().forEach((r,j)=>r.classList.toggle('done',h.done[j]));
   setResult(st.branch);
   $('doneBox').replaceChildren();
-  renderShelf();
   enter(h.i);
-  if(h.view&&st.art[h.view])openFile(h.view,false);
-  else{st.view=null;$('vpath').textContent='檔案內容';$('vchip').replaceChildren();$('vbody').innerHTML='<p class="empty">這一步之前還沒有產生檔案。</p>';renderShelf();}
+  if(st.view)openFile(st.view,false);
+  else{$('vpath').textContent='檔案內容';$('vchip').replaceChildren();$('vbody').innerHTML='<p class="empty">這一步之前還沒有產生檔案。</p>';}
+  renderShelf();
   return true;
 }
 function stepForward(){
@@ -1590,8 +1607,12 @@ function jumpTo(k){
   if(k<st.i||st.finished){while(hist.length&&(st.i>k||st.finished)){back();}}
   else{let guard=0;while(st.i<k&&!st.finished&&guard++<60)stepForward();}
   quiet=false;
-  if(st.view)openFile(st.view,true);
-  showNow(st.i);
+  setResult(st.branch);
+  if(!st.finished)$('doneBox').replaceChildren();
+  renderShelf();
+  if(st.view&&st.art[st.view])openFile(st.view,true);
+  else{$('vpath').textContent='檔案內容';$('vchip').replaceChildren();$('vbody').innerHTML='<p class="empty">這一步之前還沒有產生檔案。</p>';}
+  enter(st.i);
   toast('已移到第 '+(st.i+1)+' 步：'+st.sc.stages[st.i].t,true);
 }
 function finish(){
@@ -1609,7 +1630,10 @@ function renderShelf(flash){
   if(!st.order.length){sh.innerHTML='<p class="empty">尚未產生 Artifact。按「播放」或「下一步」開始。</p>';return;}
   const existing={};[...sh.querySelectorAll('.art')].forEach(n=>existing[n.dataset.k]=n);
   sh.querySelector('.empty')?.remove();
-  [...sh.querySelectorAll('.art')].forEach(n=>{if(!st.order.includes(n.dataset.k))n.remove();});
+  const toFlash=[];
+  const orderSet=new Set(st.order);
+  const flashSet=flash&&flash.length?new Set(flash):null;
+  [...sh.querySelectorAll('.art')].forEach(n=>{if(!orderSet.has(n.dataset.k))n.remove();});
   st.order.forEach(a=>{
     let n=existing[a];
     if(!n){n=document.createElement('button');n.type='button';n.className='art';n.dataset.k=a;
@@ -1618,9 +1642,10 @@ function renderShelf(flash){
       n.addEventListener('click',()=>openFile(a,true));sh.appendChild(n);}
     const c=n.querySelector('.chip');const s=st.art[a];
     c.className='chip s-'+s;c.textContent=s==='DONE'?(DONE_LABEL[a]||'已建立'):s;
-    if(flash&&flash.includes(a)){void c.offsetWidth;c.classList.add('flash');}
+    if(flashSet&&flashSet.has(a))toFlash.push(c);
     n.classList.toggle('sel',a===st.view);
   });
+  if(toFlash.length)requestAnimationFrame(()=>{for(let i=0;i<toFlash.length;i++)toFlash[i].classList.add('flash');});
 }
 let typeT=null;
 const hl=t=>esc(t).replace(/【([^】]*)】/g,'<span class="ph">【$1】</span>');
@@ -1637,10 +1662,11 @@ function bubble(g,animate){
   who.appendChild(cp);b.append(who,body);
   clearTimeout(typeT);
   if(!animate||reduce){body.innerHTML=hl(g.prompt);return b;}
-  let i=0;const caret=document.createElement('span');caret.className='tcaret';
+  let i=0;const txt=document.createTextNode(''),caret=document.createElement('span');caret.className='tcaret';
+  body.append(txt,caret);
   (function tick(){
     i=Math.min(g.prompt.length,i+2);
-    body.textContent=g.prompt.slice(0,i);body.appendChild(caret);
+    txt.nodeValue=g.prompt.slice(0,i);
     if(i<g.prompt.length)typeT=setTimeout(tick,28);else body.innerHTML=hl(g.prompt);
   })();
   return b;
@@ -1692,7 +1718,7 @@ $('nextBtn').addEventListener('click',()=>{
 $('resetBtn').addEventListener('click',()=>load(st.sc.id,false));
 $('prevBtn').addEventListener('click',()=>{if(back())toast('已回到上一步：'+st.sc.stages[st.i].t,true);});
 $('autoApprove').addEventListener('change',()=>{if(st.playing&&st.sc.stages[st.i].kind==='gate'&&$('autoApprove').checked)schedule(approve,600);});
-addEventListener('resize',updateRail);
+let resizeRaf=0;addEventListener('resize',()=>{if(!resizeRaf)resizeRaf=requestAnimationFrame(()=>{resizeRaf=0;updateRail();});},{passive:true});
 
 let toastT=null;
 function toast(msg,ok){

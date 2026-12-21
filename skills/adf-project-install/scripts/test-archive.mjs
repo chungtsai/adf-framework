@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
-import {git} from './run-cache.mjs';
+import {git, prefetchExists} from './run-cache.mjs';
 import {REPORT_PREFIX, reportFileFor, parseTestReport, extractEvidencePaths} from './test-report.mjs';
 import {parseYaml} from './module-check.mjs';
 
@@ -327,6 +327,19 @@ function removeEmptyDirs(p) {
 
 // ---------- 取回 ----------
 
+// 路徑還不存在時，取最近一層已存在的上層資料夾 realpath 再接回其餘部分（macOS 的 /var → /private/var 等）
+function realpathLoose(p) {
+  const rest = [];
+  let cur = p;
+  for (;;) {
+    try { return path.join(fs.realpathSync(cur), ...rest); } catch {}
+    const parent = path.dirname(cur);
+    if (parent === cur) return p;
+    rest.unshift(path.basename(cur));
+    cur = parent;
+  }
+}
+
 /** 從封存 Commit 取回某個 Work Item 的報告與證據到 to（預設系統暫存）；不得取回到 Module 內 */
 export function restoreArchive({project, module, workItem, to = null}) {
   const {dir} = resolveModuleDir(project, module);
@@ -339,24 +352,42 @@ export function restoreArchive({project, module, workItem, to = null}) {
   const commit = resolveCommit(loc.top, unCode(row.commit));
   if (!commit) fail(`找不到封存 Commit「${unCode(row.commit)}」（可能尚未 fetch）`);
   const dest = to ? path.resolve(to) : fs.mkdtempSync(path.join(os.tmpdir(), `adf-restore-${workItem.replace(/[^A-Za-z0-9_-]/g, '_')}-`));
-  const destReal = (() => { try { return fs.realpathSync(dest); } catch { return dest; } })();
+  const destReal = realpathLoose(dest);
   if (destReal === dir || destReal.startsWith(dir + path.sep)) fail('不得取回到 Module 資料夾內（會被當成本次證據）；請指定其他 --to 或使用預設的暫存資料夾');
   const paths = [unCode(row.report), unCode(row.evidence)].filter(p => p && p !== '無').map(p => p.replace(/\/$/, ''));
   const written = [];
+  const items = [];
   for (const p of paths) {
     const blobs = treeBlobs(loc.top, commit, inRepo(loc, p));
     for (const [repoPath, b] of blobs) {
       if (b.mode === '120000' || b.mode === '160000') continue;
-      const r = spawnSync('git', ['cat-file', 'blob', b.sha], {cwd: loc.top, maxBuffer: 1024 * 1024 * 1024, windowsHide: true});
-      if (r.status !== 0) fail(`無法讀取 ${repoPath}`);
-      const modRel = loc.rel ? repoPath.slice(loc.rel.length + 1) : repoPath;
-      const target = path.join(dest, ...modRel.split('/'));
-      fs.mkdirSync(path.dirname(target), {recursive: true});
-      fs.writeFileSync(target, r.stdout);
-      written.push(modRel);
+      items.push({repoPath, sha: b.sha});
     }
   }
-  if (!written.length) fail(`封存 Commit ${commit.slice(0, 7)} 中找不到 ${workItem} 的檔案`);
+  if (!items.length) fail(`封存 Commit ${commit.slice(0, 7)} 中找不到 ${workItem} 的檔案`);
+  const batch = items.length > 1
+    ? spawnSync('git', ['cat-file', '--batch'], {cwd: loc.top, input: Buffer.from(`${items.map(x => x.sha).join('\n')}\n`, 'utf8'), maxBuffer: 1024 * 1024 * 1024, windowsHide: true})
+    : null;
+  let pos = 0;
+  for (const item of items) {
+    let data = null;
+    if (batch && batch.status === 0 && batch.stdout) {
+      const nl = batch.stdout.indexOf(10, pos);
+      const head = nl >= 0 ? batch.stdout.subarray(pos, nl).toString('utf8') : '';
+      const m = /^[0-9a-f]{40,64} blob (\d+)$/.exec(head);
+      if (m) { const size = Number(m[1]); pos = nl + 1; data = batch.stdout.subarray(pos, pos + size); pos += size + 1; }
+    }
+    if (!data) {
+      const r = spawnSync('git', ['cat-file', 'blob', item.sha], {cwd: loc.top, maxBuffer: 1024 * 1024 * 1024, windowsHide: true});
+      if (r.status !== 0) fail(`無法讀取 ${item.repoPath}`);
+      data = r.stdout;
+    }
+    const modRel = loc.rel ? item.repoPath.slice(loc.rel.length + 1) : item.repoPath;
+    const target = path.join(dest, ...modRel.split('/'));
+    fs.mkdirSync(path.dirname(target), {recursive: true});
+    fs.writeFileSync(target, data);
+    written.push(modRel);
+  }
   return {status: 'RESTORED', work_item: workItem, commit, to: dest, files: written};
 }
 
@@ -390,6 +421,18 @@ export function archiveChecks({dir, manifest, gitEnabled = true, cache}) {
   const h = readHistory(dir);
   for (const p of h.problems) add('WARN', 'T-14', HISTORY_FILE, p.line, p.message);
   if (h.exists && loc) {
+    if (cache) {
+      const specs = [];
+      for (const r of h.rows) {
+        const c = unCode(r.commit);
+        if (!SHA_RE.test(c)) continue;
+        specs.push(`${c}^{commit}`);
+        for (const p of [unCode(r.report), unCode(r.evidence)]) {
+          if (p && p !== '無') specs.push(`${c}:${inRepo(loc, p.replace(/\/$/, ''))}`);
+        }
+      }
+      prefetchExists(loc.top, specs, cache);
+    }
     for (const r of h.rows) {
       const c = unCode(r.commit);
       if (!SHA_RE.test(c)) { add('WARN', 'T-14', HISTORY_FILE, r.line, `${r.wi || '封存紀錄'} 的封存 Commit「${r.commit}」格式錯誤`); continue; }

@@ -4,6 +4,7 @@
 // module-check.mjs 匯入 linkChecks 併入檢查發現（X-* 的 ERROR 會讓 G-01 阻擋）；report.mjs 匯入 parseModuleLinks 產生「模組關聯」頁。
 import fs from 'node:fs';
 import path from 'node:path';
+import {memo} from './run-cache.mjs';
 
 export const DESIGN_FILE = 'design/design.md';
 
@@ -80,8 +81,7 @@ function cells(line) {
 
 // 找出指定標題（### Module Links／### Entry Points，也接受中文標題）下的第一張表格
 const SECTIONS = {links: /^#{2,4}\s*(Module Links|模組關聯)\s*(?:[（(].*)?$/i, entries: /^#{2,4}\s*(Entry Points|開放入口)\s*(?:[（(].*)?$/i};
-function sectionTable(md, which) {
-  const lines = String(md).replace(/^﻿/, '').replace(/<!--[\s\S]*?-->/g, m => m.replace(/[^\n]/g, '')).split(/\r?\n/);
+function sectionTable(lines, which) {
   const start = lines.findIndex(l => SECTIONS[which].test(l.trim()));
   if (start < 0) return null;
   const level = /^#+/.exec(lines[start].trim())[0].length;
@@ -145,8 +145,9 @@ function readTable(t, fields, problems, label) {
 export function parseModuleLinks(md) {
   const problems = [];
   const add = (level, code, line, id, message) => problems.push({level, code, line, id, message});
-  const lt = readTable(sectionTable(md, 'links'), LINK_FIELDS, problems, 'Module Links');
-  const et = readTable(sectionTable(md, 'entries'), ENTRY_FIELDS, problems, 'Entry Points');
+  const lines = String(md).replace(/^\uFEFF/, '').replace(/<!--[\s\S]*?-->/g, m => m.replace(/[^\n]/g, '')).split(/\r?\n/);
+  const lt = readTable(sectionTable(lines, 'links'), LINK_FIELDS, problems, 'Module Links');
+  const et = readTable(sectionTable(lines, 'entries'), ENTRY_FIELDS, problems, 'Entry Points');
   const links = [], entries = [];
   const status = (r, label, allowed = LINK_STATUS) => {
     const s = r.v.status.toUpperCase();
@@ -221,23 +222,33 @@ const live = l => l.status !== 'REMOVED';
  * defs：本 Module 已解析的 ID（Map id → {removed}）；manifest：本 Module 的 manifest；
  * defsOf(dir)：取得其他 Module 的 ID（由 module-check 提供，避免循環匯入）；modulesDir：預設為本 Module 的上一層。
  */
-export function linkChecks({dir, defs, manifest, defsOf, modulesDir = path.dirname(dir), readLinks = readModuleLinks}) {
+export function linkChecks({dir, defs, manifest, defsOf, modulesDir = path.dirname(dir), readLinks = readModuleLinks, cache: runCache}) {
   const findings = [], pending = [];
   const add = (level, code, line, id, message) => findings.push({level, code, file: DESIGN_FILE, line: line ?? null, id: id ?? null, message});
   const self = path.basename(dir);
   const mine = readLinks(dir);
   if (mine) for (const p of mine.problems) add(p.level, p.code, p.line, p.id, p.message);
   const isDef = (map, id) => { const d = map?.get(id); return !d ? 'missing' : d.removed ? 'removed' : 'ok'; };
-  const exists = name => MODULE_RE.test(name) && name !== '.' && name !== '..' && fs.existsSync(path.join(modulesDir, name, 'manifest.yaml'));
-  const cache = new Map();
+  const validModules = memo(runCache, 'validModules', modulesDir, () => {
+    const set = new Set();
+    if (fs.existsSync(modulesDir)) {
+      for (const e of fs.readdirSync(modulesDir, {withFileTypes: true})) {
+        if (!e.isDirectory() || !MODULE_RE.test(e.name) || e.name === '.' || e.name === '..') continue;
+        if (fs.existsSync(path.join(modulesDir, e.name, 'manifest.yaml'))) set.add(e.name);
+      }
+    }
+    return set;
+  });
+  const exists = name => validModules.has(name);
+  const localCache = new Map();
   const other = name => {
-    if (!cache.has(name)) {
+    if (!localCache.has(name)) {
       const d = path.join(modulesDir, name);
       let ids = null;
       try { ids = defsOf ? defsOf(d) : null; } catch { ids = null; }
-      cache.set(name, {ids, links: readLinks(d)});
+      localCache.set(name, {ids, links: readLinks(d)});
     }
-    return cache.get(name);
+    return localCache.get(name);
   };
 
   if (mine) {
@@ -299,21 +310,28 @@ export function linkChecks({dir, defs, manifest, defsOf, modulesDir = path.dirna
   const ch = manifest?.work_item?.changes || {};
   const changed = new Map();
   for (const kind of ['modified', 'removed']) for (const id of Array.isArray(ch[kind]) ? ch[kind].map(String) : []) changed.set(id, kind);
-  if (fs.existsSync(modulesDir)) {
-    for (const name of fs.readdirSync(modulesDir).sort()) {
-      if (name === self || !exists(name)) continue;
+  const incomingMap = memo(runCache, 'incomingLinks', modulesDir, () => {
+    const map = new Map();
+    for (const name of [...validModules].sort()) {
       const ls = readLinks(path.join(modulesDir, name));
       for (const l of (ls?.links || []).filter(live)) {
-        if (l.target !== self) continue;
-        if (l.status === 'PENDING') {
-          add('WARN', 'X-11', null, l.feature, `${name} 正在等待本 Module 的 ${l.feature || TBD}（${name}/${DESIGN_FILE}:${l.line}，${l.type}，觸發 ${l.triggers.join('、') || '—'}，過渡處理 ${l.interim || '未填'}）：本 Module 提供此功能後，請在 Entry Points 開放並通知 ${name} 開 CHANGE 改為正式關聯`);
-          continue;
-        }
-        if (!changed.has(l.feature)) continue;
-        const kind = changed.get(l.feature) === 'removed' ? '刪除' : '修改';
-        add('WARN', 'X-10', null, l.feature, `本次${kind}的 ${l.feature} 被 ${name} 使用（${name}/${DESIGN_FILE}:${l.line}，${l.type}，觸發 ${l.triggers.join('、') || '—'}${l.params.length ? `，參數 ${l.params.join('、')}` : ''}），請確認 ${name} 仍可正常運作`);
+        if (!l.target) continue;
+        let arr = map.get(l.target);
+        if (!arr) { arr = []; map.set(l.target, arr); }
+        arr.push({from: name, link: l});
       }
     }
+    return map;
+  });
+  for (const {from: name, link: l} of incomingMap.get(self) || []) {
+    if (name === self) continue;
+    if (l.status === 'PENDING') {
+      add('WARN', 'X-11', null, l.feature, `${name} 正在等待本 Module 的 ${l.feature || TBD}（${name}/${DESIGN_FILE}:${l.line}，${l.type}，觸發 ${l.triggers.join('、') || '—'}，過渡處理 ${l.interim || '未填'}）：本 Module 提供此功能後，請在 Entry Points 開放並通知 ${name} 開 CHANGE 改為正式關聯`);
+      continue;
+    }
+    if (!changed.has(l.feature)) continue;
+    const kind = changed.get(l.feature) === 'removed' ? '刪除' : '修改';
+    add('WARN', 'X-10', null, l.feature, `本次${kind}的 ${l.feature} 被 ${name} 使用（${name}/${DESIGN_FILE}:${l.line}，${l.type}，觸發 ${l.triggers.join('、') || '—'}${l.params.length ? `，參數 ${l.params.join('、')}` : ''}），請確認 ${name} 仍可正常運作`);
   }
   return {findings, pending};
 }
