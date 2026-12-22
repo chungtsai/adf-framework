@@ -472,7 +472,7 @@ const unzip = bytes => {
 test('匯出 Excel：工作表涵蓋總覽、Module、Stage、結案預檢、覆蓋率、追溯、資料表與檢查發現；ZIP 結構與 CRC 正確', t => {
   const r = buildReport(traced(t), {git: false});
   const sheets = reportSheets(r);
-  assert.deepEqual(sheets.map(s => s.name), ['總覽', 'Module', 'Stage', '結案預檢', '覆蓋率', '移轉進度', '需求追溯', '追溯連結', '資料表', '模組關聯', '開放入口', '檢查發現']);
+  assert.deepEqual(sheets.map(s => s.name), ['總覽', 'Module', 'Stage', '結案預檢', '覆蓋率', '移轉進度', '需求追溯', '追溯連結', '資料表', '模組關聯', '開放入口', '變更紀錄', '重複異動功能', '檢查發現']);
   const by = Object.fromEntries(sheets.map(s => [s.name, s.rows]));
   assert.deepEqual(by['資料表'].slice(1).map(r => [r[0], r[2], r.slice(3, 7).join('')]), [['SYS_LOG', 'alpha', 'Y'], ['SYS_USER', 'alpha', 'Y'], ['SYS_USER', 'beta', 'Y']]);
   const req2 = by['需求追溯'].find(r => r[0] === 'alpha' && r[1] === 'REQ-002');

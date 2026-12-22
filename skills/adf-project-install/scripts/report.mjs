@@ -20,6 +20,7 @@ import {readModuleLinks, DESIGN_FILE} from './module-links.mjs';
 import {readMap} from './module-map.mjs';
 import {createRunCache, git as runGit, memo, prefetchManifestLogs, prefetchExists, prefetchShow, realpath} from './run-cache.mjs';
 import {openReportCache, CACHE_DIR} from './report-cache.mjs';
+import {revisionsOf, revisionTotals} from './revisions.mjs';
 
 export const REPORT_FORMAT = 2;
 
@@ -421,6 +422,7 @@ function moduleReport(project, dir, opts) {
   for (const k of nn.coverage) if (coverage[k] && !coverage[k].total) coverage[k] = {...coverage[k], not_needed: true};
   const changed = {};
   for (const kind of ['modified', 'removed']) for (const id of Array.isArray(wi.changes?.[kind]) ? wi.changes[kind] : []) changed[String(id)] = kind;
+  const trace = traceGraph(r.rowsBy);
   const out = {
     ...base, links: moduleLinks(dir, r.findings, opts.cache),
     name: m.module?.name ?? null, origin: m.module?.origin ?? null,
@@ -429,7 +431,8 @@ function moduleReport(project, dir, opts) {
     review: {status: m.review?.status ?? null, questions: m.review?.questions ?? null, approval: m.review?.approval ?? null},
     blockers: [...(Array.isArray(m.blockers) ? m.blockers : []), ...(Array.isArray(m.review?.blockers) ? m.review.blockers : [])].map(b => typeof b === 'object' ? JSON.stringify(b) : String(b)),
     progress, summary: r.summary, findings: r.findings, coverage, gate: r.gate, ids: idBreakdown(r.defs),
-    trace: traceGraph(r.rowsBy),
+    trace,
+    revisions: revisionsOf(dir, {manifest, progressOf: stageProgress, gitEnabled: opts.git !== false, cache: opts.cache, titles: new Map(trace.nodes.map(n => [n.id, n.title]))}),
     migration: migrationOf({type: wi.type, coverage, rowsBy: r.rowsBy, progress}),
     next: {...nextHint({manifest, progress, gate: r.gate}), source: 'tool'}, // adf-ask 的判斷（--next）由 buildReport 套用
   };
@@ -573,6 +576,7 @@ export function buildReport(projectDir, opts = {}) {
       blockers: ok.reduce((s, m) => s + m.blockers.length, 0),
     },
     migration,
+    revisions: revisionTotals(modules),
     gate_states: GATE_STATES,
     snapshot: null, modules,
   };
@@ -595,7 +599,8 @@ export function summarize(report) {
     id: report.snapshot?.id ?? null, generated_at: report.generated_at, label: report.snapshot?.label ?? null,
     trigger: report.snapshot?.trigger ?? null, git: report.snapshot?.git ?? null, totals: report.totals,
     modules: (report.modules || []).map(m => m.fatal ? {id: m.id, verdict: 'FATAL', percent: null, error: 0, warn: 0, blockers: 0}
-      : {id: m.id, verdict: m.gate.verdict, percent: m.progress.percent, error: m.summary.error, warn: m.summary.warn, blockers: m.blockers.length}),
+      : {id: m.id, verdict: m.gate.verdict, percent: m.progress.percent, error: m.summary.error, warn: m.summary.warn, blockers: m.blockers.length,
+        work_item: m.work_item?.id ?? null, version: m.revisions?.current ?? null}),
   };
 }
 
@@ -698,12 +703,17 @@ export function compareReports(a, b) {
     const x = ma[id], y = mb[id];
     agg(x, 'a'); agg(y, 'b');
     const ok = m => m && !m.fatal;
+    // Work Item 不同＝開始了新的一版：Stage 重新計算，完成 % 下降不是退步
+    const wa = ok(x) ? x.work_item.id : null, wb = ok(y) ? y.work_item.id : null;
+    const cur = m => (m && m.revisions && m.revisions.versions.filter(v => v.current)[0]) || null;
     const row = {id, name: (y || x).name || null, status: !x ? 'added' : !y ? 'removed' : 'same', verdict: {a: verdict(x), b: verdict(y)},
       percent: d(ok(x) ? x.progress.percent : null, ok(y) ? y.progress.percent : null, 1),
       error: d(ok(x) ? x.summary.error : null, ok(y) ? y.summary.error : null, -1),
       warn: d(ok(x) ? x.summary.warn : null, ok(y) ? y.summary.warn : null, -1),
       blockers: d(ok(x) ? x.blockers.length : null, ok(y) ? y.blockers.length : null, -1),
-      stages: [], gates: [], coverage: [], findings: {added: [], resolved: []}};
+      stages: [], gates: [], coverage: [], findings: {added: [], resolved: []},
+      work_item: {a: wa, b: wb, changed: ok(x) && ok(y) && wa !== wb, version_a: (cur(x) || {}).version || null, version_b: (cur(y) || {}).version || null, phase: (cur(y) || {}).phase || null}};
+    if (row.work_item.changed && row.percent.delta) row.percent.trend = 'changed';
     if (x && y) flow[`${row.verdict.a}>${row.verdict.b}`] = (flow[`${row.verdict.a}>${row.verdict.b}`] || 0) + 1;
     if (ok(x) && ok(y)) {
       const sa = Object.create(null);
@@ -725,7 +735,7 @@ export function compareReports(a, b) {
     Object.keys(fa).forEach(k => { if (!fb[k]) row.findings.resolved.push(fa[k]); });
     row.findings.added.forEach(f => added.push(Object.assign({module: id}, f)));
     row.findings.resolved.forEach(f => resolved.push(Object.assign({module: id}, f)));
-    if (row.status === 'same' && (row.verdict.a !== row.verdict.b || row.percent.delta || row.error.delta || row.warn.delta || row.blockers.delta ||
+    if (row.status === 'same' && (row.work_item.changed || row.verdict.a !== row.verdict.b || row.percent.delta || row.error.delta || row.warn.delta || row.blockers.delta ||
       row.stages.length || row.gates.length || row.findings.added.length || row.findings.resolved.length || row.coverage.some(c => c.trend !== 'same'))) row.status = 'changed';
     return row;
   });
@@ -745,6 +755,10 @@ export function reportSheets(R) {
   const mods = (R && R.modules) || [], ok = mods.filter(m => !m.fatal), t = (R && R.totals) || {}, v = t.verdicts || {}, snap = (R && R.snapshot) || {};
   const pct = m => (!m || m.ratio == null ? null : Math.floor(m.ratio * 100));
   const join = a => (a || []).join('、');
+  // 版本性質與狀態（10.11；本函式注入畫面，不可引用外部常數）
+  const PH = {INITIAL: '首次開發', POST_CLOSE: '結案後異動', OVERLAP: '前版未完成又異動', UNKNOWN: '異動（無前版紀錄）'};
+  const VS = {CLOSED: '已完成', IN_PROGRESS: '進行中', SUPERSEDED: '未完成即被取代'};
+  const curV = m => (m.revisions && m.revisions.versions.filter(x => x.current)[0]) || null;
   const sheets = [];
   sheets.push({name: '總覽', widths: [20, 50], rows: [['項目', '內容'],
     ['專案', (R && R.project && R.project.name) || ''], ['資料時間', (R && R.generated_at) || ''], ['標籤', snap.label || ''],
@@ -759,12 +773,15 @@ export function reportSheets(R) {
         ['比對 TC', M.tc], ['MIGRATION_DEFECT（TC）', M.classes.MIGRATION_DEFECT], ['REVIEW_REQUIRED（TC）', M.classes.REVIEW_REQUIRED]]
         .concat(M.map ? [['模組地圖移轉作業（不含不做）', M.map.total], ['已建立 Module', M.map.created], ['尚未建立', M.map.planned], ['移轉完成', f(M.map.done, M.map.total)]] : []);
     })() : []),
+    ...(R && R.revisions ? [['首次開發 Module', R.revisions.phases.INITIAL], ['結案後異動 Module', R.revisions.phases.POST_CLOSE], ['前版未完成又異動 Module', R.revisions.phases.OVERLAP],
+      ['曾完成至少一版的 Module', R.revisions.delivered], ['重複異動的功能', R.revisions.repeated]] : []),
     ['說明', '工具結論不等於核准；結案預檢 G-13 依既有 Hook 紀錄，正式結案以 module-check --gate 為準。']]});
-  sheets.push({name: 'Module', widths: [16, 24, 12, 12, 18, 10, 12, 14, 16, 8, 8, 10, 24, 40], rows: [['Module', '名稱', 'Work Item', 'Type', 'Intents', '完成 %', '完成／適用', '目前 Stage', '結案預檢', '錯誤', '警告', 'Blockers', '下一步', '理由']]
+  sheets.push({name: 'Module', widths: [16, 24, 12, 12, 18, 10, 12, 14, 16, 8, 8, 10, 24, 40, 8, 18, 12], rows: [['Module', '名稱', 'Work Item', 'Type', 'Intents', '本版完成 %', '完成／適用', '目前 Stage', '結案預檢', '錯誤', '警告', 'Blockers', '下一步', '理由', '版本', '版本性質', '已完成版本數']]
     .concat(mods.map(m => m.fatal ? [m.id, '', '', '', '', null, '', '', VERDICT.FATAL, null, null, null, '', m.fatal]
       : [m.id, m.name || '', m.work_item.id || '', m.work_item.type || '', join(m.work_item.intents), m.progress.percent, `${m.progress.done}／${m.progress.total}`,
         ((m.progress.stages.filter(x => x.key === m.progress.current)[0]) || {}).label || '', VERDICT[m.gate.verdict] || m.gate.verdict,
-        m.summary.error, m.summary.warn, m.blockers.length, (m.next && m.next.skill) || '', (m.next && m.next.reason) || '']))});
+        m.summary.error, m.summary.warn, m.blockers.length, (m.next && m.next.skill) || '', (m.next && m.next.reason) || '',
+        curV(m) ? `V${curV(m).version}` : '', curV(m) ? PH[curV(m).phase] : '', m.revisions ? m.revisions.closed : null]))});
   const stages = ok.length ? ok[0].progress.stages : [];
   sheets.push({name: 'Stage', widths: [16].concat(stages.map(() => 11)), rows: [['Module'].concat(stages.map(x => x.label))]
     .concat(ok.map(m => [m.id].concat(m.progress.stages.map(x => STATE[x.state] || x.state))))});
@@ -797,6 +814,14 @@ export function reportSheets(R) {
   const MT = R && R.migration;
   if (MT && MT.map) for (const r of MT.map.rows) if (r.state === 'PLANNED' || r.state === 'DROPPED') mg.push([r.module, r.name || '', r.scenario, MST[r.state], null, null, '', '', '', null, null].concat(CLS.map(() => null), ['', '', '']));
   sheets.push({name: '移轉進度', widths: [16, 24, 14, 10, 10, 8, 18, 14, 18, 9, 8].concat(CLS.map(() => 10), [30, 30, 40]), rows: mg});
+  const rv = [['Module', '名稱', '版本', 'Work Item', '標題', 'Type', 'Intents', '版本性質', '狀態', '完成 %', '完成後重新開啟', '開始', '完成', '新增', '修改', '刪除']];
+  const rp = [['Module', 'ID', '說明', '異動次數', '異動版本']];
+  const KD = {added: '新增', modified: '修改', removed: '刪除'};
+  for (const m of ok) if (m.revisions) {
+    for (const x of m.revisions.versions) rv.push([m.id, m.name || '', `V${x.version}`, x.id, x.title || '', x.type || '', join(x.intents), PH[x.phase], VS[x.state], x.percent, x.reopened,
+      x.started_at || '', x.closed_at || '', join(x.changes.added), join(x.changes.modified), join(x.changes.removed)]);
+    for (const x of m.revisions.repeated) rp.push([m.id, x.id, x.title || '', x.times, x.history.map(h => `V${h.version} ${KD[h.kind]}（${h.work_item}）`).join('、')]);
+  }
   const tr = [['Module', 'ID', '類型', '說明', '狀態', '上游', '下游', '相關測試', '已核准測試', '沒有已核准測試', '執行結果', '檔案']];
   const links = [['Module', '上游 ID', '上游類型', '下游 ID', '下游類型']];
   for (const m of ok) {
@@ -860,6 +885,8 @@ export function reportSheets(R) {
     if (m.fatal) { fd.push([m.id, 'ERROR', '', 'manifest.yaml', null, '', m.fatal]); continue; }
     for (const f of m.findings || []) fd.push([m.id, f.level, f.code, f.file ? `${m.path}/${f.file}` : '', f.line, f.id || '', f.message]);
   }
+  sheets.push({name: '變更紀錄', widths: [16, 24, 8, 14, 36, 12, 18, 18, 14, 8, 12, 26, 26, 30, 30, 20], rows: rv});
+  sheets.push({name: '重複異動功能', widths: [16, 12, 40, 10, 60], rows: rp});
   sheets.push({name: '檢查發現', widths: [16, 8, 8, 40, 6, 12, 80], rows: fd});
   return sheets;
 }
