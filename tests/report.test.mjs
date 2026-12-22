@@ -160,6 +160,16 @@ test('模組關聯：Module Links 反查「被誰使用」、共用資料表、�
   assert.ok(fs.readFileSync(path.join(repo, 'skills/adf-project-install/assets/report/viewer.html'), 'utf8').includes('模組關聯圖'));
 });
 
+test('大量共用的資料表不逐對展開：連線數不隨 Module 數平方成長，少量共用維持原樣', () => {
+  const R = n => ({modules: Array.from({length: n}, (_, i) => ({id: `M${i}`, path: `modules/M${i}`, fatal: 'x', tables: {file: 'design/design.md', rows: [{table: 'T', ops: ['C', 'R'], features: [], line: 1}]}}))});
+  assert.equal(moduleGraph(R(10)).edges.length, 90);
+  assert.equal(moduleGraph(R(10)).hubs.length, 0);
+  const g = moduleGraph(R(1000));
+  assert.equal(g.edges.length, 0);
+  assert.deepEqual([g.hubs[0].table, g.hubs[0].writers.length, g.hubs[0].readers.length, g.hubsOf.M5.length], ['T', 1000, 1000, 1]);
+  assert.equal(reportSheets(R(1000)).find(s => s.name === '模組關聯').rows.length, 2);
+});
+
 const at = (d, h) => new Date(Date.parse(d) + h * 3600000);
 const T0 = '2026-12-01T00:00:00Z';
 

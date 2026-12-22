@@ -297,8 +297,16 @@ export function moduleGraph(R) {
       r.ops.forEach(function (o) { if (o === 'R') t.r[m.id] = 1; else t.w[m.id] = 1; });
     });
   });
+  // 逐對展開的連線數是寫入數 × 讀取數；超過 100 對的資料表改列為 hub（只記名單，O(寫入＋讀取)），不逐對展開
+  var hubs = [], hubsOf = Object.create(null);
   Object.keys(T).sort().forEach(function (name) {
     var ws = Object.keys(T[name].w), rs = Object.keys(T[name].r);
+    if (ws.length * rs.length > 100) {
+      var hub = {table: name, writers: ws, readers: rs}, seen = Object.create(null);
+      hubs.push(hub);
+      ws.concat(rs).forEach(function (id) { if (!seen[id]) { seen[id] = 1; (hubsOf[id] || (hubsOf[id] = [])).push(hub); } });
+      return;
+    }
     for (var i = 0; i < ws.length; i++) {
       var a = ws[i];
       for (var j = 0; j < rs.length; j++) {
@@ -320,7 +328,7 @@ export function moduleGraph(R) {
   var pend = function (e) { return e.kind === 'LINK' && e.links.length > 0 && e.links.every(function (l) { return l.status === 'PENDING'; }); };
   var bad = function (e) { return (e.missing && !pend(e)) || e.links.some(function (l) { return (l.issues || []).some(function (i) { return i.level === 'ERROR'; }); }); };
   return {
-    modules: mods.map(function (m) { return m.id; }), edges: list, out: out, inc: inc,
+    modules: mods.map(function (m) { return m.id; }), edges: list, out: out, inc: inc, hubs: hubs, hubsOf: hubsOf,
     broken: function (e) { return bad(e); }, pending: function (e) { return pend(e); },
     planned: planned,
     affected: function (e) { return e.links.some(function (l) { return !!l.affected; }); },
@@ -863,6 +871,7 @@ export function reportSheets(R) {
     l.desc || '', l.interim ? `${l.interim} ${IT[l.interim] || ''}`.trim() : '', l.status || '', l.affected === 'removed' ? '刪除' : l.affected === 'modified' ? '修改' : '', (l.issues || []).map(i => `${i.code} ${i.message}`).join('\n'), `${m.path}/${m.links.file}:${l.line}`]);
   const g = moduleGraph(R);
   for (const e of g.edges) if (e.kind === 'DATA') ml.push([e.from, 'DATA 共用資料表', '', e.to, '', '', `${e.from} 寫入、${e.to} 讀取：${join(e.tables)}`, '', '', '', '', '']);
+  for (const h of g.hubs) ml.push([`${h.writers.length} 個 Module`, 'DATA 大量共用資料表', '', `${h.readers.length} 個 Module`, '', '', `${h.table}：使用的 Module 見「資料表」工作表`, '', '', '', '', '']);
   sheets.push({name: '模組關聯', widths: [16, 16, 18, 16, 12, 18, 36, 16, 10, 12, 50, 36], rows: ml});
   const ep = [['Module', '開放功能', '類型', '參數（? 為選填）', '說明', 'Status', '使用的 Module']];
   for (const m of mods) {

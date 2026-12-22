@@ -6,6 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {createRunCache} from '../skills/adf-project-install/scripts/run-cache.mjs';
 import {buildReport, compareReports, reportSheets, renderViewer, summarize} from '../skills/adf-project-install/scripts/report.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,7 +27,7 @@ function project(t, withGit = true) {
   t.after(() => fs.rmSync(root, {recursive: true, force: true}));
   let n = 0;
   const git = (...a) => {
-    const date = `2026-01-${String(++n).padStart(2, '0')}T00:00:00+00:00`;
+    const date = new Date(Date.UTC(2026, 0, ++n)).toISOString();
     const r = spawnSync('git', ['-C', root, '-c', 'user.email=a@b', '-c', 'user.name=a', ...a], {encoding: 'utf8', windowsHide: true, env: {...process.env, GIT_COMMITTER_DATE: date, GIT_AUTHOR_DATE: date}});
     assert.equal(r.status, 0, r.stderr);
   };
@@ -94,6 +95,16 @@ test('沒有版控：只有目前版本；有舊 Work Item 的檔案時標示無
   assert.equal(R.versions[0].phase, 'UNKNOWN');
   assert.equal(mod(r, 'b').revisions.versions[0].phase, 'INITIAL');
   assert.equal(mod(r, 'c').revisions.current, null, '尚未建立 Work Item');
+});
+
+test('效能：git 呼叫次數固定，不隨 Module 數與版本數增加', {skip: !hasGit}, t => {
+  const spawns = (mods, versions) => {
+    const p = project(t), cache = createRunCache();
+    for (let v = 1; v <= versions; v++) for (let i = 0; i < mods; i++) p.commit(`m${i}`, `WI-${v}`, {done: true});
+    build(p.root, {cache});
+    return cache.stats.spawn;
+  };
+  assert.equal(spawns(2, 2), spawns(5, 4));
 });
 
 test('比較：開始新的一版時完成 % 下降不算退步；沒有 revisions 的舊資料照常比較與匯出', {skip: !hasGit}, t => {

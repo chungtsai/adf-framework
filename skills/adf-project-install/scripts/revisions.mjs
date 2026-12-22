@@ -26,7 +26,7 @@ function isDone(manifest, progressOf, superseded) {
   return p.total > 0 && p.done === p.total - (legacy ? 1 : 0);
 }
 
-// commit 時間：有快取時整個 modules/ 只查一次
+// commit 時間：有快取時整個 modules/ 最多查一次（報表的批次預取已順便取得），不逐版呼叫 git
 function commitTime(loc, commit, cache) {
   if (!commit) return null;
   if (!cache) return git(loc.top, ['show', '-s', '--format=%cI', commit])?.trim() || null;
@@ -35,7 +35,7 @@ function commitTime(loc, commit, cache) {
     const out = git(loc.top, ['log', '--full-history', '--format=%H %cI', '--', scope], cache) || '';
     return new Map(out.split('\n').filter(Boolean).map(l => l.split(' ')));
   });
-  return all.get(commit) ?? (git(loc.top, ['show', '-s', '--format=%cI', commit], cache)?.trim() || null);
+  return all.get(commit) ?? null;
 }
 
 // 由舊到新的 manifest 版本：[{commit, manifest}]；無法解析的版本略過

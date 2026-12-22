@@ -437,7 +437,7 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 
 資料（`modules[].links`：`links`、`entries`，每列附 `module-check` 對該列的 `X-*` 發現 `issues`）由 `report.mjs` 讀 `design/design.md`（第 11 節）取得；畫面與 Excel 共用 `moduleGraph`（自足函式，由 `renderViewer` 注入）。
 
-- **圖**：每個 Module 一個節點，箭頭由使用的一方指向被使用的一方，顏色區分類型（`NAVIGATE`、`EMBED`、`API`、`EVENT`）。另以點線畫出**共用資料表**（Table Usage 中一方 C／U／D、另一方 R 同一張表，10.5），不需另外填寫。
+- **圖**：每個 Module 一個節點，箭頭由使用的一方指向被使用的一方，顏色區分類型（`NAVIGATE`、`EMBED`、`API`、`EVENT`）。另以點線畫出**共用資料表**（Table Usage 中一方 C／U／D、另一方 R 同一張表，10.5），不需另外填寫。同一張表的寫入 × 讀取超過 100 對時不逐對畫線，改列在「大量共用的資料表」（`moduleGraph` 的 `hubs`，v5.14.0 起），避免連線數隨 Module 數平方成長。
 - **標示**：紅線＝有 `ERROR` 或目標 Module 不存在；長虛線與虛線框＝`PENDING`（目標尚未移轉，虛線框為尚未建立的 Module）；橘點＝目標 Module 本次修改或刪除了關聯指向的功能（與 `X-10` 相同認定，資料欄位 `affected`）。
 - **操作**：點 Module 標示它使用與被使用的關聯，並列出「使用的 Module」「被哪些 Module 使用」與它的 Entry Points（含實際使用的 Module）；篩選類型、有錯誤、等待移轉、目標本次變更與關鍵字；滑過連線顯示觸發、目標功能、參數與過渡處理。
 - **關聯清單**：每個 Module Links 列的類型、觸發、目標、參數、說明（連到檔案行號）與狀態（`X-*` 問題、等待移轉、目標本次變更）。
@@ -471,7 +471,7 @@ Module 多時，產生資料的時間主要花在每個 Module 重複執行 `git
 - **畫面**：「移轉進度」頁有總摘要（移轉完成、LB 整體／高風險涵蓋、通過率、比對 TC、`MIGRATION_DEFECT`、`REVIEW_REQUIRED`）、移轉狀態分布、LB 涵蓋與分類加總，以及各 Module（含模組地圖中尚未建立與不做的作業）的狀態、Stage、涵蓋、分類與缺陷，可依狀態篩選；總覽有摘要卡，Module 詳細有「移轉進度」區塊（含未涵蓋的 LB 與缺陷 TC）。Excel 見 10.7。
 - 舊的報表資料沒有 `migration`，按「更新資料」後才會顯示。
 
-### 10.11 變更紀錄與版本號
+### 10.11 變更紀錄與版本號（v5.14.0 起）
 
 一個 Module 結案後會以 `CHANGE` 繼續異動，每次開始新的 Work Item 時 Stage 重新計算；只看完成 % 會分不出是「首次開發還沒做完」還是「已結案、正在做功能異動」。資料（`modules[].revisions` 與專案的 `revisions`）由 `revisions.mjs` 的 `revisionsOf`／`revisionTotals` 從 `manifest.yaml` 的版控歷史取得，**不需要另外填寫版本號**。
 
@@ -489,6 +489,7 @@ Module 多時，產生資料的時間主要花在每個 Module 重複執行 `git
 - **完成後重開**（`reopened`）：同一個 Work Item 全部完成後又退回未完成的次數。
 - **重複異動的功能**（`repeated`）：依各版 `work_item.changes`，列出在 2 個以上版本被修改或刪除的 `REQ`／`LB`／`BR`／`VAL`／`Q`／`UI`／`FS` 與所在版本；「新增」不計入次數，`TC` 不列入。沒有登記在 `changes` 的異動不會出現（由 `R-05` 提示）。
 - **時間**：`started_at`、`closed_at` 為 commit 時間，尚未 commit 時為 `null`。
+- **效能**：`manifest.yaml` 的歷史、內容與 commit 時間沿用 10.9 的批次查詢，`git` 呼叫次數固定，計算量與（Module × 版本）成正比，不做 Module 或版本間的兩兩比對；沒有變化的 Module 沿用快取。「變更紀錄」頁每頁 50 個 Module、每個列最近 5 版，完整版本在 Module 詳細與 Excel。
 - **限制**：沒有版控（或 `--no-git`）時只有目前版本；`verification/`、`decisions/` 與封存紀錄提到、但版控歷史找不到的 Work Item 列在 `unordered`，不猜測順序。shallow clone 標示 `shallow`，較舊的版本可能沒有列入。只改寫 git 歷史時與 10.9 的限制相同，以 `--full` 重算。
 - 舊的報表資料沒有 `revisions`，按「更新資料」後才會顯示。
 

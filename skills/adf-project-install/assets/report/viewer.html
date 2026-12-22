@@ -368,9 +368,9 @@ function revTag(m){var v=curRev(m);return phaseTag(v)+(v.state==='CLOSED'?' '+ct
 function phaseFilter(R,rf){var t=R.revisions;return '<div class="filters">'+['ALL'].concat(Object.keys(PHASE)).filter(function(k){return k==='ALL'||k===rf||t.phases[k];}).map(function(k){return '<button data-rf="'+k+'" class="'+(rf===k?'on':'')+'">'+(k==='ALL'?'全部版本性質':PHASE[k][0]+' '+t.phases[k])+'</button>';}).join('')+'</div>';}
 function day(iso){var t=new Date(iso);if(!iso||isNaN(t))return '—';var p=function(n){return String(n).padStart(2,'0');};return t.getFullYear()+'-'+p(t.getMonth()+1)+'-'+p(t.getDate());}
 function changeCell(c){var out=Object.keys(KIND).filter(function(k){return c[k].length;}).map(function(k){var a=c[k];return '<div><b>'+KIND[k]+'</b> '+e(a.slice(0,12).join('、'))+(a.length>12?' 等 '+a.length+' 個':'')+'</div>';});return out.join('')||'<span class="muted">沒有登記變更的 ID</span>';}
-function revTable(m){return '<div class="scroll"><table class="table"><thead><tr><th>版本</th><th>Work Item</th><th>狀態</th><th>開始 → 完成</th><th>變更內容</th></tr></thead><tbody>'+m.revisions.versions.slice().reverse().map(function(v){
+function revTable(m,max){var vs=m.revisions.versions.slice().reverse(),more=max&&vs.length>max?vs.length-max:0;if(more)vs=vs.slice(0,max);return '<div class="scroll"><table class="table"><thead><tr><th>版本</th><th>Work Item</th><th>狀態</th><th>開始 → 完成</th><th>變更內容</th></tr></thead><tbody>'+vs.map(function(v){
   return '<tr><td>'+phaseTag(v)+(v.current?'<div class="small muted">目前版本</div>':'')+'</td><td><b>'+e(v.id)+'</b> '+e(v.type||'')+'<div class="small">'+e(v.title||'')+'</div><div class="small muted">'+e(v.intents.join('、'))+'</div></td>'+
-    '<td>'+ctag(VSTATE[v.state]||[v.state,'var(--muted)'])+'<div class="small muted">'+v.percent+'%（'+v.done+'／'+v.total+'）'+(v.reopened?'<br>完成後重開 '+v.reopened+' 次':'')+'</div></td><td class="small nw">'+e(day(v.started_at))+' → '+e(day(v.closed_at))+'</td><td class="small" style="min-width:180px">'+changeCell(v.changes)+'</td></tr>';}).join('')+'</tbody></table></div>';}
+    '<td>'+ctag(VSTATE[v.state]||[v.state,'var(--muted)'])+'<div class="small muted">'+v.percent+'%（'+v.done+'／'+v.total+'）'+(v.reopened?'<br>完成後重開 '+v.reopened+' 次':'')+'</div></td><td class="small nw">'+e(day(v.started_at))+' → '+e(day(v.closed_at))+'</td><td class="small" style="min-width:180px">'+changeCell(v.changes)+'</td></tr>';}).join('')+'</tbody></table></div>'+(more?'<p class="small muted">只列最近 '+max+' 版，另有較早的 '+more+' 版，見 Module 詳細。</p>':'');}
 function repRows(list){return '<div class="scroll"><table class="table"><thead><tr>'+(list[0].m?'<th>Module</th>':'')+'<th>功能</th><th>異動次數</th><th>哪些版本</th></tr></thead><tbody>'+list.slice(0,50).map(function(x){var r=x.r;
   return '<tr>'+(x.m?'<td><a href="#m/'+encodeURIComponent(x.m)+'">'+e(x.m)+'</a></td>':'')+'<td><code class="nw">'+e(r.id)+'</code><div class="small muted">'+e(r.title||'')+'</div></td><td>'+r.times+'</td><td class="small">'+r.history.map(function(h){return 'V'+h.version+' '+KIND[h.kind]+'（'+e(h.work_item)+'）';}).join('、')+'</td></tr>';}).join('')+'</tbody></table></div>'+(list.length>50?'<p class="small muted">只列前 50 個，共 '+list.length+' 個；完整清單在 Excel 的「重複異動功能」。</p>':'');}
 function revNotes(m){var r=m.revisions,out=[];if(r.source!=='git')out.push('沒有版控紀錄，只有目前的 Work Item');if(r.shallow)out.push('版控是 shallow clone，較舊的版本可能沒有列入');
@@ -384,10 +384,11 @@ function revisionSummary(R){var t=R.revisions;if(!t||!t.modules)return '';
 function revisionsView(R,snap){var t=R.revisions;
   if(!t)return '<div class="card"><h2>變更紀錄</h2><p class="empty">這份資料產生時還不支援變更紀錄，請按「更新資料」或切換到較新的版本。</p></div>';
   var rf=sget('rf')||'ALL',mods=R.modules.filter(function(m){return !m.fatal&&m.revisions&&m.revisions.versions.length;}),list=mods.filter(function(m){return rf==='ALL'||(curRev(m)||{}).phase===rf;});
+  var pg=Math.max(0,Math.min(Number(sget('rpg'))||0,Math.ceil(list.length/TRACE_PAGE)-1));
   var rep=[];list.forEach(function(m){m.revisions.repeated.forEach(function(x){rep.push({m:m.id,r:x});});});rep.sort(function(a,b){return b.r.times-a.r.times;});
   return '<div class="card"><h2>變更紀錄</h2>'+revKpis(t)+phaseFilter(R,rf)+'<p class="small muted">版本號依 manifest.yaml 的版控歷史排列，每個 Work Item 一版。「已完成」＝該版適用的 Stage 全部完成；「結案後異動」＝前一版已完成後才開的 Work Item。日期為 commit 時間。</p></div>'+
     '<div class="card"><h2>重複異動的功能</h2>'+(rep.length?repRows(rep):'<p class="empty">沒有在 2 個以上版本被修改或刪除的功能</p>')+'<p class="small muted">依各版 work_item.changes 登記的 REQ／LB／BR／VAL／Q／UI／FS；建立時的「新增」不計入次數，沒有登記的異動不會出現。</p></div>'+
-    (list.map(function(m){return '<div class="card"><h2><a href="#m/'+encodeURIComponent(m.id)+(snap&&snap!==latestId()?'@'+e(snap):'')+'">'+e(m.id)+'</a> '+e(m.name||'')+' '+(curRev(m)?revTag(m):'')+'</h2>'+revTable(m)+revNotes(m)+'</div>';}).join('')||'<div class="card"><p class="empty">沒有符合條件的 Module</p></div>');}
+    pager(list.length,pg,'rpg')+(list.slice(pg*TRACE_PAGE,(pg+1)*TRACE_PAGE).map(function(m){return '<div class="card"><h2><a href="#m/'+encodeURIComponent(m.id)+(snap&&snap!==latestId()?'@'+e(snap):'')+'">'+e(m.id)+'</a> '+e(m.name||'')+' '+(curRev(m)?revTag(m):'')+'</h2>'+revTable(m,5)+revNotes(m)+'</div>';}).join('')||'<div class="card"><p class="empty">沒有符合條件的 Module</p></div>');}
 // ---------- 移轉進度：移轉類 Module 的 LB-* 涵蓋、比對分類與模組地圖（core/module-format.md 10.10） ----------
 var MCLS=[['MIGRATION_DEFECT','移轉缺陷','var(--failed)'],['REVIEW_REQUIRED','待審查','var(--review)'],['TEST_DATA_PROBLEM','測試資料問題','#7a1f1a'],['SPEC_GAP','規格缺口','#8a63d2'],['LEGACY_UNKNOWN','Legacy 不明','var(--pending)'],['APPROVED_BEHAVIOR_CHANGE','核准的行為變更','#3a8fb7'],['EQUIVALENT','等價','#1f7a48'],['PASS','一致','var(--done)']];
 var MST={DONE:['完成','var(--done)'],COMPARED:['比對完成','#3a8fb7'],COMPARING:['比對中','var(--review)'],NOT_STARTED:['尚未比對','var(--pending)'],PLANNED:['尚未建立','var(--muted)'],DROPPED:['不做','var(--muted)'],FATAL:['無法檢查','#7a1f1a']};
@@ -500,26 +501,28 @@ function linksView(R){var mods=R.modules;
     '<input id="lq" class="search" aria-label="搜尋 Module、ID、參數或說明" placeholder="搜尋 Module、ID、參數或說明" value="'+e(sget('lq')||'')+'"></div>'+
     '<div class="filters">'+['ALL'].concat(Object.keys(LKIND)).map(function(k){return '<button data-lk="'+k+'" class="'+(lk===k?'on':'')+'">'+(k==='ALL'?'全部類型':k+' '+LKIND[k][0])+'</button>';}).join('')+'</div>'+
     '<div class="filters">'+[['ALL','全部'],['BAD','有錯誤 '+cnt.bad],['PENDING','等待移轉 '+cnt.pend],['AFFECTED','目標本次變更 '+cnt.aff]].map(function(k){return '<button data-lf="'+k[0]+'" class="'+(lf===k[0]?'on':'')+'">'+e(k[1])+'</button>';}).join('')+(sel?'<button data-lm="">取消選取 '+e(sel)+'</button>':'')+'</div>';
-  var kp='<div class="kpis">'+kpi('Module',g.modules.length)+kpi('宣告的關聯',links)+kpi('共用資料表的關係',data)+kpi('有錯誤',cnt.bad)+kpi('等待移轉',cnt.pend)+kpi('目標本次變更',cnt.aff)+'</div>';
+  var kp='<div class="kpis">'+kpi('Module',g.modules.length)+kpi('宣告的關聯',links)+kpi('共用資料表的關係',data,g.hubs.length?'另有大量共用的資料表 '+g.hubs.length+' 張':'')+kpi('有錯誤',cnt.bad)+kpi('等待移轉',cnt.pend)+kpi('目標本次變更',cnt.aff)+'</div>';
   var leg='<div class="legend small">'+Object.keys(LKIND).map(function(k){return '<span style="--c:'+LKIND[k][1]+'">'+k+' '+LKIND[k][0]+'</span>';}).join('')+'<span style="--c:var(--failed)">紅線：有錯誤或目標不存在</span><span style="--c:var(--review)">長虛線／虛線框：等待移轉</span><span style="--c:var(--review)">橘點：目標本次修改或刪除</span></div>';
   var nvis=Object.keys(vis).length;
-  var graph=!g.edges.length&&!sel?'<p class="empty">'+(g.declared?'Module 之間還沒有關聯。':'還沒有 Module 在 design/design.md 填寫 Module Links，也沒有共用資料表。')+'</p>':nvis?linksSvg(R,g,vis,sel):'<p class="empty">沒有符合條件的關聯</p>';
+  var graph=!g.edges.length&&!g.hubs.length&&!sel?'<p class="empty">'+(g.declared?'Module 之間還沒有關聯。':'還沒有 Module 在 design/design.md 填寫 Module Links，也沒有共用資料表。')+'</p>':nvis?linksSvg(R,g,vis,sel):'<p class="empty">沒有符合條件的關聯</p>';
   var shown=rows.filter(okRow);
   var detail='';if(sel){var m=mods.filter(function(z){return z.id===sel;})[0],outs=(g.out[sel]||[]),ins=(g.inc[sel]||[]);
     var lst=function(a,key){return a.length?a.map(function(ed){return lpick(ed[key])+' <span class="small muted">'+e(ed.kind==='DATA'?'共用資料表 '+ed.tables.join('、'):ed.links.map(function(l){return l.type+' '+(l.feature||(l.tbd?'待定':''));}).join('、'))+'</span>';}).join('<br>'):'<span class="muted">—</span>';};
     var ents=m&&m.links?m.links.entries:[];
-    detail='<div class="card"><h2>'+e(sel)+(m?' <a class="small" href="#m/'+encodeURIComponent(sel)+'">Module 詳細</a>':' <span class="tag hist">尚未建立</span>')+'</h2><table class="table"><tbody><tr><th style="width:140px">使用的 Module</th><td>'+lst(outs,'to')+'</td></tr><tr><th>被哪些 Module 使用</th><td>'+lst(ins,'from')+'</td></tr></tbody></table>'+
+    detail='<div class="card"><h2>'+e(sel)+(m?' <a class="small" href="#m/'+encodeURIComponent(sel)+'">Module 詳細</a>':' <span class="tag hist">尚未建立</span>')+'</h2><table class="table"><tbody><tr><th style="width:140px">使用的 Module</th><td>'+lst(outs,'to')+'</td></tr><tr><th>被哪些 Module 使用</th><td>'+lst(ins,'from')+'</td></tr>'+hubRow(g,sel)+'</tbody></table>'+
       (ents.length?'<h2 style="margin-top:12px">開放入口（Entry Points）</h2><div class="scroll"><table class="table"><thead><tr><th>功能</th><th>類型</th><th>參數</th><th>說明</th><th>Status</th><th>使用的 Module</th></tr></thead><tbody>'+ents.map(function(en){
         var users=ins.filter(function(ed){return ed.kind==='LINK'&&ed.links.some(function(l){return l.feature===en.feature;});}).map(function(ed){return lpick(ed.from);});
         return '<tr><td><code>'+e(en.feature||'—')+'</code></td><td>'+e(en.types.join('、')||'—')+'</td><td><code class="small">'+e(en.params.map(function(p){return p.name+(p.required?'':'?');}).join('、')||'無')+'</code></td><td>'+e(en.desc||'—')+'</td><td>'+e(en.status||'—')+((en.issues||[]).length?'<br>'+linkState(en):'')+'</td><td>'+(users.join('、')||'<span class="muted">—</span>')+'</td></tr>';}).join('')+'</tbody></table></div>'
       :'<p class="small muted">'+(m?'沒有宣告 Entry Points（選填）；宣告後其他 Module 的關聯會比對類型與參數。':'這個 Module 還沒建立；指向它的關聯應為 PENDING 並填過渡處理。')+'</p>')+'</div>';}
   var probs=[];mods.forEach(function(m){((m.links&&m.links.problems)||[]).forEach(function(p){probs.push('<li>'+badge(p.level,p.code)+' '+(p.line?link(m.path+'/'+m.links.file,m.id+'/'+m.links.file,p.line):e(m.id))+' '+e(p.message)+'</li>');});});
-  return '<div class="card"><h2>模組關聯圖</h2>'+ctl+kp+leg+graph+'<p class="small muted">箭頭由使用的一方指向被使用的一方；共用資料表為「寫入（C／U／D）→ 讀取（R）」。滑過連線查看觸發、目標功能與參數，點 Module 標示相關的關聯。</p></div>'+detail+
+  return '<div class="card"><h2>模組關聯圖</h2>'+ctl+kp+leg+graph+'<p class="small muted">箭頭由使用的一方指向被使用的一方；共用資料表為「寫入（C／U／D）→ 讀取（R）」。滑過連線查看觸發、目標功能與參數，點 Module 標示相關的關聯。</p>'+(g.hubs.length?'<p class="small"><b>大量共用的資料表</b>（寫入 × 讀取超過 100 對，不逐對畫線；點名稱看使用的 Module）：'+g.hubs.slice(0,50).map(hubTag).join('、')+(g.hubs.length>50?' 等 '+g.hubs.length+' 張':'')+'</p>':'')+'</div>'+detail+
     '<div class="card"><h2>關聯清單（Module Links）</h2>'+linkRows(shown)+(probs.length?'<h2 style="margin-top:12px">其他檢查發現</h2><ul class="small">'+probs.join('')+'</ul>':'')+
     '<p class="small muted">資料來自各 Module 的 design/design.md「Module Links」「Entry Points」，問題由 module-check（X-01～X-11）判定；只讀設計文件，不掃描程式碼。</p></div>';}
+function hubTag(h){return pickTab(h.table)+' <span class="small muted">寫入 '+h.writers.length+'、讀取 '+h.readers.length+'</span>';}
+function hubRow(g,id){var a=g.hubsOf[id];return a?'<tr><th>大量共用的資料表</th><td>'+a.map(hubTag).join('<br>')+'</td></tr>':'';}
 function moduleLinksCard(R,m){if(!m.links)return '';var g=getModGraph(R),o=g.out[m.id]||[],i=g.inc[m.id]||[];
   var lst=function(a,key){return a.length?a.map(function(ed){return '<button class="pick" data-golinks="'+e(m.id)+'">'+e(ed[key])+'</button> <span class="small muted">'+e(ed.kind==='DATA'?'共用資料表':ed.links.map(function(l){return l.type+' '+(l.feature||'待定')+(l.status==='PENDING'?'（等待移轉）':'');}).join('、'))+'</span>'+(g.broken(ed)?' '+badge('ERROR','有錯誤'):'')+(g.affected(ed)?' <span class="tag hist">目標本次變更</span>':'');}).join('<br>'):'<span class="muted">—</span>';};
-  return '<div class="card"><h2>模組關聯 <button class="pick small" data-golinks="'+e(m.id)+'">在關聯圖查看</button></h2><table class="table"><tbody><tr><th style="width:140px">使用的 Module</th><td>'+lst(o,'to')+'</td></tr><tr><th>被哪些 Module 使用</th><td>'+lst(i,'from')+'</td></tr></tbody></table>'+
+  return '<div class="card"><h2>模組關聯 <button class="pick small" data-golinks="'+e(m.id)+'">在關聯圖查看</button></h2><table class="table"><tbody><tr><th style="width:140px">使用的 Module</th><td>'+lst(o,'to')+'</td></tr><tr><th>被哪些 Module 使用</th><td>'+lst(i,'from')+'</td></tr>'+hubRow(g,m.id)+'</tbody></table>'+
     (m.links.file?'':'<p class="small muted">尚未建立 design/design.md</p>')+'</div>';}
 // ---------- 比較 ----------
 function chip(d,unit){if(!d||d.trend==='na')return '<span class="delta na">—</span>';if(d.trend==='same')return '<span class="delta same">持平</span>';
@@ -644,7 +647,7 @@ document.addEventListener('click',function(ev){var t=ev.target.closest('[data-ac
   if(d.act==='refresh')return refresh(false);
   if(d.act==='rebuild')return refresh(true);
   if(d.act==='xlsx')return exportExcel();
-  if(d.rf){sset('rf',d.rf);return render();}
+  if(d.rf){sset('rf',d.rf);sset('rpg','0');return render();}
   if(d.mgf){sset('mgf',d.mgf);return render();}
   if(d.tlc){sset('tlc',d.tlc);sset('tpg','0');return render();}
   if(d.pg){var pp=d.pg.split(':');sset(pp[0],pp[1]);return render();}
