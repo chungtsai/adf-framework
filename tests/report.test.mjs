@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import {setBaselineText} from '../skills/adf-project-install/scripts/baseline-cutover.mjs';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {checkModule} from '../skills/adf-project-install/scripts/module-check.mjs';
@@ -601,4 +602,26 @@ test('大型追溯：關聯上千條時查詢結果依節點記住，畫面有�
   const html = renderViewer({mode: 'static', list: [], snapshots: {}, sitemap: []});
   assert.match(html, /var TRACE_MAX_NODES=150,TRACE_MAX_EDGES=300,TRACE_PAGE=50;/);
   assert.match(html, /function pager\(total,pg,key\)/);
+});
+
+test('基準切換（core/module-format.md 第 18 節）：migration.cutover、專案加總「已切換 X／Y」、畫面與 Excel 欄位', t => {
+  const root = migrated(t);
+  const setBaseline = (m, b) => { const f = path.join(root, `modules/${m}/manifest.yaml`); fs.writeFileSync(f, setBaselineText(fs.readFileSync(f, 'utf8'), b)); };
+  setBaseline('m1', {authority: 'APPROVED_BASELINE', cutover: {status: 'CUTOVER_DONE', work_item: 'WI-001', decided_by: '王小明', decided_at: '2026-12-21T01:02:03Z', ref: null, legacy_ref: 'legacy-v1.0', legacy_disposition: 'RETIRED', note: '無版控'}});
+  setBaseline('m2', {authority: 'LEGACY', cutover: {status: 'PENDING'}});
+  const r = buildReport(root, {git: false});
+  const by = Object.fromEntries(r.modules.map(m => [m.id, m]));
+  assert.deepEqual(by.m1.migration.cutover, {authority: 'APPROVED_BASELINE', status: 'CUTOVER_DONE', work_item: 'WI-001', decided_by: '王小明', decided_at: '2026-12-21T01:02:03Z', legacy_ref: 'legacy-v1.0', legacy_disposition: 'RETIRED'});
+  assert.equal(by.m2.migration.cutover.status, 'PENDING');
+  assert.deepEqual(r.migration.cutover, {total: 2, done: 1, pending: 1});
+  const sh = Object.fromEntries(reportSheets(r).map(s => [s.name, s.rows]));
+  const head = sh['移轉進度'][0], row = sh['移轉進度'].find(x => x[0] === 'm1');
+  assert.equal(row[head.indexOf('基準切換')], 'CUTOVER_DONE');
+  assert.equal(row[head.indexOf('舊程式 legacy_ref')], 'legacy-v1.0');
+  assert.ok(sh['總覽'].some(x => x[0].startsWith('已切換基準') && /1／2/.test(x[1])));
+  assert.match(renderViewer(r), /function cutLabel\(c\)/);
+  // 範本預設（NOT_APPLICABLE）與沒有 module.baseline 的舊 Module 都不計入
+  const plain = buildReport(migrated(t), {git: false});
+  assert.equal(plain.modules.find(m => m.id === 'm1').migration.cutover.status, 'NOT_APPLICABLE');
+  assert.deepEqual(plain.migration.cutover, {total: 0, done: 0, pending: 0});
 });

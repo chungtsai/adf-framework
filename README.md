@@ -1,13 +1,20 @@
-# ADF — AI Development Framework v5.14
+# ADF — AI Development Framework v5.15
 
 > **語言政策：人看的內容使用繁體中文；機器識別碼與程式代碼維持英文。**
 
 ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「相信可驗證的證據」。透過分析、規格、標準、設計、開發、測試、比對、Traceability 與 Human Gate，降低 AI 誤解需求與 Legacy 行為的風險。
 
-## v5.14.0 重點
+## v5.15.0 重點
 - **報表「變更紀錄」頁**：每個 Work Item 是 Module 的一版（`V1`、`V2`…），由 `manifest.yaml` 的 git 歷史取得，不需另外填寫。標示「首次開發」「結案後異動」「前版未完成又異動」，列出每一版的狀態、日期與變更的 ID，以及**重複異動的功能**。總覽、Module 進度、Module 詳細都顯示版本標籤；「比較」遇到新的一版時，該 Module 的完成 % 下降不再標為退步；Excel 新增「變更紀錄」「重複異動功能」工作表。
 - **報表效能**：`git` 呼叫次數固定，不隨 Module 數或版本數增加；大量 Module 共用同一張資料表時不再逐對展開關聯（原本連線數隨 Module 數平方成長），改列為「大量共用的資料表」。
-- Skill 數（38 支）、Work Type、Module 文件格式與檢查規則都不變；舊的報表資料按「更新資料」後才有變更紀錄。由 v5.13 升級見 [v5.13 → v5.14 SOP](docs/upgrades/5.13-to-5.14.md)，版本說明見 [docs/releases/5.14.md](docs/releases/5.14.md)。
+- Skill 數（38 支）、Work Type、Module 文件格式與檢查規則都不變；舊的報表資料按「更新資料」後才有變更紀錄。由 v5.14 升級見 [v5.14 → v5.15 SOP](docs/upgrades/5.14-to-5.15.md)，版本說明見 [docs/releases/5.15.md](docs/releases/5.15.md)。
+
+## v5.14.0 重點
+- **基準切換（`module.baseline`、`baseline-cutover.mjs`、`B-01～B-06`、`G-18`）**：移轉完成並切換上線後，比對基準不再是舊程式，而是已核准的新系統。每個 Module 的 `manifest.yaml` 記錄基準權威（`LEGACY`／`APPROVED_BASELINE`）與切換資訊（Human 決定者、時間、切換 commit、舊程式的 `legacy_ref`、舊程式處置）；一次切換整個專案用 `apply --all`（只確認一次），部分切換逐 Module 執行，沒有專案層旗標，兩種情境同一套規則。
+- **切換後的比對策略**：`verification/comparison.md` 凍結（`B-06` 與切換 commit 比對），新發現的行為差異一律開 `CHANGE`，不重新開 MIGRATION；移轉遺漏在 `work_item.trigger` 引用原本的 `LB-*` 與 `legacy_ref` 作為證據。切換後又開 MIGRATION／RETROFIT_VERIFY Work Item 時回報 `B-04`，由 Human 確認。
+- **切換由 Human 決定、工具只寫 `module.baseline`**：`apply` 需要 `--by` 與 `[y/N]` 確認，前置條件是最後一個 MIGRATION Work Item 的 `G-08` 為通過或待 Human 確認（待確認時必須用 `--note` 寫明決策）；`--all` 全部通過才寫入，任何一個不符就一個都不寫。
+- **報表**：「移轉進度」頁與 Excel 新增每個 Module 的基準切換狀態與專案「已切換 X／Y」。
+- 欄位是選填：沒有 `module.baseline` 的既有 Module 照常進行，`G-18` 為不適用，不需要修改任何 Module 文件。由 v5.13 升級見 [v5.13 → v5.14 SOP](docs/upgrades/5.13-to-5.14.md)，版本說明見 [docs/releases/5.14.md](docs/releases/5.14.md)。
 
 ## v5.13.1 重點
 - 修正版：專案放在經過 symlink 的路徑下（例如 macOS 的 `/var`、`/tmp` 實際是 `/private/var`、`/private/tmp`）時，`project.mjs` 會把專案內的 Skill 誤判為全域而拒絕（`Global/external skill refused`），導致安裝、更新與 `VERIFY` 失敗；`test-archive.mjs restore --to` 指定尚不存在的資料夾時，可能漏掉「不得取回到 Module 內」的檢查。兩者都改為以實際路徑比對。
@@ -413,9 +420,9 @@ ADF_REF=main; t=$(mktemp -d) && curl -fsSL "https://codeload.github.com/chungtsa
 $r='main'; $t=Join-Path $env:TEMP "adf-$(New-Guid)"; Invoke-WebRequest -UseBasicParsing "https://codeload.github.com/chungtsai/adf-framework/zip/$r" -OutFile "$t.zip"; Expand-Archive "$t.zip" $t; & (Get-ChildItem "$t\*\scripts\install.ps1").FullName; Remove-Item -Recurse -Force $t, "$t.zip"
 ```
 
-`ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.14.0）安裝，才能留下 `skills-lock.json` 來源紀錄。
+`ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.15.0）安裝，才能留下 `skills-lock.json` 來源紀錄。
 
-腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.14.0 全部 38 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
+腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.15.0 全部 38 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
 
 安裝完成後的位置（Claude Code 預設）：
 
@@ -549,7 +556,7 @@ irm https://raw.githubusercontent.com/chungtsai/adf-framework/main/scripts/stand
 
 ## 既有專案：移轉與升級
 
-統一使用專案層級 `npx skills`。正式版本指令、手動來源轉接、前置備份與回復，從 v5.0 導入見 [v5.0 → v5.1 SOP](docs/upgrades/5.0-to-5.1.md)，從 v5.1 升級見 [v5.1 → v5.2 SOP](docs/upgrades/5.1-to-5.2.md)，從 v5.2 升級見 [v5.2 → v5.3 SOP](docs/upgrades/5.2-to-5.3.md)，從 v5.3 升級見 [v5.3 → v5.4 SOP](docs/upgrades/5.3-to-5.4.md)，從 v5.4 升級見 [v5.4 → v5.5 SOP](docs/upgrades/5.4-to-5.5.md)，從 v5.5 升級見 [v5.5 → v5.6 SOP](docs/upgrades/5.5-to-5.6.md)，從 v5.6 升級見 [v5.6 → v5.7 SOP](docs/upgrades/5.6-to-5.7.md)，從 v5.7 升級見 [v5.7 → v5.8 SOP](docs/upgrades/5.7-to-5.8.md)，從 v5.8 升級見 [v5.8 → v5.9 SOP](docs/upgrades/5.8-to-5.9.md)，從 v5.9 升級見 [v5.9 → v5.10 SOP](docs/upgrades/5.9-to-5.10.md)，從 v5.10 升級見 [v5.10 → v5.11 SOP](docs/upgrades/5.10-to-5.11.md)，從 v5.11 升級見 [v5.11 → v5.12 SOP](docs/upgrades/5.11-to-5.12.md)，從 v5.12 升級見 [v5.12 → v5.13 SOP](docs/upgrades/5.12-to-5.13.md)，從 v5.13 升級見 [v5.13 → v5.14 SOP](docs/upgrades/5.13-to-5.14.md)。v5.9.0 tag 發佈前，main 分支僅為候選版。
+統一使用專案層級 `npx skills`。正式版本指令、手動來源轉接、前置備份與回復，從 v5.0 導入見 [v5.0 → v5.1 SOP](docs/upgrades/5.0-to-5.1.md)，從 v5.1 升級見 [v5.1 → v5.2 SOP](docs/upgrades/5.1-to-5.2.md)，從 v5.2 升級見 [v5.2 → v5.3 SOP](docs/upgrades/5.2-to-5.3.md)，從 v5.3 升級見 [v5.3 → v5.4 SOP](docs/upgrades/5.3-to-5.4.md)，從 v5.4 升級見 [v5.4 → v5.5 SOP](docs/upgrades/5.4-to-5.5.md)，從 v5.5 升級見 [v5.5 → v5.6 SOP](docs/upgrades/5.5-to-5.6.md)，從 v5.6 升級見 [v5.6 → v5.7 SOP](docs/upgrades/5.6-to-5.7.md)，從 v5.7 升級見 [v5.7 → v5.8 SOP](docs/upgrades/5.7-to-5.8.md)，從 v5.8 升級見 [v5.8 → v5.9 SOP](docs/upgrades/5.8-to-5.9.md)，從 v5.9 升級見 [v5.9 → v5.10 SOP](docs/upgrades/5.9-to-5.10.md)，從 v5.10 升級見 [v5.10 → v5.11 SOP](docs/upgrades/5.10-to-5.11.md)，從 v5.11 升級見 [v5.11 → v5.12 SOP](docs/upgrades/5.11-to-5.12.md)，從 v5.12 升級見 [v5.12 → v5.13 SOP](docs/upgrades/5.12-to-5.13.md)，從 v5.13 升級見 [v5.13 → v5.14 SOP](docs/upgrades/5.13-to-5.14.md)，從 v5.14 升級見 [v5.14 → v5.15 SOP](docs/upgrades/5.14-to-5.15.md)。v5.9.0 tag 發佈前，main 分支僅為候選版。
 
 官方範本各自只有一個 owner，資源清單位於 `skills/adf-project-install/references/resources.json`；不建立專案 `.adf/templates/` 或客製範本。共用 Review 也採單一來源。規範範例歸位至 authoring Skills 的 assets，專案實際規範維持 `standards/`。
 

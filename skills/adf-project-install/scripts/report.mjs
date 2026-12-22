@@ -344,7 +344,16 @@ export const COMPARE_ORDER = ['MIGRATION_DEFECT', 'REVIEW_REQUIRED', 'TEST_DATA_
 // Module 的移轉狀態：DONE＝適用 Stage 全部完成；COMPARED＝結果比對 Stage 完成；COMPARING＝已有比對結果；NOT_STARTED＝還沒有比對結果
 export const MIGRATION_STATES = ['DONE', 'COMPARED', 'COMPARING', 'NOT_STARTED'];
 
-export function migrationOf({type, coverage, rowsBy = {}, progress}) {
+// 基準切換（core/module-format.md 第 18 節）：manifest 的 module.baseline；沒有（舊 Module）為 null
+export function cutoverOf(manifest) {
+  const b = manifest?.module?.baseline;
+  if (!b || typeof b !== 'object') return null;
+  const c = b.cutover && typeof b.cutover === 'object' ? b.cutover : {};
+  return {authority: b.authority ?? null, status: c.status ?? null, work_item: c.work_item ?? null, decided_by: c.decided_by ?? null, decided_at: c.decided_at ?? null,
+    legacy_ref: c.legacy_ref ?? null, legacy_disposition: c.legacy_disposition ?? null};
+}
+
+export function migrationOf({type, coverage, rowsBy = {}, progress, cutover = null}) {
   const legacy = coverage?.legacy || null;
   if (!MIGRATION_TYPES.includes(type) && !legacy) return null;
   const worst = {};
@@ -361,7 +370,7 @@ export function migrationOf({type, coverage, rowsBy = {}, progress}) {
   const tc = Object.keys(worst).length;
   const state = progress?.total && progress.done === progress.total ? 'DONE' : cmp?.state === 'done' ? 'COMPARED' : tc ? 'COMPARING' : 'NOT_STARTED';
   return {
-    type: type ?? null, state, comparison_stage: cmp ? cmp.raw : null,
+    type: type ?? null, state, comparison_stage: cmp ? cmp.raw : null, cutover,
     lb: legacy ? {total: legacy.overall.total, compared: legacy.overall.covered, high: legacy.high_risk.total, high_compared: legacy.high_risk.covered,
       passed: legacy.pass.covered, unknown: legacy.unknown} : null,
     uncovered: legacy ? legacy.overall.uncovered : [], high_uncovered: legacy ? legacy.high_risk.uncovered : [],
@@ -376,9 +385,11 @@ export function migrationTotals(modules, map = null) {
   const lb = {total: 0, compared: 0, high: 0, high_compared: 0, passed: 0, unknown: 0};
   const classes = Object.fromEntries(COMPARE_ORDER.map(c => [c, 0]));
   let tc = 0;
+  const cutover = {total: 0, done: 0, pending: 0};
   for (const m of list) {
     const g = m.migration;
     states[g.state]++;
+    if (g.cutover && ['PENDING', 'CUTOVER_DONE'].includes(g.cutover.status)) { cutover.total++; cutover[g.cutover.status === 'PENDING' ? 'pending' : 'done']++; }
     if (g.lb) for (const k of Object.keys(lb)) lb[k] += g.lb[k] || 0;
     for (const c of COMPARE_ORDER) classes[c] += g.classes?.[c] || 0;
     tc += g.tc || 0;
@@ -395,7 +406,7 @@ export function migrationTotals(modules, map = null) {
     mapOut = {file: map.file, status: map.status, rows, total: live.length, dropped: rows.length - live.length,
       planned: live.filter(r => r.state === 'PLANNED').length, created: live.filter(r => r.state !== 'PLANNED').length, done: live.filter(r => r.state === 'DONE').length};
   }
-  return {modules: list.length, states, lb, tc, classes, map: mapOut};
+  return {modules: list.length, states, lb, tc, classes, cutover, map: mapOut};
 }
 
 function idBreakdown(defs) {
@@ -441,7 +452,7 @@ function moduleReport(project, dir, opts) {
     progress, summary: r.summary, findings: r.findings, coverage, gate: r.gate, ids: idBreakdown(r.defs),
     trace,
     revisions: revisionsOf(dir, {manifest, progressOf: stageProgress, gitEnabled: opts.git !== false, cache: opts.cache, titles: new Map(trace.nodes.map(n => [n.id, n.title]))}),
-    migration: migrationOf({type: wi.type, coverage, rowsBy: r.rowsBy, progress}),
+    migration: migrationOf({type: wi.type, coverage, rowsBy: r.rowsBy, progress, cutover: cutoverOf(m)}),
     next: {...nextHint({manifest, progress, gate: r.gate}), source: 'tool'}, // adf-ask 的判斷（--next）由 buildReport 套用
   };
   Object.defineProperty(out, 'changed', {value: changed, enumerable: false}); // 供 buildReport 標示受影響的關聯，不輸出
@@ -778,7 +789,8 @@ export function reportSheets(R) {
       const M = R.migration, l = M.lb, f = (a, b) => (b ? `${a}／${b}（${Math.floor(a / b * 100)}%）` : '不適用');
       return [['移轉類 Module（MIGRATION／RETROFIT_VERIFY）', M.modules], ['移轉完成 Module', M.states.DONE], ['LB 整體涵蓋（已比對／總數）', f(l.compared, l.total)],
         ['LB 高風險涵蓋', f(l.high_compared, l.high)], ['LB 通過率（通過／已比對）', f(l.passed, l.compared)], ['LB 確定度 UNKNOWN', l.unknown],
-        ['比對 TC', M.tc], ['MIGRATION_DEFECT（TC）', M.classes.MIGRATION_DEFECT], ['REVIEW_REQUIRED（TC）', M.classes.REVIEW_REQUIRED]]
+        ['比對 TC', M.tc], ['MIGRATION_DEFECT（TC）', M.classes.MIGRATION_DEFECT], ['REVIEW_REQUIRED（TC）', M.classes.REVIEW_REQUIRED],
+        ['已切換基準（已切換／有 Legacy 基準的 Module）', M.cutover ? f(M.cutover.done, M.cutover.total) : '不適用']]
         .concat(M.map ? [['模組地圖移轉作業（不含不做）', M.map.total], ['已建立 Module', M.map.created], ['尚未建立', M.map.planned], ['移轉完成', f(M.map.done, M.map.total)]] : []);
     })() : []),
     ...(R && R.revisions ? [['首次開發 Module', R.revisions.phases.INITIAL], ['結案後異動 Module', R.revisions.phases.POST_CLOSE], ['前版未完成又異動 Module', R.revisions.phases.OVERLAP],
@@ -811,17 +823,17 @@ export function reportSheets(R) {
   const CLS = ['MIGRATION_DEFECT', 'REVIEW_REQUIRED', 'TEST_DATA_PROBLEM', 'SPEC_GAP', 'LEGACY_UNKNOWN', 'APPROVED_BEHAVIOR_CHANGE', 'EQUIVALENT', 'PASS'];
   const MST = {DONE: '完成', COMPARED: '比對完成', COMPARING: '比對中', NOT_STARTED: '尚未比對', PLANNED: '尚未建立', DROPPED: '不做', FATAL: '無法檢查'};
   const frac = (a, b) => (b ? `${a}／${b}（${Math.floor(a / b * 100)}%）` : '不適用');
-  const mg = [['Module', '名稱', 'Work Type', '移轉狀態', 'Stage 完成 %', 'LB 總數', '整體涵蓋（已比對／總數）', '高風險涵蓋', '通過率（通過／已比對）', 'UNKNOWN', '比對 TC'].concat(CLS, ['MIGRATION_DEFECT 的 TC', '未涵蓋的高風險 LB', '未涵蓋的 LB'])];
+  const mg = [['Module', '名稱', 'Work Type', '移轉狀態', 'Stage 完成 %', 'LB 總數', '整體涵蓋（已比對／總數）', '高風險涵蓋', '通過率（通過／已比對）', 'UNKNOWN', '比對 TC'].concat(CLS, ['MIGRATION_DEFECT 的 TC', '未涵蓋的高風險 LB', '未涵蓋的 LB', '基準權威', '基準切換', '切換時間', '舊程式 legacy_ref', '舊程式處置'])];
   for (const m of ok) {
     const g = m.migration;
     if (!g) continue;
     const l = g.lb;
     mg.push([m.id, m.name || '', g.type || '', MST[g.state] || g.state, m.progress.percent, l ? l.total : null, l ? frac(l.compared, l.total) : '不適用', l ? frac(l.high_compared, l.high) : '不適用',
-      l ? frac(l.passed, l.compared) : '不適用', l ? l.unknown : null, g.tc].concat(CLS.map(c => (g.classes && g.classes[c]) || 0), [join(g.defects), join(g.high_uncovered), join(g.uncovered)]));
+      l ? frac(l.passed, l.compared) : '不適用', l ? l.unknown : null, g.tc].concat(CLS.map(c => (g.classes && g.classes[c]) || 0), [join(g.defects), join(g.high_uncovered), join(g.uncovered)], g.cutover ? [g.cutover.authority || '', g.cutover.status || '', g.cutover.decided_at || '', g.cutover.legacy_ref || '', g.cutover.legacy_disposition || ''] : ['', '', '', '', '']));
   }
   const MT = R && R.migration;
-  if (MT && MT.map) for (const r of MT.map.rows) if (r.state === 'PLANNED' || r.state === 'DROPPED') mg.push([r.module, r.name || '', r.scenario, MST[r.state], null, null, '', '', '', null, null].concat(CLS.map(() => null), ['', '', '']));
-  sheets.push({name: '移轉進度', widths: [16, 24, 14, 10, 10, 8, 18, 14, 18, 9, 8].concat(CLS.map(() => 10), [30, 30, 40]), rows: mg});
+  if (MT && MT.map) for (const r of MT.map.rows) if (r.state === 'PLANNED' || r.state === 'DROPPED') mg.push([r.module, r.name || '', r.scenario, MST[r.state], null, null, '', '', '', null, null].concat(CLS.map(() => null), ['', '', '', '', '', '', '', '']));
+  sheets.push({name: '移轉進度', widths: [16, 24, 14, 10, 10, 8, 18, 14, 18, 9, 8].concat(CLS.map(() => 10), [30, 30, 40, 18, 16, 20, 20, 12]), rows: mg});
   const rv = [['Module', '名稱', '版本', 'Work Item', '標題', 'Type', 'Intents', '版本性質', '狀態', '完成 %', '完成後重新開啟', '開始', '完成', '新增', '修改', '刪除']];
   const rp = [['Module', 'ID', '說明', '異動次數', '異動版本']];
   const KD = {added: '新增', modified: '修改', removed: '刪除'};

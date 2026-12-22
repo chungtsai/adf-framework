@@ -27,6 +27,9 @@ description: 以程式逐欄比對 Legacy 與 Target 的正規化結果，依固
 | `analysis/legacy-behavior.md` | `LB-*` 清單（MIGRATION、RETROFIT_VERIFY 必要） | 停止，先執行 `adf-legacy-analysis`，或依「既有 Module 補填」處理 |
 | `verification/test-cases.md` | `TC-*` 的 `Source` 可追到 `LB-*` 或規則 | 追不到的案例列入報告 |
 
+## 基準權威
+`module.baseline.authority` 為 `APPROVED_BASELINE`（`cutover.status: CUTOVER_DONE`）時，`verification/comparison.md` 已凍結，不再追加比對結果或 `MIGRATION_DEFECT`；切換後發現的差異改開 `CHANGE`，在 `work_item.trigger` 引用原本的 `LB-*` 與 `cutover.legacy_ref`（`core/module-format.md` 第 18 節）。
+
 ## 步驟
 1. **可比性檢查**：逐一確認每個 `TC-*` 兩邊使用相同輸入、相同資料快照、相同時間點與序號條件。不符的案例直接判 `TEST_DATA_PROBLEM`，不進入比對。
 2. **程式比對**：產生並執行比對腳本，對正規化後的結果逐筆、逐欄比對（JSON、CSV 或 SQL 查詢結果）。腳本放在 `verification/compare/`，執行指令與輸出摘要寫入報告。只有單一畫面、少於 20 個欄位的結果可以人工比對，並在報告註明。

@@ -17,7 +17,7 @@ description: 唯讀查看 ADF 專案進度、Blocker、Review Gate 與下一個�
 來源缺少或版本不相容時停止，不回退全域，不保留本地副本。
 
 ## 導航規則
-支援 Module Summary、`next`、`blockers`、`all`。執行唯讀診斷時，優先呼叫 `node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate --no-rerun-hooks --json`（規格見 `core/module-format.md`；`--no-rerun-hooks` 不重新執行專案 Hook、不寫檔，`G-13` 依既有紀錄）取得客觀的錯誤、覆蓋率與 `G-01～G-17` 阻擋狀態，再回覆目前 Work Type、Stage、Completed/Pending、Blockers，並只給一個建議的下一支 ADF Skill 或 Human Review。`adf-ask` 為 READ ONLY，不得執行建議 Skill 或直接修改 Artifact。
+支援 Module Summary、`next`、`blockers`、`all`。執行唯讀診斷時，優先呼叫 `node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate --no-rerun-hooks --json`（規格見 `core/module-format.md`；`--no-rerun-hooks` 不重新執行專案 Hook、不寫檔，`G-13` 依既有紀錄）取得客觀的錯誤、覆蓋率與 `G-01～G-18` 阻擋狀態，再回覆目前 Work Type、Stage、Completed/Pending、Blockers，並只給一個建議的下一支 ADF Skill 或 Human Review。`adf-ask` 為 READ ONLY，不得執行建議 Skill 或直接修改 Artifact。
 
 專案有進行中的自動駕駛（`.adf/autopilot/runs/`）時，另執行 `node <skill-root>/scripts/autopilot.mjs status <project> --json`（唯讀）回報 run 狀態；等待審查時建議使用者回覆 `review-packet.md`，不代替回覆。
 

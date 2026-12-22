@@ -18,3 +18,9 @@ description: 啟動與協調 Legacy 到 Target 的 MIGRATION 工作流程。
 
 ## 模組盤點
 移轉多個 Legacy 作業、專案還沒有 `module-map.md` 時，建議先交 `adf-feature-init` 盤點（`module-map.mjs scan`），依選單作業與共用程式決定 Module 的切法與移轉順序；使用者不需要時直接開始，不強制。
+
+## 基準切換
+最後一個 MIGRATION 或 RETROFIT_VERIFY Work Item 結案、新系統切換上線後，比對基準的權威由 Legacy 改為 Approved Baseline（`core/module-format.md` 第 18 節）。
+- 一次切換整個專案：用 `node <Skill 目錄>/adf-project-install/scripts/baseline-cutover.mjs plan <project> --all --by <Human> --legacy-ref <舊程式 commit 或 tag>` 預覽，Human 確認後執行 `apply`。部分切換則逐一用 `--module <id>`，沒切換的 Module 維持 Legacy 基準繼續比對。
+- 切換只能由 Human 決定；不要替使用者填 `--by`，也不要手動改 `module.baseline`。`G-08` 待 Human 確認時，必須把 Human 對未涵蓋高風險 LB 的決策寫進 `--note`。
+- 切換後 `verification/comparison.md` 凍結；新發現的行為差異一律交 `adf-feature-init` 開 `CHANGE`，不重新開 MIGRATION。依賴尚未切換的 Module 的關聯（Module Links `PENDING`）照原本流程處理。

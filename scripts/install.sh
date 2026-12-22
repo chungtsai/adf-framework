@@ -17,7 +17,7 @@ set -euo pipefail
 main() {
 
 REPO="https://github.com/chungtsai/adf-framework"
-VERSION="${ADF_VERSION:-v5.14.0}"
+VERSION="${ADF_VERSION:-v5.15.0}"
 AGENT="${ADF_AGENT:-claude-code}"
 PROJECT="."
 COPY=""
@@ -135,28 +135,14 @@ INST="$(dirname "$(dirname "$(dirname "$TOOL")")")"
 
 # 6. 逐檔比對：每支 Skill 的 SKILL.md、scripts/、assets/、references/ 都必須在正確位置且內容一致
 say "檢查安裝檔案完整性"
-VERIFY_OUT="$(node -e '
-const fs=require("fs"),path=require("path");
-const [src,inst]=process.argv.slice(1);
-let total=0,missing=0;
-const walk=(dir,rel)=>{
-  const list=fs.readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
-  for(const e of list){
-    const r=rel?rel+"/"+e.name:e.name, s=path.join(dir,e.name);
-    if(e.isDirectory()){walk(s,r);continue;}
-    if(!e.isFile()) continue;
-    total++;
-    const d=path.join(inst,r);
-    if(!fs.existsSync(d)||!fs.statSync(d).isFile()){process.stderr.write("        缺少："+inst+"/"+r+"\n");missing++;}
-    else if(!fs.readFileSync(s).equals(fs.readFileSync(d))){process.stderr.write("        內容不同："+inst+"/"+r+"\n");missing++;}
-  }
-};
-walk(src,"");
-console.log(total+" "+missing);
-' "$SRC/skills" "$INST" </dev/null)"
-read -r total missing <<< "$VERIFY_OUT"
-[ "${missing}" -eq 0 ] || fail "${missing} 個檔案缺少或不一致（共 ${total} 個）。請重新執行；不要手動複製，否則與 skills-lock.json 不符。"
-say "檔案完整：${total} 個檔案已就位於 ${INST}/"
+missing=0; total=0
+while IFS= read -r rel; do
+  total=$((total+1))
+  if [ ! -f "$INST/$rel" ]; then printf '        缺少：%s/%s\n' "$INST" "$rel" >&2; missing=$((missing+1))
+  elif ! cmp -s "$SRC/skills/$rel" "$INST/$rel"; then printf '        內容不同：%s/%s\n' "$INST" "$rel" >&2; missing=$((missing+1)); fi
+done < <(cd "$SRC/skills" && find . -type f | sed 's|^\./||' | sort)
+[ "$missing" -eq 0 ] || fail "$missing 個檔案缺少或不一致（共 $total 個）。請重新執行；不要手動複製，否則與 skills-lock.json 不符。"
+say "檔案完整：$total 個檔案已就位於 $INST/"
 
 # 7. PLAN → APPLY → VERIFY（計畫檔放在專案外）
 say "PLAN（唯讀）"
