@@ -1,6 +1,6 @@
 ---
 name: adf-report
-description: 開啟 ADF 進度報表網頁（背景啟動本機伺服器並以瀏覽器開啟），給團隊或主管看所有 Module 的進度、結案預檢、移轉進度、需求與測試追溯圖、資料表雙向查詢、版本比較與趨勢，或匯出 Excel。只在使用者輸入 /adf-report 或明確要求「開啟報表網頁」時使用；只想用文字知道進度、Blocker 或下一步時改用 adf-ask，不開網頁。
+description: 開啟 ADF 進度報表網頁（背景啟動本機伺服器並以瀏覽器開啟），給團隊或主管看所有 Module 的進度、結案預檢、變更紀錄（版本號、是否結案後異動）、移轉進度、需求與測試追溯圖、資料表雙向查詢、版本比較與趨勢，或匯出 Excel。只在使用者輸入 /adf-report 或明確要求「開啟報表網頁」時使用；只想用文字知道進度、Blocker 或下一步時改用 adf-ask，不開網頁。
 disable-model-invocation: true
 ---
 

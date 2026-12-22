@@ -99,17 +99,18 @@ export function prefetchManifestLogs(top, modulesRel, cache, knownRelPaths = [])
   if (!cache) return;
   const key = `${top}\0${modulesRel}`;
   memo(cache, 'manifestLogs', key, () => {
-    const args = ['-c', 'core.quotePath=false', 'log', '-m', '--name-only', '--format=ADF_COMMIT:%H', '--', modulesRel || '.'];
+    const args = ['-c', 'core.quotePath=false', 'log', '-m', '--name-only', '--format=ADF_COMMIT:%H %cI', '--', modulesRel || '.'];
     const out = spawnGit(top, args, cache);
     if (out === null) return false;
     const prefix = modulesRel ? `${modulesRel}/` : '';
     const map = new Map();
     for (const rel of knownRelPaths) map.set(rel, []);
     let cur = null;
+    const times = new Map(); // commit 時間（revisions.mjs 使用），與歷史同一次查詢取得
     for (const raw of out.split('\n')) {
       const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
       if (!line) continue;
-      if (line.startsWith('ADF_COMMIT:')) { cur = line.slice(11); continue; }
+      if (line.startsWith('ADF_COMMIT:')) { const at = line.indexOf(' '); cur = line.slice(11, at); times.set(cur, line.slice(at + 1)); continue; }
       if (!cur || !line.endsWith('/manifest.yaml')) continue;
       if (prefix && !line.startsWith(prefix)) continue;
       const rest = prefix ? line.slice(prefix.length) : line;
@@ -118,6 +119,7 @@ export function prefetchManifestLogs(top, modulesRel, cache, knownRelPaths = [])
       if (!arr) { arr = []; map.set(line, arr); }
       if (arr[arr.length - 1] !== cur) arr.push(cur);
     }
+    cache.memo.set(`commitTimes\0${top}\0${modulesRel || '.'}`, times);
     for (const [rel, commits] of map) {
       const k = `${top}\0log\0--format=%H\0--\0${rel}`;
       if (!cache.git.has(k)) cache.git.set(k, commits.length ? `${commits.join('\n')}\n` : '');

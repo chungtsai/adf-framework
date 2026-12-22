@@ -99,7 +99,7 @@
 ### 6.1 執行方式
 ```bash
 node <skill-root>/scripts/module-check.mjs modules/<module-id>          # 產出階段自檢與覆蓋率
-node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate   # 結案預檢（G-01～G-17）
+node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate   # 結案預檢（G-01～G-18）
 node <skill-root>/scripts/module-check.mjs modules/<module-id> --gate --no-rerun-hooks   # 唯讀預檢：不重新執行 Hook、不寫檔（adf-ask）
 node <skill-root>/scripts/module-check.mjs modules/<module-id> --json   # 機器可讀 JSON（format 1）
 node <skill-root>/scripts/standards-impact.mjs <project> [--standard <ID>]   # 規範對所有 Module 的影響（第 9 節）
@@ -114,7 +114,7 @@ node <skill-root>/scripts/standards-impact.mjs <project> [--standard <ID>]   # �
 - **測試報告與 E2E（`T-01～T-12`）**：見第 12 節；檢查 `verification/test-report-<work_item.id>.md` 的存在性、格式、有效證據、禁止編譯充數、產品 E2E 必要測試、證據檔案（log／圖片／報告）實體存在與內容說明，以及 `TC-*`／`traceability.md` 一致性。
 - **專案通用語言（`U-01～U-06`）**：見第 15 節；專案根目錄沒有 `glossary.md` 時不檢查。
 - **覆蓋率**：計算 Requirement、Rule（BR/VAL/Q/UI）、Scenario、本次變更、Legacy 行為、驗收、執行結果；只計已核准（`APPROVED`/`VERIFIED`）TC；分母為 0 寫「不適用」，百分比無條件捨去。
-- **結案預檢（`G-01～G-17`）**：依序檢查格式與連結、Review/Approval、Blockers、Stage 狀態、未定案項目（含等待移轉的模組關聯，11.5）、測試執行結果、Traceability、Legacy 比對（含比對依據的 `MIG-*` 版本，`S-07`／`S-08`）、Functional Scenario、規格書、驗收、Standards 適用性與版本（`CONFLICT` 與 `S-01～S-06`、`S-09`）、專案自訂 Hook、測試報告與 E2E 驗證、自動駕駛決策與先行 Stage（第 14 節）、通用語言（第 15 節）、專案導引（第 16 節）。`G-01` 不計 `H-*`（由 `G-13` 判定）、`T-*`（由 `G-14` 判定）與 `I-*`（由 `G-17` 判定）。
+- **結案預檢（`G-01～G-18`）**：依序檢查格式與連結、Review/Approval、Blockers、Stage 狀態、未定案項目（含等待移轉的模組關聯，11.5）、測試執行結果、Traceability、Legacy 比對（含比對依據的 `MIG-*` 版本，`S-07`／`S-08`）、Functional Scenario、規格書、驗收、Standards 適用性與版本（`CONFLICT` 與 `S-01～S-06`、`S-09`）、專案自訂 Hook、測試報告與 E2E 驗證、自動駕駛決策與先行 Stage（第 14 節）、通用語言（第 15 節）、專案導引（第 16 節）。`G-01` 不計 `H-*`（由 `G-13` 判定）、`T-*`（由 `G-14` 判定）與 `I-*`（由 `G-17` 判定）。
 
 ### 6.2 強制檢核與 Exit Code 處置
 
@@ -359,12 +359,13 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 ### 10.3 畫面
 
 - **頁首**：資料時間與相對時間（超過 24 小時標示「可能已過時」）、標籤、來源、git commit；版本選單（切換後整個畫面換成該版本，記在網址 `#view@<id>`）；「更新資料」按鈕（只在伺服器模式可用，只重算有變化的 Module）與「完整重算」按鈕（有資料後顯示，10.9）；「匯出 Excel」按鈕（10.7）。
-- **總覽／Module 進度／Module 詳細／網站地圖**：沿用 v5.8.0 的內容（Stage 流程、Review、Blockers、覆蓋率、測試執行、`G-01～G-17`、ID 狀態分布、檢查發現、檔案清單）。Module 詳細另有「資料表（Table Usage）」與「追溯圖」連結。Work Type 不需要的檔案不存在時，檔案清單標示「<Work Type> 不需要」而不是「尚未建立」，覆蓋率分母為 0 時同樣標示（`report.mjs` 的 `NOT_NEEDED`：MIGRATION 不需要 `spec/requirements.md` 與 Requirement 覆蓋率；NEW／CHANGE 不需要 `analysis/legacy-behavior.md`、`verification/comparison.md`）；檔案已存在時照常列出。
+- **總覽／Module 進度／Module 詳細／網站地圖**：沿用 v5.8.0 的內容（Stage 流程、Review、Blockers、覆蓋率、測試執行、`G-01～G-18`、ID 狀態分布、檢查發現、檔案清單）。Module 詳細另有「資料表（Table Usage）」與「追溯圖」連結。Work Type 不需要的檔案不存在時，檔案清單標示「<Work Type> 不需要」而不是「尚未建立」，覆蓋率分母為 0 時同樣標示（`report.mjs` 的 `NOT_NEEDED`：MIGRATION 不需要 `spec/requirements.md` 與 Requirement 覆蓋率；NEW／CHANGE 不需要 `analysis/legacy-behavior.md`、`verification/comparison.md`）；檔案已存在時照常列出。
+- **變更紀錄**：每個 Module 的版本號、是否結案後異動與重複異動的功能，見 10.11；Module 進度可依版本性質篩選，總覽與 Module 詳細另有摘要。
 - **移轉進度**：移轉類 Module 的 Legacy 行為涵蓋、比對分類與模組地圖的建立／完成情形，見 10.10；總覽與 Module 詳細另有移轉進度摘要。
 - **追溯圖**：需求與測試的連結圖，見 10.6。
 - **模組關聯**：Module 之間的關聯圖與「被誰使用」，見 10.8；Module 詳細另有「模組關聯」區塊。
 - **資料表**：資料表與 Module 雙向查詢與 CRUD 矩陣，見 10.5。
-- **比較**：選基準 A 與比較 B（預設最新與前一份），顯示總覽數字的增減（Stage 完成 %、完成 Stage 數、結案預檢各結論、錯誤、警告、Blockers；改善綠、退步紅，另有 ▲▼ 與文字）、結案預檢分布與結論變化、各 Stage 完成度、Module 差異（新增／移除／有變化；完成或退回的 Stage、Gate 狀態、覆蓋率、檢查發現增減）、新出現與已解決的檢查發現（以等級＋代碼＋檔案＋訊息比對，不用行號）。比較邏輯只有 `report.mjs` 的 `compareReports` 一份，由畫面注入使用。
+- **比較**：選基準 A 與比較 B（預設最新與前一份），顯示總覽數字的增減（Stage 完成 %、完成 Stage 數、結案預檢各結論、錯誤、警告、Blockers；改善綠、退步紅，另有 ▲▼ 與文字）、結案預檢分布與結論變化、各 Stage 完成度、Module 差異（新增／移除／有變化；完成或退回的 Stage、Gate 狀態、覆蓋率、檢查發現增減）、新出現與已解決的檢查發現（以等級＋代碼＋檔案＋訊息比對，不用行號）。兩個版本的 Work Item 不同時標示「開始新的一版」，該 Module 的完成 % 下降不標為退步。比較邏輯只有 `report.mjs` 的 `compareReports` 一份，由畫面注入使用。
 - **趨勢**：整體 Stage 完成 %、結案預檢分布、錯誤／警告／Blockers、單一 Module 進度；點任一點切換到該版本；資料清單可直接「與前一份比較」。圖表為內嵌 SVG，離線可用。
 - **Stage 進度**：完成（`done`／`passed`）÷ 適用 Stage（排除 `not_applicable`），無條件捨去；`in_review` 與 `provisional`（自動駕駛先行）顯示待簽核、`failed` 顯示不通過，都不算完成。覆蓋率與執行結果沿用第 6 節。
 - **下一步**：`--next <module>=<skill>` 由 `adf-report` 帶入 `adf-ask` 判斷的下一步（標示 adf-ask）；未提供時顯示工具提示（未解決問題 → Human Review；第一個未完成 Stage 的對應 Skill；各 Stage 完成 → `adf-development-complete`）。工具提示不取代 `adf-ask` 的判斷。
@@ -417,7 +418,7 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 | 總覽 | 專案、資料時間、標籤、commit、總數與結案預檢分布 |
 | Module | 每個 Module 的 Work Item、完成 %、目前 Stage、結案預檢、錯誤／警告／Blockers、下一步 |
 | Stage | Module × Stage 狀態 |
-| 結案預檢 | Module × `G-01～G-17` 的狀態與說明 |
+| 結案預檢 | Module × `G-01～G-18` 的狀態與說明 |
 | 覆蓋率 | Requirement、各 Rule、FS、本次變更、Legacy、驗收的涵蓋數與未涵蓋 ID |
 | 移轉進度 | 每個移轉類 Module 的移轉狀態、Stage 完成 %、LB 涵蓋（整體、高風險、通過率）、UNKNOWN、比對 TC 與各分類數、MIGRATION_DEFECT 的 TC、未涵蓋的 LB；模組地圖中尚未建立與不做的作業（10.10）。總覽工作表另列移轉摘要 |
 | 需求追溯 | 追溯圖的每個節點：類型、說明、狀態、上游、下游、相關測試、已核准數、是否缺口、執行結果、檔案位置 |
@@ -425,6 +426,8 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 | 資料表 | 資料表 × Module 的來源、C／R／U／D、功能、用途、限制、檔案位置 |
 | 模組關聯 | 每個 Module Links 列（含過渡處理、Status、目標本次變更、`X-*` 問題）與共用資料表的關係 |
 | 開放入口 | 每個 Entry Points 列與實際使用的 Module |
+| 變更紀錄 | 每個 Module 的每一版：版本號、Work Item、標題、版本性質、狀態、完成 %、重開次數、開始與完成時間、新增／修改／刪除的 ID（10.11） |
+| 重複異動功能 | 在 2 個以上版本被修改或刪除的功能與所在版本 |
 | 檢查發現 | `module-check` 的每一筆發現（無法檢查的 Module 也列入） |
 
 - 每張表凍結標題列並加上篩選；文字一律以字串寫入（以 `=` 開頭的內容不會成為公式）。下載檔名只用 ASCII（`ADF-report_<專案>_<資料時間>.xlsx`）。
@@ -434,7 +437,7 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 
 資料（`modules[].links`：`links`、`entries`，每列附 `module-check` 對該列的 `X-*` 發現 `issues`）由 `report.mjs` 讀 `design/design.md`（第 11 節）取得；畫面與 Excel 共用 `moduleGraph`（自足函式，由 `renderViewer` 注入）。
 
-- **圖**：每個 Module 一個節點，箭頭由使用的一方指向被使用的一方，顏色區分類型（`NAVIGATE`、`EMBED`、`API`、`EVENT`）。另以點線畫出**共用資料表**（Table Usage 中一方 C／U／D、另一方 R 同一張表，10.5），不需另外填寫。
+- **圖**：每個 Module 一個節點，箭頭由使用的一方指向被使用的一方，顏色區分類型（`NAVIGATE`、`EMBED`、`API`、`EVENT`）。另以點線畫出**共用資料表**（Table Usage 中一方 C／U／D、另一方 R 同一張表，10.5），不需另外填寫。同一張表的寫入 × 讀取超過 100 對時不逐對畫線，改列在「大量共用的資料表」（`moduleGraph` 的 `hubs`，v5.15.0 起），避免連線數隨 Module 數平方成長。
 - **標示**：紅線＝有 `ERROR` 或目標 Module 不存在；長虛線與虛線框＝`PENDING`（目標尚未移轉，虛線框為尚未建立的 Module）；橘點＝目標 Module 本次修改或刪除了關聯指向的功能（與 `X-10` 相同認定，資料欄位 `affected`）。
 - **操作**：點 Module 標示它使用與被使用的關聯，並列出「使用的 Module」「被哪些 Module 使用」與它的 Entry Points（含實際使用的 Module）；篩選類型、有錯誤、等待移轉、目標本次變更與關鍵字；滑過連線顯示觸發、目標功能、參數與過渡處理。
 - **關聯清單**：每個 Module Links 列的類型、觸發、目標、參數、說明（連到檔案行號）與狀態（`X-*` 問題、等待移轉、目標本次變更）。
@@ -467,6 +470,28 @@ Module 多時，產生資料的時間主要花在每個 Module 重複執行 `git
 - **專案加總**（`migration`）：移轉類 Module 數、各狀態數、LB 與分類加總。專案有 `module-map.md`（第 17 節）時另有 `map`：只計情境為 `MIGRATION`、`RETROFIT_VERIFY` 的作業，`DROPPED` 不在分母；`modules/` 沒有的為「尚未建立」（`PLANNED`）；「移轉完成」＝狀態 `DONE` 的作業 ÷ 不含不做的作業數。`--module` 只看部分 Module 時不比對模組地圖（`map` 為 `null`）。
 - **畫面**：「移轉進度」頁有總摘要（移轉完成、LB 整體／高風險涵蓋、通過率、比對 TC、`MIGRATION_DEFECT`、`REVIEW_REQUIRED`）、移轉狀態分布、LB 涵蓋與分類加總，以及各 Module（含模組地圖中尚未建立與不做的作業）的狀態、Stage、涵蓋、分類與缺陷，可依狀態篩選；總覽有摘要卡，Module 詳細有「移轉進度」區塊（含未涵蓋的 LB 與缺陷 TC）。Excel 見 10.7。
 - 舊的報表資料沒有 `migration`，按「更新資料」後才會顯示。
+
+### 10.11 變更紀錄與版本號（v5.15.0 起）
+
+一個 Module 結案後會以 `CHANGE` 繼續異動，每次開始新的 Work Item 時 Stage 重新計算；只看完成 % 會分不出是「首次開發還沒做完」還是「已結案、正在做功能異動」。資料（`modules[].revisions` 與專案的 `revisions`）由 `revisions.mjs` 的 `revisionsOf`／`revisionTotals` 從 `manifest.yaml` 的版控歷史取得，**不需要另外填寫版本號**。
+
+- **版本號**：每個 `work_item.id` 是 Module 的一版，依第一次 commit 的順序為 `V1`、`V2`…；工作目錄目前的 Work Item 一律是最後一版（尚未 commit 也算）。版本號只供閱讀，不是核准 Artifact，也不寫回 manifest。
+- **版本性質**（`phase`）：
+
+| 值 | 顯示 | 判定 |
+|---|---|---|
+| `INITIAL` | 首次開發 | Module 的第一版 |
+| `POST_CLOSE` | 結案後異動 | 前一版已完成，之後才開的 Work Item |
+| `OVERLAP` | 前版未完成又異動 | 前一版沒有完成就開了新的 Work Item |
+| `UNKNOWN` | 異動（無前版紀錄） | 找得到的第一版就是 `CHANGE`，或有無法排序的舊 Work Item |
+
+- **狀態**（`state`）：`CLOSED`＝該版最後一次 commit（目前版本為工作目錄）的適用 Stage 全部完成；`IN_PROGRESS`＝目前進行中；`SUPERSEDED`＝未完成即被下一版取代。這是依 manifest 判斷，不代替 Human Completion Gate。5.5.0 之前建立、沒有 `status.verification.acceptance` 的 Work Item，被下一版取代後不因缺少這個欄位視為未完成。結案時的 manifest 沒有先 commit 就開新的 Work Item 時，前一版會被判為未完成。
+- **完成後重開**（`reopened`）：同一個 Work Item 全部完成後又退回未完成的次數。
+- **重複異動的功能**（`repeated`）：依各版 `work_item.changes`，列出在 2 個以上版本被修改或刪除的 `REQ`／`LB`／`BR`／`VAL`／`Q`／`UI`／`FS` 與所在版本；「新增」不計入次數，`TC` 不列入。沒有登記在 `changes` 的異動不會出現（由 `R-05` 提示）。
+- **時間**：`started_at`、`closed_at` 為 commit 時間，尚未 commit 時為 `null`。
+- **效能**：`manifest.yaml` 的歷史、內容與 commit 時間沿用 10.9 的批次查詢，`git` 呼叫次數固定，計算量與（Module × 版本）成正比，不做 Module 或版本間的兩兩比對；沒有變化的 Module 沿用快取。「變更紀錄」頁每頁 50 個 Module、每個列最近 5 版，完整版本在 Module 詳細與 Excel。
+- **限制**：沒有版控（或 `--no-git`）時只有目前版本；`verification/`、`decisions/` 與封存紀錄提到、但版控歷史找不到的 Work Item 列在 `unordered`，不猜測順序。shallow clone 標示 `shallow`，較舊的版本可能沒有列入。只改寫 git 歷史時與 10.9 的限制相同，以 `--full` 重算。
+- 舊的報表資料沒有 `revisions`，按「更新資料」後才會顯示。
 
 ## 11. 模組關聯（v5.9.0 起）
 

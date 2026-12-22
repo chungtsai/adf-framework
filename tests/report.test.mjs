@@ -161,6 +161,16 @@ test('模組關聯：Module Links 反查「被誰使用」、共用資料表、�
   assert.ok(fs.readFileSync(path.join(repo, 'skills/adf-project-install/assets/report/viewer.html'), 'utf8').includes('模組關聯圖'));
 });
 
+test('大量共用的資料表不逐對展開：連線數不隨 Module 數平方成長，少量共用維持原樣', () => {
+  const R = n => ({modules: Array.from({length: n}, (_, i) => ({id: `M${i}`, path: `modules/M${i}`, fatal: 'x', tables: {file: 'design/design.md', rows: [{table: 'T', ops: ['C', 'R'], features: [], line: 1}]}}))});
+  assert.equal(moduleGraph(R(10)).edges.length, 90);
+  assert.equal(moduleGraph(R(10)).hubs.length, 0);
+  const g = moduleGraph(R(1000));
+  assert.equal(g.edges.length, 0);
+  assert.deepEqual([g.hubs[0].table, g.hubs[0].writers.length, g.hubs[0].readers.length, g.hubsOf.M5.length], ['T', 1000, 1000, 1]);
+  assert.equal(reportSheets(R(1000)).find(s => s.name === '模組關聯').rows.length, 2);
+});
+
 const at = (d, h) => new Date(Date.parse(d) + h * 3600000);
 const T0 = '2026-12-01T00:00:00Z';
 
@@ -473,7 +483,7 @@ const unzip = bytes => {
 test('匯出 Excel：工作表涵蓋總覽、Module、Stage、結案預檢、覆蓋率、追溯、資料表與檢查發現；ZIP 結構與 CRC 正確', t => {
   const r = buildReport(traced(t), {git: false});
   const sheets = reportSheets(r);
-  assert.deepEqual(sheets.map(s => s.name), ['總覽', 'Module', 'Stage', '結案預檢', '覆蓋率', '移轉進度', '需求追溯', '追溯連結', '資料表', '模組關聯', '開放入口', '檢查發現']);
+  assert.deepEqual(sheets.map(s => s.name), ['總覽', 'Module', 'Stage', '結案預檢', '覆蓋率', '移轉進度', '需求追溯', '追溯連結', '資料表', '模組關聯', '開放入口', '變更紀錄', '重複異動功能', '檢查發現']);
   const by = Object.fromEntries(sheets.map(s => [s.name, s.rows]));
   assert.deepEqual(by['資料表'].slice(1).map(r => [r[0], r[2], r.slice(3, 7).join('')]), [['SYS_LOG', 'alpha', 'Y'], ['SYS_USER', 'alpha', 'Y'], ['SYS_USER', 'beta', 'Y']]);
   const req2 = by['需求追溯'].find(r => r[0] === 'alpha' && r[1] === 'REQ-002');

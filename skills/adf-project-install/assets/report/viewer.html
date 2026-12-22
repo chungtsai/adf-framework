@@ -95,7 +95,7 @@ var LEVEL={ERROR:'錯誤',WARN:'警告',INFO:'資訊'};
 var TRIGGER={web:'網頁更新',cli:'指令',skill:'Skill',export:'匯出'};
 var GS={PASS:'通過',BLOCKED:'阻擋',HUMAN:'待 Human',NOT_APPLICABLE:'不適用'};
 var SCOL={APPROVED:'var(--done)',VERIFIED:'#1f7a48',DRAFT:'var(--pending)',REVIEW_REQUIRED:'var(--review)',UNKNOWN:'#8a63d2',CONFLICT:'var(--failed)',REMOVED:'var(--na)',CONFIRMED:'#3a8fb7'};
-var VIEWS=[['overview','總覽'],['modules','Module 進度'],['migration','移轉進度'],['trace','追溯圖'],['links','模組關聯'],['tables','資料表'],['compare','比較'],['trend','趨勢'],['sitemap','網站地圖']];
+var VIEWS=[['overview','總覽'],['modules','Module 進度'],['revisions','變更紀錄'],['migration','移轉進度'],['trace','追溯圖'],['links','模組關聯'],['tables','資料表'],['compare','比較'],['trend','趨勢'],['sitemap','網站地圖']];
 function $(id){return document.getElementById(id);}
 var ESC_MAP={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
 function e(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return ESC_MAP[c];});}
@@ -171,21 +171,21 @@ function moduleRow(m,snap){
   if(m.fatal)return '<tr class="mrow" data-id="'+e(m.id)+'" data-snap="'+e(snap)+'"><td><b>'+e(m.id)+'</b></td><td colspan="4">'+badge('FATAL',VERDICT.FATAL)+' '+e(m.fatal)+'</td></tr>';
   var p=m.progress,cur=p.stages.filter(function(s){return s.key===p.current;})[0];
   return '<tr class="mrow" data-id="'+e(m.id)+'" data-snap="'+e(snap)+'"><td><b>'+e(m.id)+'</b><div class="small muted">'+e(m.name||'')+'</div></td>'+
-  '<td>'+e(m.work_item.id||'')+' '+e(m.work_item.type||'')+'<div class="small muted">'+e(m.work_item.intents.join('、'))+'</div></td>'+
+  '<td>'+(curRev(m)?revTag(m)+'<br>':'')+e(m.work_item.id||'')+' '+e(m.work_item.type||'')+'<div class="small muted">'+e(m.work_item.title||'')+'</div><div class="small muted">'+e(m.work_item.intents.join('、'))+'</div></td>'+
   '<td style="min-width:140px">'+bar(p.percent)+'<span class="small">'+p.percent+'%（'+p.done+'／'+p.total+'）'+(cur?' · '+e(cur.label):'')+'</span></td>'+
   '<td>'+vbadge(m.gate.verdict)+'<div class="small muted">錯誤 '+m.summary.error+'、警告 '+m.summary.warn+'</div></td>'+
   '<td>'+e(m.next.skill)+'<div class="small muted">'+e(m.next.reason)+'</div></td></tr>';}
-function moduleTable(list,snap){return list.length?'<div class="scroll"><table class="table"><thead><tr><th>Module</th><th>Work Item</th><th>進度</th><th>結案預檢</th><th>下一步</th></tr></thead><tbody>'+list.map(function(m){return moduleRow(m,snap);}).join('')+'</tbody></table></div>':'<p class="empty">沒有 Module</p>';}
+function moduleTable(list,snap){return list.length?'<div class="scroll"><table class="table"><thead><tr><th>Module</th><th>版本／Work Item</th><th>本版進度</th><th>結案預檢</th><th>下一步</th></tr></thead><tbody>'+list.map(function(m){return moduleRow(m,snap);}).join('')+'</tbody></table></div>':'<p class="empty">沒有 Module</p>';}
 function overview(R,snap){var t=R.totals,v=t.verdicts;
   var agg={};R.modules.forEach(function(m){if(m.fatal)return;m.progress.stages.forEach(function(s){var a=agg[s.key]||(agg[s.key]={label:s.label,done:0,total:0});if(s.state!=='na'){a.total++;if(s.state==='done')a.done++;}});});
   return '<div class="kpis">'+kpi('Module',t.modules)+kpi('整體 Stage 完成',t.percent+'%',t.stages_done+'／'+t.stages_total)+kpi('可進結案 Gate',v.READY)+kpi('待 Human 確認',v.HUMAN_REQUIRED)+kpi('阻擋',v.BLOCKED+v.FATAL)+kpi('錯誤／警告',t.error+'／'+t.warn)+kpi('Blockers',t.blockers)+'</div>'+
   '<div class="grid2"><div class="card"><h2>結案預檢分布</h2>'+donut([[VERDICT.READY,v.READY,VCOL.READY],[VERDICT.HUMAN_REQUIRED,v.HUMAN_REQUIRED,VCOL.HUMAN_REQUIRED],[VERDICT.BLOCKED,v.BLOCKED,VCOL.BLOCKED],[VERDICT.FATAL,v.FATAL,VCOL.FATAL]],'結案預檢分布')+'</div>'+
   '<div class="card"><h2>各 Stage 完成度（不含不適用）</h2>'+Object.keys(agg).filter(function(k){return agg[k].total;}).map(function(k){var a=agg[k],p=Math.floor(a.done/a.total*100);return '<div class="cov"><span>'+e(a.label)+'</span>'+bar(p,'var(--done)')+'<span class="small">'+a.done+'／'+a.total+'</span></div>';}).join('')+'</div></div>'+
-  migrationSummary(R)+'<div class="card"><h2>Module 一覽</h2>'+moduleTable(R.modules,snap)+'</div>';}
-function modulesView(R,snap){var f=sget('vf')||'ALL',q=sget('vq')||'';
-  var list=R.modules.filter(function(m){var vv=m.fatal?'FATAL':m.gate.verdict;return (f==='ALL'||vv===f)&&(!q||(m.id+' '+(m.name||'')+' '+(m.work_item&&m.work_item.id||'')).toLowerCase().indexOf(q.toLowerCase())>=0);});
+  revisionSummary(R)+migrationSummary(R)+'<div class="card"><h2>Module 一覽</h2>'+moduleTable(R.modules,snap)+'</div>';}
+function modulesView(R,snap){var f=sget('vf')||'ALL',q=sget('vq')||'',rf=sget('rf')||'ALL';
+  var list=R.modules.filter(function(m){var vv=m.fatal?'FATAL':m.gate.verdict;return (f==='ALL'||vv===f)&&(rf==='ALL'||(curRev(m)||{}).phase===rf)&&(!q||(m.id+' '+(m.name||'')+' '+(m.work_item&&m.work_item.id||'')).toLowerCase().indexOf(q.toLowerCase())>=0);});
   return '<div class="card"><h2>Module 進度</h2><div class="filters">'+['ALL','BLOCKED','HUMAN_REQUIRED','READY','FATAL'].map(function(k){return '<button data-vf="'+k+'" class="'+(f===k?'on':'')+'">'+(k==='ALL'?'全部':VERDICT[k])+'</button>';}).join('')+
-  '<input id="vq" aria-label="搜尋 Module／Work Item" placeholder="搜尋 Module／Work Item" value="'+e(q)+'" style="flex:1;min-width:140px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)"></div>'+moduleTable(list,snap)+'</div>';}
+  '<input id="vq" aria-label="搜尋 Module／Work Item" placeholder="搜尋 Module／Work Item" value="'+e(q)+'" style="flex:1;min-width:140px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)"></div>'+(R.revisions?phaseFilter(R,rf):'')+moduleTable(list,snap)+'</div>';}
 function covRow(label,m,type){var p=pct(m);if(!m||!m.total)return '<div class="cov"><span>'+e(label)+'</span><span class="small muted">'+(m&&m.not_needed?e(notNeeded(type)):'不適用')+'</span><span></span></div>';
   return '<div class="cov"><span>'+e(label)+'</span>'+bar(p,p===100?'var(--done)':p>=60?'var(--accent)':'var(--review)')+'<span class="small">'+p+'%（'+m.covered+'／'+m.total+'）</span></div>'+(m.uncovered&&m.uncovered.length?'<div class="small muted" style="margin:-4px 0 6px">未涵蓋：'+e(m.uncovered.join('、'))+'</div>':'');}
 function notNeeded(type){return (type?type+' ':'')+'不需要';}
@@ -203,11 +203,11 @@ function detail(R,id,snap){var m=R.modules.filter(function(x){return x.id===id;}
   var lvc={ERROR:0,WARN:0,INFO:0};for(var fi=0;fi<m.findings.length;fi++)lvc[m.findings[fi].level]=(lvc[m.findings[fi].level]||0)+1;
   var findings='<div class="filters">'+['ALL','ERROR','WARN','INFO'].map(function(k){return '<button data-lv="'+k+'" class="'+(lv===k?'on':'')+'">'+(k==='ALL'?'全部':LEVEL[k])+' '+(k==='ALL'?m.findings.length:(lvc[k]||0))+'</button>';}).join('')+'</div>'+
     (fl.length?'<div class="scroll"><table class="table"><thead><tr><th>等級</th><th>代碼</th><th>位置</th><th>說明</th></tr></thead><tbody>'+fl.map(function(f){return '<tr><td>'+badge(f.level,LEVEL[f.level])+'</td><td><code>'+e(f.code)+'</code></td><td class="small">'+(f.file?link(m.path+'/'+f.file,f.file,f.line):'（Module）')+'</td><td>'+e(f.message)+'</td></tr>';}).join('')+'</tbody></table></div>':'<p class="empty">沒有符合的發現</p>');
-  return '<div class="card"><h2>'+e(m.id)+' '+e(m.name||'')+' '+vbadge(m.gate.verdict)+trendLink+'</h2><p class="small">Work Item <b>'+e(m.work_item.id)+'</b> '+e(m.work_item.title||'')+'　'+e(m.work_item.type)+'／'+e(m.work_item.intents.join('、'))+'　本次變更：新增 '+m.work_item.changes.added+'、修改 '+m.work_item.changes.modified+'、刪除 '+m.work_item.changes.removed+'</p>'+
-  '<div class="kpis">'+kpi('Stage 進度',p.percent+'%',p.done+'／'+p.total)+kpi('Review',rv.status||'（未填）','問題 '+(q.answered||0)+'／'+(q.total||0)+'，未解 '+(q.unresolved||0))+kpi('Blockers',m.blockers.length)+kpi('下一步（'+(m.next.source==='tool'?'工具建議':'adf-ask')+'）',m.next.skill,e(m.next.reason))+'</div>'+pipe+
+  return '<div class="card"><h2>'+e(m.id)+' '+e(m.name||'')+' '+(curRev(m)?revTag(m)+' ':'')+vbadge(m.gate.verdict)+trendLink+'</h2><p class="small">Work Item <b>'+e(m.work_item.id)+'</b> '+e(m.work_item.title||'')+'　'+e(m.work_item.type)+'／'+e(m.work_item.intents.join('、'))+'　本次變更：新增 '+m.work_item.changes.added+'、修改 '+m.work_item.changes.modified+'、刪除 '+m.work_item.changes.removed+'</p>'+
+  '<div class="kpis">'+kpi(curRev(m)?'V'+curRev(m).version+' Stage 進度':'Stage 進度',p.percent+'%',p.done+'／'+p.total)+kpi('Review',rv.status||'（未填）','問題 '+(q.answered||0)+'／'+(q.total||0)+'，未解 '+(q.unresolved||0))+kpi('Blockers',m.blockers.length)+kpi('下一步（'+(m.next.source==='tool'?'工具建議':'adf-ask')+'）',m.next.skill,e(m.next.reason))+'</div>'+pipe+
   (m.blockers.length?'<h2 style="margin-top:16px">Blockers</h2><ul>'+m.blockers.map(function(b){return '<li>'+e(b)+'</li>';}).join('')+'</ul>':'')+'</div>'+
   '<div class="grid2"><div class="card"><h2>覆蓋率（只計已核准的 TC）</h2>'+cov+'</div><div class="card"><h2>測試執行（已核准的 TC '+x.total+' 個）</h2>'+donut([['PASS',x.PASS,'var(--done)'],['FAIL',x.FAIL,'var(--failed)'],['NOT_RUN',x.NOT_RUN,'var(--pending)'],['BLOCKED',x.BLOCKED,'#7a1f1a'],['結果不明',x.UNCERTAIN,'var(--review)'],['未記錄',x.NOT_RECORDED,'#8a63d2']],'測試執行結果')+'</div></div>'+
-  migrationCard(m)+'<div class="grid2"><div class="card"><h2>結案預檢 G-01～G-18</h2>'+gates+'</div><div class="card"><h2>ID 狀態分布</h2>'+(ids||'<p class="empty">沒有 ID</p>')+legend+'</div></div>'+
+  revisionCard(m)+migrationCard(m)+'<div class="grid2"><div class="card"><h2>結案預檢 G-01～G-18</h2>'+gates+'</div><div class="card"><h2>ID 狀態分布</h2>'+(ids||'<p class="empty">沒有 ID</p>')+legend+'</div></div>'+
   '<div class="card"><h2>檢查發現</h2>'+findings+'</div>'+moduleLinksCard(R,m)+moduleTablesCard(m)+'<div class="card"><h2>檔案</h2>'+files+'</div>';}
 function treeHtml(nodes,R,mpaths){if(!mpaths&&R){mpaths=Object.create(null);R.modules.forEach(function(m){mpaths[m.path]=1;});}
   return '<ul class="tree">'+nodes.map(function(n){return n.children?'<li><details'+(n.path.split('/').length<3?' open':'')+'><summary>📁 '+e(n.name)+(n.path.indexOf('modules/')===0&&n.path.split('/').length===2&&mpaths&&mpaths[n.path]?' · <a href="#m/'+encodeURIComponent(n.name)+'">報表</a>':'')+'</summary>'+treeHtml(n.children,R,mpaths)+'</details></li>':'<li>📄 '+link(n.path,n.name)+'</li>';}).join('')+'</ul>';}
@@ -357,6 +357,38 @@ function traceView(R){var mods=R.modules.filter(function(m){return !m.fatal;});
           '<td>'+(lc==='TC'?(n.result?e(TRES[n.result]||n.result):'<span class="muted small">—</span>')+(x.uncovered(id)?'<div>'+badge('BLOCKED','沒有上游')+'</div>':''):(x.uncovered(id)?badge('BLOCKED','沒有已核准測試'):badge('PASS','已涵蓋'))+'<div class="small muted">已核准 '+goodN+'／'+tc.length+'</div>')+'</td></tr>';}).join('')+'</tbody></table></div>'+pager(lrows.length,pg,'tpg'):'<p class="empty">沒有符合條件的項目</p>')+
     '<p class="small muted">點 ID 查看它的上下游'+(big?'（關聯多時只畫選取項目的上下游）':'')+'。每格最多列 5 個 ID，完整清單在選取後的明細或 Excel。連結來自 Rule／Functional Scenario／Test Case 的 Source、Scenario、Related Test 欄與 traceability.md 的同一列；「已核准」指 APPROVED／VERIFIED 的 TC（與覆蓋率相同）。測試的執行結果取自 traceability.md。</p></div>';
   return '<div class="card"><h2>需求與測試追溯圖 <a class="small" href="#m/'+encodeURIComponent(m.id)+'">Module 詳細</a></h2>'+ctl+kp+leg+graph+'<p class="small muted">點節點'+(big?'只畫它的上下游':'標示所有上下游')+'；寬度不足時可左右捲動圖表。</p></div>'+det+list;}
+// ---------- 變更紀錄：每個 Work Item 一版，區分首次開發與結案後異動（core/module-format.md 10.11） ----------
+var PHASE={INITIAL:['首次開發','var(--accent)','Module 的第一版'],POST_CLOSE:['結案後異動','#8a63d2','前一版已完成，之後才開的功能異動'],OVERLAP:['前版未完成又異動','var(--review)','前一版還沒完成就開了新的 Work Item'],UNKNOWN:['異動（無前版紀錄）','var(--muted)','找不到前一版的版控紀錄，無法判斷是否結案後異動']};
+var VSTATE={CLOSED:['已完成','var(--done)'],IN_PROGRESS:['進行中','var(--accent)'],SUPERSEDED:['未完成即被取代','var(--review)']};
+var KIND={added:'新增',modified:'修改',removed:'刪除'};
+function curRev(m){return (m&&m.revisions&&m.revisions.versions.filter(function(v){return v.current;})[0])||null;}
+function ctag(x,t){return '<span class="tag" title="'+e(x[2]||'')+'" style="border-color:'+x[1]+';color:'+x[1]+'">'+e(t||x[0])+'</span>';}
+function phaseTag(v){return ctag(PHASE[v.phase]||[v.phase,'var(--muted)'],'V'+v.version+' '+(PHASE[v.phase]||[v.phase])[0]);}
+function revTag(m){var v=curRev(m);return phaseTag(v)+(v.state==='CLOSED'?' '+ctag(VSTATE.CLOSED):'')+(v.reopened?' '+ctag(['','var(--review)','所有 Stage 完成後又退回未完成的次數'],'完成後重開 '+v.reopened+' 次'):'');}
+function phaseFilter(R,rf){var t=R.revisions;return '<div class="filters">'+['ALL'].concat(Object.keys(PHASE)).filter(function(k){return k==='ALL'||k===rf||t.phases[k];}).map(function(k){return '<button data-rf="'+k+'" class="'+(rf===k?'on':'')+'">'+(k==='ALL'?'全部版本性質':PHASE[k][0]+' '+t.phases[k])+'</button>';}).join('')+'</div>';}
+function day(iso){var t=new Date(iso);if(!iso||isNaN(t))return '—';var p=function(n){return String(n).padStart(2,'0');};return t.getFullYear()+'-'+p(t.getMonth()+1)+'-'+p(t.getDate());}
+function changeCell(c){var out=Object.keys(KIND).filter(function(k){return c[k].length;}).map(function(k){var a=c[k];return '<div><b>'+KIND[k]+'</b> '+e(a.slice(0,12).join('、'))+(a.length>12?' 等 '+a.length+' 個':'')+'</div>';});return out.join('')||'<span class="muted">沒有登記變更的 ID</span>';}
+function revTable(m,max){var vs=m.revisions.versions.slice().reverse(),more=max&&vs.length>max?vs.length-max:0;if(more)vs=vs.slice(0,max);return '<div class="scroll"><table class="table"><thead><tr><th>版本</th><th>Work Item</th><th>狀態</th><th>開始 → 完成</th><th>變更內容</th></tr></thead><tbody>'+vs.map(function(v){
+  return '<tr><td>'+phaseTag(v)+(v.current?'<div class="small muted">目前版本</div>':'')+'</td><td><b>'+e(v.id)+'</b> '+e(v.type||'')+'<div class="small">'+e(v.title||'')+'</div><div class="small muted">'+e(v.intents.join('、'))+'</div></td>'+
+    '<td>'+ctag(VSTATE[v.state]||[v.state,'var(--muted)'])+'<div class="small muted">'+v.percent+'%（'+v.done+'／'+v.total+'）'+(v.reopened?'<br>完成後重開 '+v.reopened+' 次':'')+'</div></td><td class="small nw">'+e(day(v.started_at))+' → '+e(day(v.closed_at))+'</td><td class="small" style="min-width:180px">'+changeCell(v.changes)+'</td></tr>';}).join('')+'</tbody></table></div>'+(more?'<p class="small muted">只列最近 '+max+' 版，另有較早的 '+more+' 版，見 Module 詳細。</p>':'');}
+function repRows(list){return '<div class="scroll"><table class="table"><thead><tr>'+(list[0].m?'<th>Module</th>':'')+'<th>功能</th><th>異動次數</th><th>哪些版本</th></tr></thead><tbody>'+list.slice(0,50).map(function(x){var r=x.r;
+  return '<tr>'+(x.m?'<td><a href="#m/'+encodeURIComponent(x.m)+'">'+e(x.m)+'</a></td>':'')+'<td><code class="nw">'+e(r.id)+'</code><div class="small muted">'+e(r.title||'')+'</div></td><td>'+r.times+'</td><td class="small">'+r.history.map(function(h){return 'V'+h.version+' '+KIND[h.kind]+'（'+e(h.work_item)+'）';}).join('、')+'</td></tr>';}).join('')+'</tbody></table></div>'+(list.length>50?'<p class="small muted">只列前 50 個，共 '+list.length+' 個；完整清單在 Excel 的「重複異動功能」。</p>':'');}
+function revNotes(m){var r=m.revisions,out=[];if(r.source!=='git')out.push('沒有版控紀錄，只有目前的 Work Item');if(r.shallow)out.push('版控是 shallow clone，較舊的版本可能沒有列入');
+  if(r.unordered.length)out.push('另有版控歷史中找不到、無法排序的 Work Item：'+r.unordered.join('、'));return out.length?'<p class="small muted">'+e(out.join('；'))+'。</p>':'';}
+function revisionCard(m){var r=m.revisions;if(!r||!r.versions.length)return '';
+  return '<div class="card"><h2>變更紀錄 <span class="small muted">共 '+r.versions.length+' 版，已完成 '+r.closed+' 版</span> <a class="small" href="#revisions">全部 Module</a></h2>'+revTable(m)+revNotes(m)+
+    (r.repeated.length?'<h2 style="margin-top:12px">重複異動的功能</h2>'+repRows(r.repeated.map(function(x){return {r:x};})):'')+'</div>';}
+function revKpis(t){return '<div class="kpis">'+kpi('首次開發',t.phases.INITIAL,'Module 的第一版')+kpi('結案後異動',t.phases.POST_CLOSE,'其中進行中 '+t.post_close_open)+kpi('前版未完成又異動',t.phases.OVERLAP)+(t.phases.UNKNOWN?kpi('異動（無前版紀錄）',t.phases.UNKNOWN):'')+kpi('曾完成至少一版',t.delivered+'／'+t.modules,'Module')+kpi('重複異動的功能',t.repeated,'修改或刪除 2 版以上')+'</div>';}
+function revisionSummary(R){var t=R.revisions;if(!t||!t.modules)return '';
+  return '<div class="card"><h2>版本與異動 <a class="small" href="#revisions">變更紀錄</a></h2>'+revKpis(t)+'<p class="small muted">每個 Work Item 是 Module 的一版。開始新的一版時 Stage 重新計算，所以「結案後異動」的完成 % 只代表這次異動，不代表原功能未完成。</p></div>';}
+function revisionsView(R,snap){var t=R.revisions;
+  if(!t)return '<div class="card"><h2>變更紀錄</h2><p class="empty">這份資料產生時還不支援變更紀錄，請按「更新資料」或切換到較新的版本。</p></div>';
+  var rf=sget('rf')||'ALL',mods=R.modules.filter(function(m){return !m.fatal&&m.revisions&&m.revisions.versions.length;}),list=mods.filter(function(m){return rf==='ALL'||(curRev(m)||{}).phase===rf;});
+  var pg=Math.max(0,Math.min(Number(sget('rpg'))||0,Math.ceil(list.length/TRACE_PAGE)-1));
+  var rep=[];list.forEach(function(m){m.revisions.repeated.forEach(function(x){rep.push({m:m.id,r:x});});});rep.sort(function(a,b){return b.r.times-a.r.times;});
+  return '<div class="card"><h2>變更紀錄</h2>'+revKpis(t)+phaseFilter(R,rf)+'<p class="small muted">版本號依 manifest.yaml 的版控歷史排列，每個 Work Item 一版。「已完成」＝該版適用的 Stage 全部完成；「結案後異動」＝前一版已完成後才開的 Work Item。日期為 commit 時間。</p></div>'+
+    '<div class="card"><h2>重複異動的功能</h2>'+(rep.length?repRows(rep):'<p class="empty">沒有在 2 個以上版本被修改或刪除的功能</p>')+'<p class="small muted">依各版 work_item.changes 登記的 REQ／LB／BR／VAL／Q／UI／FS；建立時的「新增」不計入次數，沒有登記的異動不會出現。</p></div>'+
+    pager(list.length,pg,'rpg')+(list.slice(pg*TRACE_PAGE,(pg+1)*TRACE_PAGE).map(function(m){return '<div class="card"><h2><a href="#m/'+encodeURIComponent(m.id)+(snap&&snap!==latestId()?'@'+e(snap):'')+'">'+e(m.id)+'</a> '+e(m.name||'')+' '+(curRev(m)?revTag(m):'')+'</h2>'+revTable(m,5)+revNotes(m)+'</div>';}).join('')||'<div class="card"><p class="empty">沒有符合條件的 Module</p></div>');}
 // ---------- 移轉進度：移轉類 Module 的 LB-* 涵蓋、比對分類與模組地圖（core/module-format.md 10.10） ----------
 var MCLS=[['MIGRATION_DEFECT','移轉缺陷','var(--failed)'],['REVIEW_REQUIRED','待審查','var(--review)'],['TEST_DATA_PROBLEM','測試資料問題','#7a1f1a'],['SPEC_GAP','規格缺口','#8a63d2'],['LEGACY_UNKNOWN','Legacy 不明','var(--pending)'],['APPROVED_BEHAVIOR_CHANGE','核准的行為變更','#3a8fb7'],['EQUIVALENT','等價','#1f7a48'],['PASS','一致','var(--done)']];
 var MST={DONE:['完成','var(--done)'],COMPARED:['比對完成','#3a8fb7'],COMPARING:['比對中','var(--review)'],NOT_STARTED:['尚未比對','var(--pending)'],PLANNED:['尚未建立','var(--muted)'],DROPPED:['不做','var(--muted)'],FATAL:['無法檢查','#7a1f1a']};
@@ -471,26 +503,28 @@ function linksView(R){var mods=R.modules;
     '<input id="lq" class="search" aria-label="搜尋 Module、ID、參數或說明" placeholder="搜尋 Module、ID、參數或說明" value="'+e(sget('lq')||'')+'"></div>'+
     '<div class="filters">'+['ALL'].concat(Object.keys(LKIND)).map(function(k){return '<button data-lk="'+k+'" class="'+(lk===k?'on':'')+'">'+(k==='ALL'?'全部類型':k+' '+LKIND[k][0])+'</button>';}).join('')+'</div>'+
     '<div class="filters">'+[['ALL','全部'],['BAD','有錯誤 '+cnt.bad],['PENDING','等待移轉 '+cnt.pend],['AFFECTED','目標本次變更 '+cnt.aff]].map(function(k){return '<button data-lf="'+k[0]+'" class="'+(lf===k[0]?'on':'')+'">'+e(k[1])+'</button>';}).join('')+(sel?'<button data-lm="">取消選取 '+e(sel)+'</button>':'')+'</div>';
-  var kp='<div class="kpis">'+kpi('Module',g.modules.length)+kpi('宣告的關聯',links)+kpi('共用資料表的關係',data)+kpi('有錯誤',cnt.bad)+kpi('等待移轉',cnt.pend)+kpi('目標本次變更',cnt.aff)+'</div>';
+  var kp='<div class="kpis">'+kpi('Module',g.modules.length)+kpi('宣告的關聯',links)+kpi('共用資料表的關係',data,g.hubs.length?'另有大量共用的資料表 '+g.hubs.length+' 張':'')+kpi('有錯誤',cnt.bad)+kpi('等待移轉',cnt.pend)+kpi('目標本次變更',cnt.aff)+'</div>';
   var leg='<div class="legend small">'+Object.keys(LKIND).map(function(k){return '<span style="--c:'+LKIND[k][1]+'">'+k+' '+LKIND[k][0]+'</span>';}).join('')+'<span style="--c:var(--failed)">紅線：有錯誤或目標不存在</span><span style="--c:var(--review)">長虛線／虛線框：等待移轉</span><span style="--c:var(--review)">橘點：目標本次修改或刪除</span></div>';
   var nvis=Object.keys(vis).length;
-  var graph=!g.edges.length&&!sel?'<p class="empty">'+(g.declared?'Module 之間還沒有關聯。':'還沒有 Module 在 design/design.md 填寫 Module Links，也沒有共用資料表。')+'</p>':nvis?linksSvg(R,g,vis,sel):'<p class="empty">沒有符合條件的關聯</p>';
+  var graph=!g.edges.length&&!g.hubs.length&&!sel?'<p class="empty">'+(g.declared?'Module 之間還沒有關聯。':'還沒有 Module 在 design/design.md 填寫 Module Links，也沒有共用資料表。')+'</p>':nvis?linksSvg(R,g,vis,sel):'<p class="empty">沒有符合條件的關聯</p>';
   var shown=rows.filter(okRow);
   var detail='';if(sel){var m=mods.filter(function(z){return z.id===sel;})[0],outs=(g.out[sel]||[]),ins=(g.inc[sel]||[]);
     var lst=function(a,key){return a.length?a.map(function(ed){return lpick(ed[key])+' <span class="small muted">'+e(ed.kind==='DATA'?'共用資料表 '+ed.tables.join('、'):ed.links.map(function(l){return l.type+' '+(l.feature||(l.tbd?'待定':''));}).join('、'))+'</span>';}).join('<br>'):'<span class="muted">—</span>';};
     var ents=m&&m.links?m.links.entries:[];
-    detail='<div class="card"><h2>'+e(sel)+(m?' <a class="small" href="#m/'+encodeURIComponent(sel)+'">Module 詳細</a>':' <span class="tag hist">尚未建立</span>')+'</h2><table class="table"><tbody><tr><th style="width:140px">使用的 Module</th><td>'+lst(outs,'to')+'</td></tr><tr><th>被哪些 Module 使用</th><td>'+lst(ins,'from')+'</td></tr></tbody></table>'+
+    detail='<div class="card"><h2>'+e(sel)+(m?' <a class="small" href="#m/'+encodeURIComponent(sel)+'">Module 詳細</a>':' <span class="tag hist">尚未建立</span>')+'</h2><table class="table"><tbody><tr><th style="width:140px">使用的 Module</th><td>'+lst(outs,'to')+'</td></tr><tr><th>被哪些 Module 使用</th><td>'+lst(ins,'from')+'</td></tr>'+hubRow(g,sel)+'</tbody></table>'+
       (ents.length?'<h2 style="margin-top:12px">開放入口（Entry Points）</h2><div class="scroll"><table class="table"><thead><tr><th>功能</th><th>類型</th><th>參數</th><th>說明</th><th>Status</th><th>使用的 Module</th></tr></thead><tbody>'+ents.map(function(en){
         var users=ins.filter(function(ed){return ed.kind==='LINK'&&ed.links.some(function(l){return l.feature===en.feature;});}).map(function(ed){return lpick(ed.from);});
         return '<tr><td><code>'+e(en.feature||'—')+'</code></td><td>'+e(en.types.join('、')||'—')+'</td><td><code class="small">'+e(en.params.map(function(p){return p.name+(p.required?'':'?');}).join('、')||'無')+'</code></td><td>'+e(en.desc||'—')+'</td><td>'+e(en.status||'—')+((en.issues||[]).length?'<br>'+linkState(en):'')+'</td><td>'+(users.join('、')||'<span class="muted">—</span>')+'</td></tr>';}).join('')+'</tbody></table></div>'
       :'<p class="small muted">'+(m?'沒有宣告 Entry Points（選填）；宣告後其他 Module 的關聯會比對類型與參數。':'這個 Module 還沒建立；指向它的關聯應為 PENDING 並填過渡處理。')+'</p>')+'</div>';}
   var probs=[];mods.forEach(function(m){((m.links&&m.links.problems)||[]).forEach(function(p){probs.push('<li>'+badge(p.level,p.code)+' '+(p.line?link(m.path+'/'+m.links.file,m.id+'/'+m.links.file,p.line):e(m.id))+' '+e(p.message)+'</li>');});});
-  return '<div class="card"><h2>模組關聯圖</h2>'+ctl+kp+leg+graph+'<p class="small muted">箭頭由使用的一方指向被使用的一方；共用資料表為「寫入（C／U／D）→ 讀取（R）」。滑過連線查看觸發、目標功能與參數，點 Module 標示相關的關聯。</p></div>'+detail+
+  return '<div class="card"><h2>模組關聯圖</h2>'+ctl+kp+leg+graph+'<p class="small muted">箭頭由使用的一方指向被使用的一方；共用資料表為「寫入（C／U／D）→ 讀取（R）」。滑過連線查看觸發、目標功能與參數，點 Module 標示相關的關聯。</p>'+(g.hubs.length?'<p class="small"><b>大量共用的資料表</b>（寫入 × 讀取超過 100 對，不逐對畫線；點名稱看使用的 Module）：'+g.hubs.slice(0,50).map(hubTag).join('、')+(g.hubs.length>50?' 等 '+g.hubs.length+' 張':'')+'</p>':'')+'</div>'+detail+
     '<div class="card"><h2>關聯清單（Module Links）</h2>'+linkRows(shown)+(probs.length?'<h2 style="margin-top:12px">其他檢查發現</h2><ul class="small">'+probs.join('')+'</ul>':'')+
     '<p class="small muted">資料來自各 Module 的 design/design.md「Module Links」「Entry Points」，問題由 module-check（X-01～X-11）判定；只讀設計文件，不掃描程式碼。</p></div>';}
+function hubTag(h){return pickTab(h.table)+' <span class="small muted">寫入 '+h.writers.length+'、讀取 '+h.readers.length+'</span>';}
+function hubRow(g,id){var a=g.hubsOf[id];return a?'<tr><th>大量共用的資料表</th><td>'+a.map(hubTag).join('<br>')+'</td></tr>':'';}
 function moduleLinksCard(R,m){if(!m.links)return '';var g=getModGraph(R),o=g.out[m.id]||[],i=g.inc[m.id]||[];
   var lst=function(a,key){return a.length?a.map(function(ed){return '<button class="pick" data-golinks="'+e(m.id)+'">'+e(ed[key])+'</button> <span class="small muted">'+e(ed.kind==='DATA'?'共用資料表':ed.links.map(function(l){return l.type+' '+(l.feature||'待定')+(l.status==='PENDING'?'（等待移轉）':'');}).join('、'))+'</span>'+(g.broken(ed)?' '+badge('ERROR','有錯誤'):'')+(g.affected(ed)?' <span class="tag hist">目標本次變更</span>':'');}).join('<br>'):'<span class="muted">—</span>';};
-  return '<div class="card"><h2>模組關聯 <button class="pick small" data-golinks="'+e(m.id)+'">在關聯圖查看</button></h2><table class="table"><tbody><tr><th style="width:140px">使用的 Module</th><td>'+lst(o,'to')+'</td></tr><tr><th>被哪些 Module 使用</th><td>'+lst(i,'from')+'</td></tr></tbody></table>'+
+  return '<div class="card"><h2>模組關聯 <button class="pick small" data-golinks="'+e(m.id)+'">在關聯圖查看</button></h2><table class="table"><tbody><tr><th style="width:140px">使用的 Module</th><td>'+lst(o,'to')+'</td></tr><tr><th>被哪些 Module 使用</th><td>'+lst(i,'from')+'</td></tr>'+hubRow(g,m.id)+'</tbody></table>'+
     (m.links.file?'':'<p class="small muted">尚未建立 design/design.md</p>')+'</div>';}
 // ---------- 比較 ----------
 function chip(d,unit){if(!d||d.trend==='na')return '<span class="delta na">—</span>';if(d.trend==='same')return '<span class="delta same">持平</span>';
@@ -506,6 +540,8 @@ function compareView(ra,rb,A,B){var C=getCompare(ra,rb,A,B),T=C.totals,gs=rb.gat
     '<p class="small muted">A：'+e(fmt(ra.generated_at))+(C.a.label?'（'+e(C.a.label)+'）':'')+(C.a.git?' commit '+e(String(C.a.git.commit).slice(0,8)):'')+'　B：'+e(fmt(rb.generated_at))+(C.b.label?'（'+e(C.b.label)+'）':'')+(C.b.git?' commit '+e(String(C.b.git.commit).slice(0,8)):'')+
     (C.a.git&&C.b.git&&C.a.git.commit===C.b.git.commit?'（程式碼 commit 相同）':'')+'</p></div>';
   var kp='<div class="kpis">'+kpiD('整體 Stage 完成',T.percent,'%')+kpiD('完成 Stage 數',T.stages_done)+kpiD('可進結案 Gate',T.ready)+kpiD('待 Human 確認',T.human)+kpiD('阻擋',T.blocked)+kpiD('無法檢查',T.fatal)+kpiD('錯誤',T.error)+kpiD('警告',T.warn)+kpiD('Blockers',T.blockers)+kpiD('Module',T.modules)+'</div>';
+  var nv=C.modules.filter(function(r){return r.work_item&&r.work_item.changed;});
+  if(nv.length)kp+='<div class="card"><p class="small" style="margin:0"><b>'+nv.length+' 個 Module 在這段期間開始新的一版</b>（'+e(nv.slice(0,10).map(function(r){return r.id;}).join('、'))+(nv.length>10?' 等':'')+'），Stage 重新計算，整體完成 % 會因此下降，不代表原功能退步。</p></div>';
   var flows=Object.keys(C.flow).filter(function(k){var p=k.split('>');return p[0]!==p[1];}).map(function(k){var p=k.split('>');return '<li>'+vbadge(p[0])+' → '+vbadge(p[1])+'　'+C.flow[k]+' 個</li>';}).join('');
   var leg='<div class="legend">'+Object.keys(VCOL).map(function(k){return '<span style="--c:'+VCOL[k]+'">'+VERDICT[k]+'</span>';}).join('')+'</div>';
   var verd='<div class="card"><h2>結案預檢分布</h2><div class="dual"><span>A '+e(short(ra.generated_at))+'</span>'+vstack(ra.totals.verdicts,'A')+'<span></span></div><div class="dual"><span>B '+e(short(rb.generated_at))+'</span>'+vstack(rb.totals.verdicts,'B')+'<span></span></div>'+leg+
@@ -516,9 +552,9 @@ function compareView(ra,rb,A,B){var C=getCompare(ra,rb,A,B),T=C.totals,gs=rb.gat
   var STAT={added:'新增',removed:'移除',changed:'有變化',same:'無變化'};
   var mt='<div class="card"><h2>Module 差異</h2><div class="filters"><button data-cf="changed" class="'+(cf!=='all'?'on':'')+'">有變化 '+cnt+'</button><button data-cf="all" class="'+(cf==='all'?'on':'')+'">全部 '+C.modules.length+'</button></div>'+
     (rows.length?'<div class="scroll"><table class="table"><thead><tr><th>Module</th><th>進度 A → B</th><th>結案預檢</th><th>錯誤／警告／Blocker</th><th>變化</th></tr></thead><tbody>'+rows.map(function(r){
-      var ch=[];var done=r.stages.filter(function(s){return s.b==='done';}),back=r.stages.filter(function(s){return s.a==='done'&&s.b!=='done';}),oth=r.stages.filter(function(s){return s.b!=='done'&&s.a!=='done';});
+      var ch=[],W=r.work_item||{};if(W.changed)ch.push('開始新的一版：'+(W.version_a?'V'+W.version_a+' ':'')+(W.a||'—')+' → '+(W.version_b?'V'+W.version_b+' ':'')+(W.b||'—')+(PHASE[W.phase]?'（'+PHASE[W.phase][0]+'）':'')+'，Stage 重新計算，完成 % 下降不是退步');var done=r.stages.filter(function(s){return s.b==='done';}),back=r.stages.filter(function(s){return s.a==='done'&&s.b!=='done';}),oth=r.stages.filter(function(s){return s.b!=='done'&&s.a!=='done';});
       if(done.length)ch.push('完成：'+done.map(function(s){return s.label;}).join('、'));
-      if(back.length)ch.push('退回：'+back.map(function(s){return s.label+'（'+STATE[s.b]+'）';}).join('、'));
+      if(back.length)ch.push((W.changed?'新版需重跑：':'退回：')+back.map(function(s){return s.label+'（'+STATE[s.b]+'）';}).join('、'));
       if(oth.length)ch.push('狀態：'+oth.map(function(s){return s.label+' '+STATE[s.a]+'→'+STATE[s.b];}).join('、'));
       if(r.gates.length)ch.push('Gate：'+r.gates.map(function(g){return g.id+' '+(gs[g.a]||g.a)+'→'+(gs[g.b]||g.b);}).join('、'));
       var cv=r.coverage.filter(function(c){return c.trend!=='same';});if(cv.length)ch.push('覆蓋率：'+cv.map(function(c){return c.label+' '+(c.a==null?'—':c.a+'%')+'→'+(c.b==null?'—':c.b+'%');}).join('、'));
@@ -567,8 +603,8 @@ function trendView(){var l=okList(),CW=chartW(),labels=l.map(function(s){return 
   var tm=sget('tm');if(!midSet[tm])tm=mids[0];
   var mv=l.map(function(s){return s.modules.filter(function(m){return m.id===tm;})[0]||null;});
   var c4='<div class="card"><h2>單一 Module 趨勢</h2><div class="ctl"><label>Module <select id="tm">'+mids.map(function(id){return '<option'+(id===tm?' selected':'')+'>'+e(id)+'</option>';}).join('')+'</select></label></div>'+
-    (tm?lineChart({W:CW,label:tm+' Stage 完成百分比',labels:labels,ids:ids,tips:l.map(function(s,i){return tips[i]+'\n結案預檢：'+(mv[i]?VERDICT[mv[i].verdict]:'（不存在）');}),marks:marks,max:100,unit:'%',height:180,series:[{name:tm,color:'var(--accent)',values:mv.map(function(m){return m&&m.percent!=null?m.percent:null;})}]})+
-    '<div class="small" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'+mv.map(function(m,i){return '<span data-tip="'+e(tips[i])+'">'+e(labels[i])+' '+(m?vbadge(m.verdict):'<span class="muted">—</span>')+'</span>';}).join('')+'</div>':'<p class="empty">沒有 Module</p>')+'</div>';
+    (tm?lineChart({W:CW,label:tm+' Stage 完成百分比',labels:labels,ids:ids,tips:l.map(function(s,i){return tips[i]+(mv[i]&&mv[i].work_item?'\n'+(mv[i].version?'V'+mv[i].version+' ':'')+mv[i].work_item:'')+'\n結案預檢：'+(mv[i]?VERDICT[mv[i].verdict]:'（不存在）');}),marks:marks,max:100,unit:'%',height:180,series:[{name:tm,color:'var(--accent)',values:mv.map(function(m){return m&&m.percent!=null?m.percent:null;})}]})+
+    '<div class="small" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'+mv.map(function(m,i){return '<span data-tip="'+e(tips[i])+'">'+e(labels[i])+' '+(m&&m.version?'V'+m.version+' ':'')+(m?vbadge(m.verdict):'<span class="muted">—</span>')+'</span>';}).join('')+'</div><p class="small muted">V 後的數字是 Module 的版本（每個 Work Item 一版）；版本改變時 Stage 重新計算，完成 % 會從頭開始。</p>':'<p class="empty">沒有 Module</p>')+'</div>';
   var rev=l.slice().reverse();
   var tb='<div class="card"><h2>資料清單</h2><div class="scroll"><table class="table"><thead><tr><th>時間</th><th>標籤／來源</th><th>完成</th><th>可進／待確認／阻擋</th><th>錯誤／警告／Blocker</th><th>commit</th><th></th></tr></thead><tbody>'+rev.map(function(s,ri){var v=s.totals.verdicts,origIdx=l.length-1-ri,p=origIdx>0?l[origIdx-1].id:null;
     return '<tr><td>'+e(fmt(s.generated_at))+'</td><td>'+(s.label?'<span class="tag">'+e(s.label)+'</span> ':'')+'<span class="small muted">'+e(TRIGGER[s.trigger]||s.trigger||'')+'</span></td><td>'+s.totals.percent+'%</td>'+
@@ -588,7 +624,7 @@ function render(){var my=++SEQ,pr=parse(),route=pr.route,app=$('app'),l=okList()
   else if(route.indexOf('compare')===0){var p=route.split('/'),A=p[1]&&entry(p[1])?p[1]:(prevOf(latest)||latest),B=p[2]&&entry(p[2])?p[2]:latest;
     job=Promise.all([getSnap(A),getSnap(B)]).then(function(r){return compareView(r[0],r[1],A,B);});}
   else if(route==='sitemap')job=Promise.all([getSitemap(),getSnap(snap)]).then(function(r){return sitemapView(r[0],r[1]);});
-  else job=getSnap(snap).then(function(R){R=prep(R,snap===latest);return route==='modules'?modulesView(R,snap):route==='migration'?migrationView(R,snap):route==='trace'?traceView(R):route==='links'?linksView(R):route==='tables'?tablesView(R):route.indexOf('m/')===0?detail(R,route.slice(2),snap):overview(R,snap);});
+  else job=getSnap(snap).then(function(R){R=prep(R,snap===latest);return route==='modules'?modulesView(R,snap):route==='revisions'?revisionsView(R,snap):route==='migration'?migrationView(R,snap):route==='trace'?traceView(R):route==='links'?linksView(R):route==='tables'?tablesView(R):route.indexOf('m/')===0?detail(R,route.slice(2),snap):overview(R,snap);});
   if(LAST!==route)app.innerHTML='<p class="empty">載入中…</p>';
   return job.catch(function(err){if(isDown(err))down();return '<div class="card"><p>無法載入資料：'+e(err.message)+'</p></div>';}).then(function(html){if(my!==SEQ)return;
     nav(route);header(route,route==='trend'||route.indexOf('compare')===0?null:snap);app.innerHTML=html+'<p class="foot">工具結論不等於核准；結案預檢 G-13 依既有 Hook 紀錄，正式結案以 module-check --gate 為準。'+(SERVE?'':' 這是匯出的離線報表（'+e(fmt(BOOT.exported_at))+'），無法更新。')+'</p>';
@@ -609,10 +645,11 @@ function refresh(full){if(!SERVE||!ALIVE||BUSY)return;BUSY=true;var prev=latestI
     var s=r.snapshot;notice((r.created?'已新增一份資料（'+fmt(s.generated_at)+'）'+(r.pruned.length?'；已移除較舊的 '+r.pruned.length+' 份（自動保留最新 '+INFO.keep+' 份沒有標籤的資料）':''):'資料沒有變化，沿用 '+fmt(s.generated_at)+' 的版本。')+buildText(r.build),'ok');
     BUSY=false;var route=parse().route;if(route.indexOf('compare')===0)go('compare/'+(r.created&&prev?prev:(prevOf(r.id)||r.id))+'/'+r.id);else go(route);});})
   .catch(function(err){BUSY=false;if(isDown(err))down();else{notice('更新失敗：'+err.message,'warn');render();}});}
-document.addEventListener('click',function(ev){var t=ev.target.closest('[data-act],[data-go],[data-id],[data-vf],[data-lv],[data-cf],[data-tm],[data-ts],[data-to],[data-tn],[data-tf],[data-tv],[data-trm],[data-pick-tab],[data-pick-mod],[data-lm],[data-lk],[data-lf],[data-golinks],[data-mgf],[data-tlc],[data-pg]');if(!t)return;var d=t.dataset;
+document.addEventListener('click',function(ev){var t=ev.target.closest('[data-act],[data-go],[data-id],[data-vf],[data-lv],[data-cf],[data-tm],[data-ts],[data-to],[data-tn],[data-tf],[data-tv],[data-trm],[data-pick-tab],[data-pick-mod],[data-lm],[data-lk],[data-lf],[data-golinks],[data-mgf],[data-rf],[data-tlc],[data-pg]');if(!t)return;var d=t.dataset;
   if(d.act==='refresh')return refresh(false);
   if(d.act==='rebuild')return refresh(true);
   if(d.act==='xlsx')return exportExcel();
+  if(d.rf){sset('rf',d.rf);sset('rpg','0');return render();}
   if(d.mgf){sset('mgf',d.mgf);return render();}
   if(d.tlc){sset('tlc',d.tlc);sset('tpg','0');return render();}
   if(d.pg){var pp=d.pg.split(':');sset(pp[0],pp[1]);return render();}
