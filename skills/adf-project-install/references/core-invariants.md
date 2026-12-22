@@ -15,6 +15,7 @@
 - 判斷情境一律看 `work_item.intents`，不看 Module 名稱或對話內容。`type: MIGRATION` 但 `intents` 不含 `RETROFIT_VERIFY` 時是一般 Migration；`type: NEW` 且含 `BASELINE_ADOPTION` 時不得進入開發 Stage。
 - 兩種情境都只驗證、不修改 Target。之後的修改另開 `CHANGE` Work Item 重用同一 Module，`module.origin` 保持不變。
 - `STANDARD_CHANGE` 是 Framework-level Trigger，不是 Work Type。
+- **基準權威**（`module.baseline`，規格見 `core/module-format.md` 第 18 節）：`LEGACY` 表示比對基準是舊程式的行為（MIGRATION／RETROFIT_VERIFY 流程）；`APPROVED_BASELINE` 表示比對基準是已核准的新系統。由 `LEGACY` 切換為 `APPROVED_BASELINE` 只能由 Human 決定，以 `baseline-cutover.mjs apply` 寫入；切換後 `comparison.md` 凍結，新的行為差異一律開 `CHANGE`，不重新比對 Legacy，也不再開 MIGRATION／RETROFIT_VERIFY Work Item。
 - 每個 Module 同一時間只允許一個 Active Work Item；Module 是主要隔離邊界。
 
 ### 本次變更紀錄（`work_item.base_ref`、`work_item.changes`）

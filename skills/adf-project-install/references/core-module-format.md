@@ -1069,3 +1069,76 @@ node <skill-root>/scripts/module-map.mjs check <project> [--json]               
 - exit code：`0` 正常；`1` 格式錯誤（`K-01`）；`2` 參數錯誤或找不到專案；`3` 有需要 Human 確認的提示（`K-02`／`K-04`／`K-05`）。
 - **流程**：安裝 ADF 後、建立第一個 Module 前，`adf-feature-init` 執行 `scan` 說明推薦策略與理由，Human 選擇後以 `plan --write` 產生草稿；Human 確認名稱、範圍、情境與優先順序後改為 `APPROVED`。之後建立 Module 時依地圖填 Module ID、名稱與情境（仍由使用者確認）；要建立的 Module 不在地圖時先詢問是否加入。工具與 AI 寫入一律 `DRAFT`。
 - 報表依 `module-map.md` 的檔案特徵決定是否重算（10.9）。
+
+## 18. 基準切換：Legacy 基準與 Approved Baseline（v5.14.0 起）
+
+### 18.1 原則
+
+- MIGRATION／RETROFIT_VERIFY 期間，比對基準是**舊程式的行為**（`analysis/legacy-behavior.md` 的 `LB-*` 與 `verification/comparison.md`）。移轉完成並切換上線後，舊程式不再維護，比對基準改為**已核准的新系統**（Approved Baseline、`TC-*`、測試報告與歷史）。本節定義這個「基準權威」何時、由誰、如何切換，以及切換後比對策略的改變。
+- 基準權威是 **Module 層**的長期狀態，記在 `manifest.yaml` 的 `module.baseline`（不放 `work_item`，因為每個 Work Item 會重建一次）。一次切換全部與部分切換使用同一套欄位：一次切換用 `baseline-cutover.mjs apply --all`，部分切換逐 Module 執行，沒有專案層旗標。
+- 切換**只能由 Human 決定**：`apply` 要求 `--by`（決定者）與 `[y/N]` 確認，只寫 `module.baseline`，不寫 `review.approval`，也不修改其他 Artifact。`module-check.mjs` 只報告事實。
+- 切換後的比對策略：
+
+| 階段 | 比對基準 | 流程 |
+|---|---|---|
+| 移轉中（`LEGACY`／`PENDING`） | 舊程式行為（`LB-*`） | MIGRATION：`legacy_baseline` → `normalization` → `comparison` |
+| 切換後（`APPROVED_BASELINE`／`CUTOVER_DONE`） | 已核准的新系統 | CHANGE：回歸驗證，`legacy_baseline`、`normalization`、`comparison` 為 `not_applicable` |
+
+- 切換後 `verification/comparison.md` **凍結**（與 `cutover.ref` 時的內容相同，`B-06`）。發現新舊行為不一致時，一律開新的 `CHANGE`：若是移轉時漏掉的舊行為，在 `work_item.trigger` 引用原本的 `LB-*` 與 `cutover.legacy_ref` 作為證據；不重新開啟 MIGRATION，也不在 `comparison.md` 追加 `MIGRATION_DEFECT`。
+
+### 18.2 `module.baseline` 欄位
+
+| 欄位 | 說明 |
+|---|---|
+| `authority` | 比對基準的權威：`LEGACY`（以舊程式行為為準，MIGRATION／RETROFIT_VERIFY 流程）或 `APPROVED_BASELINE`（以已核准的新系統為準） |
+| `cutover.status` | `NOT_APPLICABLE`（沒有 Legacy，例如 NEW Module）、`PENDING`（尚未切換）、`CUTOVER_DONE`（已切換） |
+| `cutover.work_item` | 切換時結案的 MIGRATION／RETROFIT_VERIFY Work Item ID；該 Work Item 的 manifest 仍留在 Module 內，不視為切換後又開移轉（`B-04`） |
+| `cutover.decided_by` | 決定切換的 Human（姓名或帳號）；由 `apply --by` 寫入 |
+| `cutover.decided_at` | 切換的時間（UTC，`YYYY-MM-DDTHH:MM:SSZ`），由工具寫入 |
+| `cutover.ref` | 切換當下新系統的 git commit（沒有版控為 `null`，並在 `note` 說明）；`comparison.md` 以此版本為凍結基準（`B-06`） |
+| `cutover.legacy_ref` | 舊程式的 commit 或 tag，日後需要重現舊行為時取回；舊程式不在本專案版控時寫其位置，沒有填 `null` 並在 `note` 說明（`B-03`） |
+| `cutover.legacy_disposition` | 舊程式處置：`RETIRED`（已下線或移除）、`KEPT`（保留，例如只讀或其他系統仍在使用）；尚未決定為 `null` |
+| `cutover.note` | 切換說明：未涵蓋的高風險 LB 的 Human 決策、舊程式預計下線時間、沒有 `ref`／`legacy_ref` 的原因 |
+
+- 範本（`adf-feature-init/assets/manifest.yaml`）預設為 NEW Module：`authority: APPROVED_BASELINE`、`cutover.status: NOT_APPLICABLE`；MIGRATION Module 建立時改為 `LEGACY`／`PENDING`。
+- `authority` 與 `cutover.status` 只有兩種合法組合：`LEGACY` 搭配 `PENDING`；`APPROVED_BASELINE` 搭配 `NOT_APPLICABLE` 或 `CUTOVER_DONE`（`B-05`）。
+- **選填欄位**：5.14.0 之前建立、沒有 `module.baseline` 的 Module 照常進行，`M-01` 不提示，`G-18` 為 `NOT_APPLICABLE`；`origin` 為 `MIGRATION` 的舊 Module 要切換時，`apply` 視為 `LEGACY`／`PENDING` 並寫入完整區塊。
+- `legacy_ref` 只記錄取回位置，不凍結舊程式的輸出樣本；有稽核或法遵需求時由專案另行保存，並在 `note` 說明位置。
+
+### 18.3 檢查代碼
+
+| 代碼 | 條件 | 等級 |
+|---|---|---|
+| `B-01` | `module.baseline` 格式錯誤（不是欄位對應、欄位值不在允許值內、decided_at 不是 UTC 時間） | `ERROR` |
+| `B-02` | 已切換（CUTOVER_DONE）但缺少 work_item、decided_by、decided_at，或 ref 與 note 都空白 | `ERROR` |
+| `B-03` | 已切換但 legacy_ref 與 note 都空白，日後無法取回舊程式的行為 | `WARN` |
+| `B-04` | 基準權威已是 APPROVED_BASELINE，卻又開了 MIGRATION 或 RETROFIT_VERIFY 的 Work Item（切換後的差異應走 CHANGE） | `WARN` |
+| `B-05` | authority 與 cutover.status 互相矛盾（LEGACY 必須是 PENDING；APPROVED_BASELINE 必須是 NOT_APPLICABLE 或 CUTOVER_DONE） | `ERROR` |
+| `B-06` | 切換後 verification/comparison.md 與切換 commit（cutover.ref）的內容不同；切換後比對紀錄凍結，差異請走 CHANGE | `WARN` |
+
+- `B-*` 全部由 `G-18` 判定，**不計入 `G-01`**。`B-06` 需要版控（`--no-git` 時不比對）；切換 commit 或檔案取不到時視為沒有差異。
+
+### 18.4 結案預檢（`G-18`）
+
+| 條件 | 結果 |
+|---|---|
+| manifest 沒有 `module.baseline`，或 `authority` 是 `APPROVED_BASELINE` 且 `cutover.status` 是 `NOT_APPLICABLE` | `NOT_APPLICABLE` |
+| 有 `B-01`、`B-02`、`B-05` | `BLOCKED` |
+| 本 Work Item 就是 `cutover.work_item`（切換時結案），且 `G-08` 為 `BLOCKED` | `BLOCKED` |
+| 有 `B-03`、`B-04`、`B-06`，或切換時結案的 Work Item 的 `G-08` 為 `HUMAN` | `HUMAN` |
+| 其他（尚未切換的 `LEGACY`／`PENDING`，或已切換且資料完整） | `PASS` |
+
+### 18.5 工具（`baseline-cutover.mjs`）
+
+```bash
+node <skill-root>/scripts/baseline-cutover.mjs status <project> [--json]                    # 唯讀：各 Module 的基準權威與切換狀態
+node <skill-root>/scripts/baseline-cutover.mjs plan <project> (--module <id> | --all) --by <Human> [--legacy-ref <commit|tag>] [--legacy-disposition RETIRED|KEPT] [--note <說明>]
+node <skill-root>/scripts/baseline-cutover.mjs apply <project> (--module <id> | --all) --by <Human> [...同 plan] [--yes]
+```
+
+- **前置條件**（`plan`／`apply` 逐 Module 檢查）：基準是 `LEGACY`／`PENDING`（沒有 `module.baseline` 且 `origin` 為 `MIGRATION` 視為同樣狀態）；目前 Work Item 是 MIGRATION 或 RETROFIT_VERIFY；`G-08` 為 `PASS` 或 `HUMAN`（`HUMAN` 時必須用 `--note` 寫明 Human 的決策）；有 `--by`；有 `--legacy-ref`，沒有時用 `--note` 說明原因；沒有版控時 `cutover.ref` 為 `null`，也必須有 `--note`。
+- `--all` 只處理基準仍是 `LEGACY` 的 Module。**全部通過才寫入，任何一個 Module 不符合前置條件就一個都不寫**；寫入中途失敗時還原已寫入的檔案。`legacy_ref` 無法在本專案版控解析時只提醒（舊程式在其他 repo 時是正常的）。
+- 寫入前詢問 `[y/N]`，`--yes` 或 `ADF_YES=1` 略過。`apply` 只改 `manifest.yaml` 的 `module.baseline`（取代既有區塊或接在 `module:` 區塊最後），其餘文字與註解不動。
+- exit code：`0` 完成；`1` 前置條件不符或未確認；`2` 參數錯誤或找不到專案。
+- 切換在最後一個 MIGRATION／RETROFIT_VERIFY Work Item 結案後、**開下一個 Work Item 之前**執行（該 Work Item 的 manifest 還是目前的 Work Item）。切換紀錄隨 manifest 提交。
+- 進度報表（10.10）的「移轉進度」顯示每個 Module 的基準切換狀態，專案加總為「已切換 X／Y」（只計有 Legacy 基準的 Module）；Excel「移轉進度」工作表另列基準權威、切換狀態、切換時間、`legacy_ref` 與處置。

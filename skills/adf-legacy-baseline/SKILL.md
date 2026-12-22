@@ -15,3 +15,6 @@ description: 執行或取得 Legacy Golden Baseline。
 - 遇到 `UNKNOWN`、`REVIEW_REQUIRED`、`CONFLICT` 或缺資料時，依 `review/interactive-review.md`、`review/question-schema.md`、`review/approval-gate.md`、`review/terminology.md` 進行 Evidence-Guided Q&A。
 
 來源缺少或版本不相容時停止，不回退全域，不保留本地副本。
+
+## 基準權威
+只在 `module.baseline.authority` 為 `LEGACY` 時執行（沒有該欄位的舊 Module 視為 `LEGACY`）。Module 已切換為 `APPROVED_BASELINE` 後，舊程式不再是比對基準，不要重建 Legacy baseline；需要追查舊行為時用 `cutover.legacy_ref` 取回舊程式（`core/module-format.md` 第 18 節）。
