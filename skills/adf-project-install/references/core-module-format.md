@@ -501,7 +501,7 @@ Module 多時，產生資料的時間主要花在每個 Module 重複執行 `git
 
 報表網頁的「文件閱讀」把專案文件轉成網頁閱讀，不必看 Markdown 原始檔。只顯示內容，**不檢查格式、不修改檔案**；正確與否仍以 `module-check.mjs` 為準。程式為 `doc-view.mjs`（`listDocs` 列出文件，`renderMarkdown` 轉換並注入畫面）。
 
-- **範圍**：`modules/**`、`standards/**` 的 `.md`／`.yaml`／`.yml`，以及專案根目錄的 `glossary.md`、`module-map.md`、`srs.md`（其他根目錄檔案不當成文件；文件中提到的檔案見 10.15）。沒有列入 Module 檔案清單的文件（`decisions/`、Hook 與導引紀錄、專案自訂文件等）也會列出；略過 symlink 與隱藏檔。
+- **範圍**：`modules/**`、`standards/**` 的 `.md`／`.yaml`／`.yml`，以及專案根目錄的 `glossary.md`、`module-map.md`、`srs.md`（v5.17.0 起；其他根目錄檔案不當成文件；文件中提到的檔案見 10.15）。沒有列入 Module 檔案清單的文件（`decisions/`、Hook 與導引紀錄、專案自訂文件等）也會列出；略過 symlink 與隱藏檔。
 - **內容是目前的檔案**：每次開啟即時讀取，不是報表版本當時的內容，頁首固定標示並隱藏版本選單。內文**不寫入快照**（快照提交到 git，會重複膨脹並留下已刪除的內容）；還沒有報表資料時也能閱讀。
 - **離線單檔（`--out`）不含內文**，也不顯示這一頁，避免規格與測試資料隨檔案外流；檔案清單仍是連到專案檔案的連結。
 - **ID 連結**：文件中的 Module ID（`REQ`／`LB`／`BR`／`VAL`／`Q`／`UI`／`MIG`／`FS`／`TC`）連到 ID 詳細頁（10.13），其他（`DEV-*`、`DEC-*`、`TR-*`、`AC-*`）連到定義位置（2.3）。不同 Module 可以有相同 ID，所屬 Module 依序看 `<module>:<ID>` 寫法、表格同一列的「目標 Module」（「目標功能」欄）、文件所在的 Module、「Module」欄（專案共用文件）；判斷不出來或沒有該文件時不加連結。`DEV-*`／`MIG-*` 先找 `standards/` 的 frontmatter `id`。
