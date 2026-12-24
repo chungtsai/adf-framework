@@ -121,7 +121,7 @@ export function createDocStore(projectDir) {
 /**
  * Markdown → HTML。由 renderViewer 注入畫面，必須自足（只能使用內建物件）。
  * 文件內容一律跳脫，文件內的 HTML 不會成為標籤（只有 <br> 轉成換行、註解不顯示）。
- * opts：plain（YAML 等，逐行顯示）、idHref(id, {module, row, col, def})、linkHref(url)、imgSrc(url)、codeHref(text)；回傳 null 表示不加連結。
+ * opts：fileRe（檔名樣式字串）與 fileHref(path, 起行, 迄行)、plain（YAML 等，逐行顯示）、idHref(id, {module, row, col, def})、linkHref(url)、imgSrc(url)、codeHref(text)；回傳 null 表示不加連結。
  * 回傳 {html, toc: [{level, text, slug, line}]}
  */
 export function renderMarkdown(text, opts) {
@@ -134,6 +134,7 @@ export function renderMarkdown(text, opts) {
   const COMMENT = '<!' + '--'; // 不直接寫出註解開頭，避免影響注入後的 script 解析
   const NUL = String.fromCharCode(0); // 代號的分隔字元；文件本身的 NUL 一開始就移除
   const TOKEN = new RegExp(NUL + '(\\d+)' + NUL, 'g');
+  const FILE = opts.fileRe && opts.fileHref ? new RegExp(opts.fileRe, 'gi') : null;
   const BARE_URL = new RegExp('<?(https?://[^\\s<>"\'`，。、；）】」|' + NUL + ']+)>?', 'gi');
   const emphasis = h => h.replace(/\*\*([^\s*](?:[^\n]*?[^\s])??)\*\*/g, '<strong>$1</strong>')
     .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
@@ -179,6 +180,10 @@ export function renderMarkdown(text, opts) {
         return keep(anchor(m[1], esc(m[1]))) + m[2];
       });
     }
+    if (!noLink && FILE) s = s.replace(FILE, (all, p, from, to) => {
+      const href = opts.fileHref(p, from, to);
+      return href ? keep(anchor(href, esc(all))) : all;
+    });
     s = emphasis(esc(s));
     if (!noLink) s = linkIds(s, scope);
     for (let i = 0; i < 5 && s.indexOf(NUL) >= 0; i++) s = s.replace(TOKEN, (x, n) => stash[n]);
