@@ -21,6 +21,7 @@ import {readMap} from './module-map.mjs';
 import {createRunCache, git as runGit, memo, prefetchManifestLogs, prefetchExists, prefetchShow, realpath} from './run-cache.mjs';
 import {openReportCache, CACHE_DIR} from './report-cache.mjs';
 import {revisionsOf, revisionTotals} from './revisions.mjs';
+import {listDocs, renderMarkdown, ROOT_DOCS, DOC_EXT} from './doc-view.mjs';
 
 export const REPORT_FORMAT = 2;
 
@@ -473,7 +474,8 @@ export function tree(project) {
     return out;
   };
   return ['modules', 'standards', '.adf'].filter(d => fs.existsSync(path.join(project, d)))
-    .map(d => ({name: d, path: d, children: walk(path.join(project, d), d, 1)}));
+    .map(d => ({name: d, path: d, children: walk(path.join(project, d), d, 1)}))
+    .concat(ROOT_DOCS.filter(f => { try { return fs.lstatSync(path.join(project, f)).isFile(); } catch { return false; } }).map(f => ({name: f, path: f})));
 }
 
 export function buildReport(projectDir, opts = {}) {
@@ -1027,7 +1029,7 @@ let viewerParts = null;
 export function renderViewer(boot) {
   if (!viewerParts) {
     const html = fs.readFileSync(VIEWER, 'utf8')
-      .split('/*ADF:COMPARE*/').join([compareReports, traceIndex, moduleGraph, reportSheets, xlsxBytes].map(f => `var ${f.name}=${f.toString()};`).join('\n'));
+      .split('/*ADF:COMPARE*/').join([compareReports, traceIndex, moduleGraph, reportSheets, xlsxBytes, renderMarkdown].map(f => `var ${f.name}=${f.toString()};`).join('\n'));
     const marker = '<script type="application/json" id="adf-boot">null</script>';
     viewerParts = html.split(marker);
   }
@@ -1123,6 +1125,8 @@ export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, g
         return r ? send(res, 200, r) : send(res, 404, {error: '找不到快照'});
       }
       if (!post && p === '/api/sitemap') return send(res, 200, {sitemap: tree(project)});
+      if (!post && p === '/api/docs') return send(res, 200, {docs: listDocs(project)});
+      if (!post && p === '/api/doc') return sendDoc(res, url.searchParams.get('path'));
       if (!post && p.startsWith('/files/')) return sendFile(res, decodeURIComponent(p.slice(7)));
       if (post && p === '/api/ping') return send(res, 200, {ok: true});
       if (post && p === '/api/shutdown') { send(res, 200, {ok: true}); setImmediate(close); return; }
@@ -1143,15 +1147,32 @@ export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, g
       return send(res, 500, {error: e.message});
     }
   };
-  // 專案檔案以純文字顯示（http 頁面不能開 file://）；限 modules/、standards/、.adf/，拒絕 .. 與 symlink 逃逸
-  const sendFile = (res, rel) => {
-    if (!rel || rel.includes('\0') || rel.split('/').some(x => x === '..' || x === '') || !FILE_ROOTS.includes(rel.split('/')[0])) return send(res, 404, {error: '找不到檔案'});
+  // 專案檔案：限 modules/、standards/、.adf/ 與 ROOT_DOCS，拒絕 .. 與 symlink 逃逸；回傳 {real, st} 或 {code, error}
+  const resolveFile = rel => {
+    const none = {code: 404, error: '找不到檔案'};
+    if (!rel || rel.includes('\0') || rel.split('/').some(x => x === '..' || x === '')) return none;
+    if (!FILE_ROOTS.includes(rel.split('/')[0]) && !ROOT_DOCS.includes(rel)) return none;
     let real;
-    try { real = fs.realpathSync(path.join(project, ...rel.split('/'))); } catch { return send(res, 404, {error: '找不到檔案'}); }
-    if (!real.startsWith(realProject + path.sep)) return send(res, 403, {error: '不允許的路徑'});
+    try { real = fs.realpathSync(path.join(project, ...rel.split('/'))); } catch { return none; }
+    if (!real.startsWith(realProject + path.sep)) return {code: 403, error: '不允許的路徑'};
+    // 根目錄只開放這兩個檔案本身，不跟隨 symlink 到專案內其他檔案
+    if (ROOT_DOCS.includes(rel) && fs.lstatSync(path.join(project, rel)).isSymbolicLink()) return {code: 403, error: '不允許的路徑'};
     const st = fs.statSync(real);
-    if (!st.isFile()) return send(res, 404, {error: '找不到檔案'});
-    if (st.size > 5 * 1024 * 1024) return send(res, 413, {error: '檔案超過 5MB，請直接開啟專案檔案'});
+    if (!st.isFile()) return none;
+    if (st.size > 5 * 1024 * 1024) return {code: 413, error: '檔案超過 5MB，請直接開啟專案檔案'};
+    return {real, st};
+  };
+  // 文件閱讀（10.12）：回傳目前的檔案內容。不允許的路徑也回 404，畫面以 403 判斷伺服器已失效
+  const sendDoc = (res, rel) => {
+    const f = DOC_EXT.test(rel || '') ? resolveFile(rel) : {code: 404, error: '找不到檔案'};
+    if (f.code) return send(res, f.code === 403 ? 404 : f.code, {error: f.error});
+    return send(res, 200, {path: rel, text: fs.readFileSync(f.real, 'utf8'), size: f.st.size, mtime: f.st.mtime.toISOString()});
+  };
+  // 以純文字顯示（http 頁面不能開 file://）
+  const sendFile = (res, rel) => {
+    const f = resolveFile(rel);
+    if (f.code) return send(res, f.code, {error: f.error});
+    const {real} = f;
     const ext = path.extname(real).toLowerCase();
     const img = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp'}[ext];
     return send(res, 200, fs.readFileSync(real), img || 'text/plain; charset=utf-8', {'Content-Security-Policy': "default-src 'none'"});

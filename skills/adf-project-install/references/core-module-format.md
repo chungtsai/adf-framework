@@ -350,7 +350,7 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 
 - 只綁 `127.0.0.1`；不指定 `--port` 時由作業系統配置隨機高位埠，**不使用常用服務埠**（80、443、3000、5000、5173、8000、8080、8443、8888、9000 等）；`--port` 指定 1024 以下或常用服務埠時拒絕。
 - 啟動時產生一次性 token 放在網址；所有請求都要帶 token（`POST` 只接受 `X-ADF-Token` header），並檢查 `Host`（防 DNS rebinding）與 `Origin`。頁面加上 CSP，不載入外部資源。
-- 路由：`/`（畫面）、`/api/info`、`/api/snapshots`、`/api/snapshots/<id>`、`/api/sitemap`、`POST /api/refresh`（建立資料，`trigger: web`；body `{full: true}` 為完整重算，10.9）、`POST /api/ping`、`POST /api/next`、`POST /api/shutdown`（結束伺服器）、`/files/<path>`（以純文字顯示 `modules/`、`standards/`、`.adf/` 內的檔案；拒絕 `..` 與 symlink 逃逸，上限 5MB）。
+- 路由：`/`（畫面）、`/api/info`、`/api/snapshots`、`/api/snapshots/<id>`、`/api/sitemap`、`POST /api/refresh`（建立資料，`trigger: web`；body `{full: true}` 為完整重算，10.9）、`POST /api/ping`、`POST /api/next`、`POST /api/shutdown`（結束伺服器）、`/api/docs`、`/api/doc?path=<path>`（文件閱讀，10.12）、`/files/<path>`（以純文字顯示 `modules/`、`standards/`、`.adf/` 內的檔案，以及專案根目錄的 `glossary.md`、`module-map.md`；拒絕 `..` 與 symlink 逃逸，上限 5MB）。
 - **閒置 30 分鐘**（沒有任何請求；頁面開著時每 60 秒送 ping）自動結束，可用 `--idle <分鐘>` 調整；前景模式也可 Ctrl+C。同一專案已有伺服器在跑時直接沿用（狀態檔在系統暫存資料夾，不在專案內），並更新 `--next`／`--module`；但伺服器的程式識別（`/api/info` 的 `code`：`scripts/*.mjs` 與 `viewer.html` 的雜湊，各測試版版號相同所以不比版號）與目前安裝的不同、或沒有回報 `code`（`v5.8.0-beta.8` 以前）時，視為更新前的程式：先以 `/api/shutdown` 結束（舊版沒有時結束其程序），再啟動新的伺服器，避免「更新資料」用舊程式計算（例如資料沒有 `trace`）。
 - **誰可以開啟**：開啟網頁與啟動伺服器只由 `adf-report`（使用者輸入 `/adf-report`，不由模型自行觸發）或 Human 直接執行；`adf-ask` 只用 `--json`。
 - 開啟網頁以系統預設程式執行（Windows `explorer.exe`、macOS `open`、Linux `xdg-open`，不經 shell 字串）；`--no-open`、`ADF_NO_OPEN=1` 時只印出網址。環境變數 `CI` 存在時不啟動伺服器（改用 `snapshot`、`--out` 或 `--json`）。
@@ -359,6 +359,8 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 ### 10.3 畫面
 
 - **頁首**：資料時間與相對時間（超過 24 小時標示「可能已過時」）、標籤、來源、git commit；版本選單（切換後整個畫面換成該版本，記在網址 `#view@<id>`）；「更新資料」按鈕（只在伺服器模式可用，只重算有變化的 Module）與「完整重算」按鈕（有資料後顯示，10.9）；「匯出 Excel」按鈕（10.7）。
+- **頁籤分組**：進度（總覽、Module 進度、變更紀錄、移轉進度、比較、趨勢）、關聯（追溯圖、模組關聯、資料表）、文件（文件閱讀、網站地圖）；各頁網址不變。
+- **文件閱讀**：在網頁上閱讀 Module、規範與專案共用文件，見 10.12。
 - **總覽／Module 進度／Module 詳細／網站地圖**：沿用 v5.8.0 的內容（Stage 流程、Review、Blockers、覆蓋率、測試執行、`G-01～G-18`、ID 狀態分布、檢查發現、檔案清單）。Module 詳細另有「資料表（Table Usage）」與「追溯圖」連結。Work Type 不需要的檔案不存在時，檔案清單標示「<Work Type> 不需要」而不是「尚未建立」，覆蓋率分母為 0 時同樣標示（`report.mjs` 的 `NOT_NEEDED`：MIGRATION 不需要 `spec/requirements.md` 與 Requirement 覆蓋率；NEW／CHANGE 不需要 `analysis/legacy-behavior.md`、`verification/comparison.md`）；檔案已存在時照常列出。
 - **變更紀錄**：每個 Module 的版本號、是否結案後異動與重複異動的功能，見 10.11；Module 進度可依版本性質篩選，總覽與 Module 詳細另有摘要。
 - **移轉進度**：移轉類 Module 的 Legacy 行為涵蓋、比對分類與模組地圖的建立／完成情形，見 10.10；總覽與 Module 詳細另有移轉進度摘要。
@@ -492,6 +494,18 @@ Module 多時，產生資料的時間主要花在每個 Module 重複執行 `git
 - **效能**：`manifest.yaml` 的歷史、內容與 commit 時間沿用 10.9 的批次查詢，`git` 呼叫次數固定，計算量與（Module × 版本）成正比，不做 Module 或版本間的兩兩比對；沒有變化的 Module 沿用快取。「變更紀錄」頁每頁 50 個 Module、每個列最近 5 版，完整版本在 Module 詳細與 Excel。
 - **限制**：沒有版控（或 `--no-git`）時只有目前版本；`verification/`、`decisions/` 與封存紀錄提到、但版控歷史找不到的 Work Item 列在 `unordered`，不猜測順序。shallow clone 標示 `shallow`，較舊的版本可能沒有列入。只改寫 git 歷史時與 10.9 的限制相同，以 `--full` 重算。
 - 舊的報表資料沒有 `revisions`，按「更新資料」後才會顯示。
+
+### 10.12 文件閱讀
+
+報表網頁的「文件閱讀」把專案文件轉成網頁閱讀，不必看 Markdown 原始檔。只顯示內容，**不檢查格式、不修改檔案**；正確與否仍以 `module-check.mjs` 為準。程式為 `doc-view.mjs`（`listDocs` 列出文件，`renderMarkdown` 轉換並注入畫面）。
+
+- **範圍**：`modules/**`、`standards/**` 的 `.md`／`.yaml`／`.yml`，以及專案根目錄的 `glossary.md`、`module-map.md`（其他根目錄檔案不提供）。沒有列入 Module 檔案清單的文件（`decisions/`、Hook 與導引紀錄、專案自訂文件等）也會列出；略過 symlink 與隱藏檔。
+- **內容是目前的檔案**：每次開啟即時讀取，不是報表版本當時的內容，頁首固定標示並隱藏版本選單。內文**不寫入快照**（快照提交到 git，會重複膨脹並留下已刪除的內容）；還沒有報表資料時也能閱讀。
+- **離線單檔（`--out`）不含內文**，也不顯示這一頁，避免規格與測試資料隨檔案外流；檔案清單仍是連到專案檔案的連結。
+- **ID 連結**：文件中的 ID 連到定義位置（2.3）。不同 Module 可以有相同 ID，所屬 Module 依序看 `<module>:<ID>` 寫法、表格同一列的「目標 Module」（「目標功能」欄）、文件所在的 Module、「Module」欄（專案共用文件）；判斷不出來或沒有該文件時不加連結。`DEV-*`／`MIG-*` 先找 `standards/` 的 frontmatter `id`。
+- **行號連結**：「檢查發現」等位置連結開啟文件並捲動到該行。
+- **表格**：7 欄以上，或手機寬度下 3 欄以上時，每列改以卡片顯示；可切換「自動／表格／卡片」。Mermaid 顯示原始碼。
+- **安全**：文件內容一律跳脫，HTML 不會執行（只有 `<br>` 轉成換行，註解不顯示）；連結只接受 `http`、`https`、`mailto` 與專案內檔案；只顯示專案內圖片，不載入外部圖片。
 
 ## 11. 模組關聯（v5.9.0 起）
 
