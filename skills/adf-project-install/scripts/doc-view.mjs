@@ -1,6 +1,7 @@
 // 進度報表的文件閱讀（core/module-format.md 10.12）：文件清單與 Markdown 轉換。只讀檔案、不做檢查、不寫檔。
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 // 專案根目錄額外開放的檔案；其他根目錄檔案一律不提供
 export const ROOT_DOCS = ['glossary.md', 'module-map.md'];
@@ -29,14 +30,14 @@ function head(text) {
   return {title: h ? h[1].replace(/[`*]/g, '').trim() : null, id: field('id'), status: field('status'), version: field('version')};
 }
 
-/** 可閱讀的文件：專案根目錄（ROOT_DOCS）、modules/<id>/**、standards/**；略過 symlink 與隱藏檔 */
-export function listDocs(projectDir) {
+/** 可閱讀的文件：專案根目錄（ROOT_DOCS）、modules/<id>/**、standards/**；略過 symlink 與隱藏檔。headOf(rel, st)：選填，沿用已讀過的標題（createDocStore） */
+export function listDocs(projectDir, headOf = null) {
   const project = path.resolve(projectDir), out = [];
   // kind：全文搜尋依文件類型篩選用
   const add = (rel, group, module, label, order, kind) => {
     const abs = path.join(project, rel);
     let st, h = {title: null, id: null, status: null, version: null};
-    try { st = fs.lstatSync(abs); if (!st.isFile()) return; if (/\.md$/i.test(rel)) h = head(fs.readFileSync(abs, 'utf8')); } catch { return; }
+    try { st = fs.lstatSync(abs); if (!st.isFile()) return; if (headOf) h = headOf(rel, st); else if (/\.md$/i.test(rel)) h = head(fs.readFileSync(abs, 'utf8')); } catch { return; }
     out.push({path: rel, group, module, kind, label: label || h.title || path.basename(rel), ...h, size: st.size, mtime: st.mtime.toISOString(), order});
   };
   const walk = (rel, visit) => {
@@ -60,6 +61,61 @@ export function listDocs(projectDir) {
   const G = {project: 0, module: 1, standards: 2}, cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   return out.sort((a, b) => G[a.group] - G[b.group] || cmp(a.module ?? '', b.module ?? '') || a.order - b.order || cmp(a.path, b.path))
     .map(({order, ...d}) => d);
+}
+
+const TEXT_LIMIT = 64 * 1024 * 1024; // 記憶體中保留的內文上限（字元）；超過的檔案用到時再讀
+const NO_HEAD = {title: null, id: null, status: null, version: null};
+
+/**
+ * 本機伺服器共用的文件內容（只存在記憶體）：每次 list() 只列目錄與比對檔案的大小、修改與變更時間，內容有變才重讀。
+ * list() 回傳 {docs, sig}，sig 為全部文件的特徵；text(rel) 為 list() 當時版本的內文；warm() 並行預讀（磁碟或防毒掃描較慢時差異明顯）
+ */
+export function createDocStore(projectDir) {
+  const project = path.resolve(projectDir), files = new Map();
+  let used = 0;
+  const forget = rel => { used -= files.get(rel)?.text?.length ?? 0; files.delete(rel); };
+  const keep = (f, raw) => {
+    const text = raw.replace(/^\uFEFF/, '');
+    if (f.text === null && used + text.length <= TEXT_LIMIT) { f.text = text; used += text.length; }
+    if (!f.head) f.head = f.md ? head(text) : NO_HEAD;
+    return text;
+  };
+  const entry = (rel, st) => {
+    const sig = `${st.size}:${st.mtimeMs}:${st.ctimeMs}`, old = files.get(rel);
+    if (old?.sig === sig) return old;
+    if (old) forget(rel);
+    const f = {sig, text: null, head: null, md: /\.md$/i.test(rel)};
+    files.set(rel, f);
+    return f;
+  };
+  const read = (rel, f) => f?.text ?? keep(f ?? {text: null, head: NO_HEAD}, fs.readFileSync(path.join(project, rel), 'utf8'));
+  return {
+    project,
+    list() {
+      const seen = new Set(), hash = crypto.createHash('sha1');
+      const docs = listDocs(project, (rel, st) => {
+        const f = entry(rel, st);
+        if (!f.head) { if (f.md) read(rel, f); else f.head = NO_HEAD; }
+        seen.add(rel);
+        return f.head;
+      });
+      for (const rel of [...files.keys()]) if (!seen.has(rel)) forget(rel);
+      for (const d of docs) hash.update(`${d.path}\0${files.get(d.path).sig}\n`);
+      return {docs, sig: hash.digest('hex')};
+    },
+    sigOf: rel => files.get(rel)?.sig ?? null,
+    text(rel) { try { return read(rel, files.get(rel)); } catch { return null; } },
+    async warm(parallel = 8) {
+      const todo = [];
+      listDocs(project, (rel, st) => { const f = entry(rel, st); if (f.text === null) todo.push([rel, f]); return NO_HEAD; });
+      await Promise.all(Array.from({length: parallel}, async () => {
+        for (let x; (x = todo.pop());) {
+          const [rel, f] = x;
+          try { const raw = await fs.promises.readFile(path.join(project, rel), 'utf8'); if (files.get(rel) === f && f.text === null) keep(f, raw); } catch { /* 用到時再讀 */ }
+        }
+      }));
+    },
+  };
 }
 
 /**

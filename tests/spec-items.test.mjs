@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {moduleItems, mentionsOf, createItemStore} from '../skills/adf-project-install/scripts/spec-items.mjs';
+import {checkModule} from '../skills/adf-project-install/scripts/module-check.mjs';
 import {listDocs} from '../skills/adf-project-install/scripts/doc-view.mjs';
 import {startServer} from '../skills/adf-project-install/scripts/report.mjs';
 
@@ -92,4 +93,41 @@ test('本機伺服器：/api/items、/api/item；未定義的 ID 仍回傳引用
   assert.ok(none.module.trace.edges.some(e => e[0] === 'BR-009'));
   for (const q of ['module=..&id=BR-001', 'module=zz&id=BR-001', 'module=a&id=.*', 'module=a&id=', '']) assert.equal((await get(`/api/item?${q}`)).status, 404, q);
   assert.ok(!fs.existsSync(path.join(root, '.adf')));
+});
+
+test('規格查詢只取定義：與完整檢查的定義、表格列相同，且不查看證據檔', t => {
+  const root = project(t), dir = path.join(root, 'modules/a');
+  const full = checkModule(dir, {project: root, git: false}), defs = checkModule(dir, {project: root, git: false, definitionsOnly: true});
+  assert.deepEqual([...defs.defs], [...full.defs]);
+  assert.deepEqual(defs.rowsBy, full.rowsBy);
+  assert.deepEqual(defs.manifest, full.manifest);
+  assert.equal(defs.findings, undefined, '沒有檢查結果，不可當成檢查使用');
+});
+
+test('關鍵字比對所有欄位；清單不含原文與規範評估', t => {
+  const s = createItemStore(project(t)), a = s.all()[0], i = a.items[0];
+  assert.ok(i.md);
+  assert.deepEqual(s.match(`${i.id} |`)[a.id], a.items.filter(x => x.md.includes('|') && `${x.id} ${x.title} ${x.md}`.includes(i.id)).map(x => x.id));
+  assert.deepEqual(s.match('不存在的關鍵字'), {});
+  assert.ok(s.summary().every(m => m.standards === undefined && m.items.every(x => x.md === undefined)));
+});
+
+test('本機伺服器：文件沒變回 304，改檔後立即取得新內容（含大小相同的修改）', async t => {
+  const root = project(t), s = await startServer(root, {git: false});
+  t.after(() => s.close());
+  const get = (p, tag) => fetch(`http://127.0.0.1:${s.port}${p}`, {headers: {'X-ADF-Token': s.token, ...(tag ? {'If-None-Match': tag} : {})}});
+  const urls = ['/api/docs', '/api/items', '/api/items?q=BR-001', '/api/item?module=a&id=BR-001', '/api/knowledge', '/api/knowledge?part=std', '/api/knowledge?part=dec', '/api/search?q=BR-001', '/api/doc?path=modules/a/spec/rules.md'];
+  const tags = new Map();
+  for (const u of urls) {
+    const r = await get(u);
+    assert.equal(r.status, 200, u);
+    tags.set(u, r.headers.get('etag'));
+    assert.equal((await get(u, tags.get(u))).status, 304, u);
+  }
+  const f = path.join(root, 'modules/a/spec/rules.md'), before = fs.readFileSync(f, 'utf8');
+  fs.writeFileSync(f, before.replace('規則 a', '規則 Z'));
+  for (const u of urls) assert.equal((await get(u, tags.get(u))).status, 200, u);
+  assert.equal((await (await get('/api/item?module=a&id=BR-001')).json()).item.title, '規則 Z');
+  assert.equal((await get('/api/knowledge?part=x')).status, 404);
+  assert.equal((await get('/api/item?module=a&id=x', tags.get('/api/docs'))).status, 404);
 });
