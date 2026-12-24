@@ -4,10 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {checkModule, tables} from './module-check.mjs';
 import {testResults} from './alm-mapping.mjs';
-import {listDocs} from './doc-view.mjs';
+import {listDocs, ITEM_TYPES} from './doc-view.mjs';
 import {traceGraph} from './report.mjs';
 
-export const ITEM_TYPES = ['REQ', 'LB', 'BR', 'VAL', 'Q', 'UI', 'MIG', 'FS', 'TC'];
 export const MENTION_LIMIT = 30; // 每份文件最多列出的筆數
 const TITLE = {'Requirement': ['name'], 'Legacy 行為清單': ['behavior'], 'Rule': ['rule'], 'Migration Rule': ['rule'], 'Functional Scenario': ['flow'], 'Test Case': ['name', 'expected']};
 const typeOf = id => id.slice(0, id.indexOf('-'));
@@ -32,7 +31,7 @@ export function moduleItems(projectDir, id) {
   const project = path.resolve(projectDir), dir = path.join(project, 'modules', id);
   let r;
   try { r = checkModule(dir, {project, git: false, links: false, standards: false}); }
-  catch (e) { return {id, name: null, error: e.message, items: [], trace: {nodes: [], edges: []}}; }
+  catch (e) { return {id, name: null, type: null, error: e.message, items: [], standards: [], trace: {nodes: [], edges: []}}; }
   const wi = r.manifest?.work_item ?? {}, titles = new Map(), extra = new Map(), change = new Map(), files = new Map();
   for (const [table, keys] of Object.entries(TITLE)) for (const row of r.rowsBy[table] || []) {
     const t = keys.map(k => row.vals?.[k]).find(v => typeof v === 'string' && v.trim());
@@ -53,7 +52,9 @@ export function moduleItems(projectDir, id) {
   }
   items.sort((a, b) => ITEM_TYPES.indexOf(a.type) - ITEM_TYPES.indexOf(b.type) || collator.compare(a.id, b.id));
   const g = traceGraph(r.rowsBy);
-  return {id, name: r.manifest?.module?.name ?? null, items, trace: {nodes: g.nodes.map(({id: n, col, status, missing}) => ({id: n, col, status, ...(missing ? {missing} : {})})), edges: g.edges}};
+  const standards = (r.rowsBy['Standards 適用性'] || []).flatMap(row => (row.vals.standard || []).map(s => (
+    {id: s, applies: typeof row.vals.applies === 'string' ? row.vals.applies : null, version: String(row.vals.version ?? ''), reason: String(row.vals.reason ?? ''), line: row.line})));
+  return {id, name: r.manifest?.module?.name ?? null, type: wi.type ?? null, items, standards, trace: {nodes: g.nodes.map(({id: n, col, status, missing}) => ({id: n, col, status, ...(missing ? {missing} : {})})), edges: g.edges}};
 }
 
 /**

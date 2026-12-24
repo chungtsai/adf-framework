@@ -4,6 +4,8 @@ import path from 'node:path';
 
 // 專案根目錄額外開放的檔案；其他根目錄檔案一律不提供
 export const ROOT_DOCS = ['glossary.md', 'module-map.md'];
+// 有 ID 詳細頁的識別碼（10.13）；放在這裡避免 spec-items／knowledge 與 report 循環引用時尚未初始化
+export const ITEM_TYPES = ['REQ', 'LB', 'BR', 'VAL', 'Q', 'UI', 'MIG', 'FS', 'TC'];
 export const DOC_EXT = /\.(md|ya?ml)$/i;
 
 // Module 內的顯示順序與名稱；沒有列出的檔案接在後面，以文件標題顯示
@@ -30,11 +32,12 @@ function head(text) {
 /** 可閱讀的文件：專案根目錄（ROOT_DOCS）、modules/<id>/**、standards/**；略過 symlink 與隱藏檔 */
 export function listDocs(projectDir) {
   const project = path.resolve(projectDir), out = [];
-  const add = (rel, group, module, label, order) => {
+  // kind：全文搜尋依文件類型篩選用
+  const add = (rel, group, module, label, order, kind) => {
     const abs = path.join(project, rel);
     let st, h = {title: null, id: null, status: null, version: null};
     try { st = fs.lstatSync(abs); if (!st.isFile()) return; if (/\.md$/i.test(rel)) h = head(fs.readFileSync(abs, 'utf8')); } catch { return; }
-    out.push({path: rel, group, module, label: label || h.title || path.basename(rel), ...h, size: st.size, mtime: st.mtime.toISOString(), order});
+    out.push({path: rel, group, module, kind, label: label || h.title || path.basename(rel), ...h, size: st.size, mtime: st.mtime.toISOString(), order});
   };
   const walk = (rel, visit) => {
     let ents;
@@ -45,15 +48,15 @@ export function listDocs(projectDir) {
       if (e.isDirectory()) walk(r, visit); else if (DOC_EXT.test(e.name)) visit(r);
     }
   };
-  ROOT_DOCS.forEach((f, i) => add(f, 'project', null, ROOT_LABEL[f], i));
+  ROOT_DOCS.forEach((f, i) => add(f, 'project', null, ROOT_LABEL[f], i, '專案共用'));
   walk('modules', rel => {
     const [, id, ...rest] = rel.split('/');
-    if (!rest.length) return add(rel, 'project', null, null, ROOT_DOCS.length);
+    if (!rest.length) return add(rel, 'project', null, null, ROOT_DOCS.length, '專案共用');
     const inner = rest.join('/'), i = MODULE_DOCS.findIndex(([re]) => re.test(inner));
     const wi = i >= 0 ? MODULE_DOCS[i][0].exec(inner)[1] : null;
-    add(rel, 'module', id, i >= 0 ? MODULE_DOCS[i][1] + (wi ? ` ${wi}` : '') : null, i >= 0 ? i : MODULE_DOCS.length);
+    add(rel, 'module', id, i >= 0 ? MODULE_DOCS[i][1] + (wi ? ` ${wi}` : '') : null, i >= 0 ? i : MODULE_DOCS.length, i >= 0 ? MODULE_DOCS[i][1] : '其他文件');
   });
-  walk('standards', rel => add(rel, 'standards', null, null, 0));
+  walk('standards', rel => add(rel, 'standards', null, null, 0, '規範'));
   const G = {project: 0, module: 1, standards: 2}, cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   return out.sort((a, b) => G[a.group] - G[b.group] || cmp(a.module ?? '', b.module ?? '') || a.order - b.order || cmp(a.path, b.path))
     .map(({order, ...d}) => d);

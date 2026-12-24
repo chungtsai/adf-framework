@@ -23,6 +23,7 @@ import {openReportCache, CACHE_DIR} from './report-cache.mjs';
 import {revisionsOf, revisionTotals} from './revisions.mjs';
 import {listDocs, renderMarkdown, ROOT_DOCS, DOC_EXT} from './doc-view.mjs';
 import {createItemStore} from './spec-items.mjs';
+import {knowledge, createSearch} from './knowledge.mjs';
 
 export const REPORT_FORMAT = 2;
 
@@ -1088,7 +1089,7 @@ export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, g
   const token = crypto.randomBytes(18).toString('hex');
   const tokenBuf = Buffer.from(token);
   const state = {next: {...next}, module, lastSeen: Date.now()};
-  const items = createItemStore(project);
+  const items = createItemStore(project), search = createSearch(project);
   const idleMs = Math.max(1, Number(idleMinutes)) * 60000;
   let actualPort = 0, closed = false, timer;
   const send = (res, code, body, type = 'application/json; charset=utf-8', extra = {}) => {
@@ -1129,6 +1130,8 @@ export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, g
       if (!post && p === '/api/sitemap') return send(res, 200, {sitemap: tree(project)});
       if (!post && p === '/api/docs') return send(res, 200, {docs: listDocs(project)});
       if (!post && p === '/api/items') return send(res, 200, {modules: items.all()});
+      if (!post && p === '/api/knowledge') return send(res, 200, knowledge(project, listDocs(project), items.all()));
+      if (!post && p === '/api/search') return send(res, 200, search(url.searchParams.get('q')));
       if (!post && p === '/api/item') {
         const r = items.one(url.searchParams.get('module') || '', url.searchParams.get('id') || '');
         return r ? send(res, 200, r) : send(res, 404, {error: '找不到 Module 或 ID'});

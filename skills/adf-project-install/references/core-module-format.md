@@ -350,7 +350,7 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 
 - 只綁 `127.0.0.1`；不指定 `--port` 時由作業系統配置隨機高位埠，**不使用常用服務埠**（80、443、3000、5000、5173、8000、8080、8443、8888、9000 等）；`--port` 指定 1024 以下或常用服務埠時拒絕。
 - 啟動時產生一次性 token 放在網址；所有請求都要帶 token（`POST` 只接受 `X-ADF-Token` header），並檢查 `Host`（防 DNS rebinding）與 `Origin`。頁面加上 CSP，不載入外部資源。
-- 路由：`/`（畫面）、`/api/info`、`/api/snapshots`、`/api/snapshots/<id>`、`/api/sitemap`、`POST /api/refresh`（建立資料，`trigger: web`；body `{full: true}` 為完整重算，10.9）、`POST /api/ping`、`POST /api/next`、`POST /api/shutdown`（結束伺服器）、`/api/docs`、`/api/doc?path=<path>`（文件閱讀，10.12）、`/api/items`、`/api/item?module=<id>&id=<ID>`（規格查詢，10.13）、`/files/<path>`（以純文字顯示 `modules/`、`standards/`、`.adf/` 內的檔案，以及專案根目錄的 `glossary.md`、`module-map.md`；拒絕 `..` 與 symlink 逃逸，上限 5MB）。
+- 路由：`/`（畫面）、`/api/info`、`/api/snapshots`、`/api/snapshots/<id>`、`/api/sitemap`、`POST /api/refresh`（建立資料，`trigger: web`；body `{full: true}` 為完整重算，10.9）、`POST /api/ping`、`POST /api/next`、`POST /api/shutdown`（結束伺服器）、`/api/docs`、`/api/doc?path=<path>`（文件閱讀，10.12）、`/api/items`、`/api/item?module=<id>&id=<ID>`（規格查詢，10.13）、`/api/search?q=<關鍵字>`、`/api/knowledge`（10.14）、`/files/<path>`（以純文字顯示 `modules/`、`standards/`、`.adf/` 內的檔案，以及專案根目錄的 `glossary.md`、`module-map.md`；拒絕 `..` 與 symlink 逃逸，上限 5MB）。
 - **閒置 30 分鐘**（沒有任何請求；頁面開著時每 60 秒送 ping）自動結束，可用 `--idle <分鐘>` 調整；前景模式也可 Ctrl+C。同一專案已有伺服器在跑時直接沿用（狀態檔在系統暫存資料夾，不在專案內），並更新 `--next`／`--module`；但伺服器的程式識別（`/api/info` 的 `code`：`scripts/*.mjs` 與 `viewer.html` 的雜湊，各測試版版號相同所以不比版號）與目前安裝的不同、或沒有回報 `code`（`v5.8.0-beta.8` 以前）時，視為更新前的程式：先以 `/api/shutdown` 結束（舊版沒有時結束其程序），再啟動新的伺服器，避免「更新資料」用舊程式計算（例如資料沒有 `trace`）。
 - **誰可以開啟**：開啟網頁與啟動伺服器只由 `adf-report`（使用者輸入 `/adf-report`，不由模型自行觸發）或 Human 直接執行；`adf-ask` 只用 `--json`。
 - 開啟網頁以系統預設程式執行（Windows `explorer.exe`、macOS `open`、Linux `xdg-open`，不經 shell 字串）；`--no-open`、`ADF_NO_OPEN=1` 時只印出網址。環境變數 `CI` 存在時不啟動伺服器（改用 `snapshot`、`--out` 或 `--json`）。
@@ -359,9 +359,10 @@ node <skill-root>/scripts/report.mjs <project> --xlsx <file.xlsx>     # 當下�
 ### 10.3 畫面
 
 - **頁首**：資料時間與相對時間（超過 24 小時標示「可能已過時」）、標籤、來源、git commit；版本選單（切換後整個畫面換成該版本，記在網址 `#view@<id>`）；「更新資料」按鈕（只在伺服器模式可用，只重算有變化的 Module）與「完整重算」按鈕（有資料後顯示，10.9）；「匯出 Excel」按鈕（10.7）。
-- **頁籤分組**：進度（總覽、Module 進度、變更紀錄、移轉進度、比較、趨勢）、關聯（追溯圖、模組關聯、資料表）、文件（規格查詢、文件閱讀、網站地圖）；各頁網址不變。
+- **頁籤分組**：進度（總覽、Module 進度、變更紀錄、移轉進度、比較、趨勢）、關聯（追溯圖、模組關聯、資料表）、文件（規格查詢、全文搜尋、文件閱讀、網站地圖）、知識庫（規範、術語、決策）；各頁網址不變。
 - **規格查詢**：跨 Module 查詢需求、規則、情境、測試與 Legacy 行為，並開啟 ID 詳細頁，見 10.13。
 - **文件閱讀**：在網頁上閱讀 Module、規範與專案共用文件，見 10.12。
+- **全文搜尋、規範、術語、決策**：見 10.14。
 - **總覽／Module 進度／Module 詳細／網站地圖**：沿用 v5.8.0 的內容（Stage 流程、Review、Blockers、覆蓋率、測試執行、`G-01～G-18`、ID 狀態分布、檢查發現、檔案清單）。Module 詳細另有「資料表（Table Usage）」與「追溯圖」連結。Work Type 不需要的檔案不存在時，檔案清單標示「<Work Type> 不需要」而不是「尚未建立」，覆蓋率分母為 0 時同樣標示（`report.mjs` 的 `NOT_NEEDED`：MIGRATION 不需要 `spec/requirements.md` 與 Requirement 覆蓋率；NEW／CHANGE 不需要 `analysis/legacy-behavior.md`、`verification/comparison.md`）；檔案已存在時照常列出。
 - **變更紀錄**：每個 Module 的版本號、是否結案後異動與重複異動的功能，見 10.11；Module 進度可依版本性質篩選，總覽與 Module 詳細另有摘要。
 - **移轉進度**：移轉類 Module 的 Legacy 行為涵蓋、比對分類與模組地圖的建立／完成情形，見 10.10；總覽與 Module 詳細另有移轉進度摘要。
@@ -517,6 +518,15 @@ Module 多時，產生資料的時間主要花在每個 Module 重複執行 `git
 - **其他文件中的紀錄**：列出 Module 文件、其他 Module 與專案共用文件中提到這個 ID 的表格列與段落（測試執行、結果比對、驗收、決策在前），每份文件最多 30 處；直接上下游的定義列不重複列出。本 Module 以外的文件只認 `<module>:<ID>`、同列「目標 Module」的「目標功能」與同列「Module」欄，不把其他 Module 的同名 ID 算進來。
 - **找不到定義**：被引用但沒有定義的 ID 仍可開啟，標示「未定義」並列出引用位置。
 - **速度**：伺服器在記憶體中依 Module 檔案的大小與修改時間沿用結果，只重讀有變的 Module；不寫入專案。
+
+### 10.14 全文搜尋與知識庫（規範、術語、決策）
+
+程式為 `knowledge.mjs`，解析沿用 `standards-impact.mjs`、`glossary.mjs` 與 `decisions.mjs`，**只彙整顯示，不做檢查**；是否符合結案條件仍以 `S-*`、`U-*`、`P-*` 與結案預檢為準。與 10.12 相同，即時讀取、不寫入快照、離線單檔不提供。
+
+- **全文搜尋**：範圍同 10.12。多個關鍵字以空白分隔，須出現在同一行或同一表格列，不分大小寫。結果依文件分組，可依 Module 與文件類型篩選；搜尋 ID 時，定義它的文件排在最前。每份文件列 5 處，最多 300 份文件。
+- **規範**：專案 `standards/` 的規範（ID、版本、狀態、`change_policy`、`applies`）與各 Module 在 `spec/standards.md` 的評估、版本與理由，子項（`-R<n>`）併入所屬規範。`APPROVED` 規範另標示「尚未評估」（適用該 Module 的 Work Type 但沒有列，同 `S-03` 的條件，但不論 Stage 是否已進行到）與「評估的版本不是現行版本」（同 `S-04`）。
+- **術語**：`glossary.md` 的術語、定義、同義詞、避免使用、適用 Module 與來源 ID，可依 Module 篩選（含「全部」）；另列變更紀錄。
+- **決策**：各 Module `decisions/` 的 `DEC-*`，可依 Module、等級、狀態與關鍵字查詢；`AUTO`（待確認）與 `DEFERRED`（等待 Human）分開標示，不算定案。
 
 ## 11. 模組關聯（v5.9.0 起）
 
