@@ -296,7 +296,7 @@ export function next(project) {
 }
 
 // ---------- handoff ----------
-const ARTIFACTS = ['manifest.yaml', 'specification.md', 'spec/requirements.md', 'analysis/legacy-behavior.md', 'spec/rules.md', 'spec/standards.md',
+const ARTIFACTS = ['manifest.yaml', 'specification.md', 'srs.md', 'spec/requirements.md', 'analysis/legacy-behavior.md', 'spec/rules.md', 'spec/standards.md',
   'design/design.md', 'verification/functional-scenarios.md', 'verification/test-cases.md', 'verification/comparison.md', 'verification/traceability.md'];
 
 // 依 Stage 標示本階段必讀檔案，讓冷啟動子代理不必盲讀全部 11 份文件
@@ -304,7 +304,7 @@ const STAGE_MUST_READ = {
   analysis: ['manifest.yaml', 'spec/requirements.md', 'analysis/legacy-behavior.md'],
   specification: ['manifest.yaml', 'spec/requirements.md', 'analysis/legacy-behavior.md', 'spec/rules.md'],
   standards: ['manifest.yaml', 'spec/rules.md', 'spec/standards.md'],
-  prototype: ['manifest.yaml', 'spec/rules.md', 'specification.md'],
+  prototype: ['manifest.yaml', 'spec/rules.md', 'specification.md', 'srs.md'],
   design: ['manifest.yaml', 'spec/rules.md', 'spec/standards.md', 'design/design.md'],
   'development.backend': ['manifest.yaml', 'spec/rules.md', 'spec/standards.md', 'design/design.md'],
   'development.frontend': ['manifest.yaml', 'spec/rules.md', 'spec/standards.md', 'design/design.md'],
@@ -612,7 +612,7 @@ export function packet(project) {
   else {
     out.push('| 任務 | Module | Stage | Skill | 摘要 | 相關決策 |', '|---|---|---|---|---|---|');
     for (const t of gates) { out.push(`| ${t.id} | ${t.module} | ${t.stage} | ${t.skill} | ${cell(t.summary)} | ${t.decisions.join('、') || '—'} |`); answers.push([t.id, 'APPROVE | CHANGES: <要修改的地方>']); }
-    out.push('', '核准前請閱讀各 Module 的 `specification.md` 與本次修改的檔案（`handoff/<任務>.md` 的回報列出 changed）。', '');
+    out.push('', '核准前請閱讀各 Module 的 `specification.md`（或 `srs.md`）與本次修改的檔案（`handoff/<任務>.md` 的回報列出 changed）。', '');
   }
   out.push('## 4. AI 自動決定的中風險決策（D2，逐條確認）', '');
   if (!d2.length) out.push('沒有。', '');

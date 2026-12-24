@@ -111,6 +111,6 @@ test('畫面注入 renderMarkdown，注入後的函式可獨立執行', () => {
 test('檢查發現的檔案連結：Module 內的相對路徑與專案根目錄的檔案分開處理', () => {
   const src = renderViewer({mode: 'serve'}).match(/function findingPath\(m,f\)\{.*\}/)[0], f = new Function(`${src};return findingPath;`)();
   const m = {path: 'modules/a'};
-  assert.deepEqual(['spec/rules.md', 'spec/standards.md', 'glossary.md', 'module-map.md', 'standards/hooks.md'].map(x => f(m, x)),
-    ['modules/a/spec/rules.md', 'modules/a/spec/standards.md', 'glossary.md', 'module-map.md', 'standards/hooks.md']);
+  assert.deepEqual(['spec/rules.md', 'spec/standards.md', 'glossary.md', 'module-map.md', 'srs.md', 'standards/hooks.md'].map(x => f(m, x)),
+    ['modules/a/spec/rules.md', 'modules/a/spec/standards.md', 'glossary.md', 'module-map.md', 'srs.md', 'standards/hooks.md']);
 });

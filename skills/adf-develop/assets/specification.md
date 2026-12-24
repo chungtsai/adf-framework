@@ -1,70 +1,100 @@
-# Human-readable Specification
+# <作業代號> <功能名稱> 規格書
 
-> 本文件是提供 Human 閱讀的功能規格 Read Model。
-> 內容由已核准的 ADF Artifacts 與 Evidence 彙整，不取代 requirements、rules、standards、design、verification 或 traceability，也不得成為獨立的第二套 Source of Truth。
+> 給人看的功能規格，由已核准的 Artifact 彙整而成，不是 Source of Truth；衝突時以正式 Artifact 為準並標記 `REVIEW_REQUIRED`。
+> **第一部分（核心層）**：這個功能在做什麼，PM、使用者、測試人員讀完這部分即可。**第二部分（實作層）**：欄位、SQL、API，供開發與維護查閱。
 
-## 1. 功能概要
+<!-- 撰寫規則（產生後刪除所有註解）：
+     1. 核心層用業務語言，句子以「誰、在什麼情況、做什麼、得到什麼結果」寫成。資料表、欄位、SQL、API 路徑、類別名稱只寫在實作層。
+     2. ID 只放在句尾括號或「來源」欄，不可用 ID 代替說明（錯誤：「依 BR 規則處理」；正確：寫出規則內容，再附 ID）。
+     3. 只彙整已有的 Artifact／Evidence。查不到的寫「待確認」並列入「例外與待確認事項」，不可推測。
+     4. 不適用的段落保留標題，寫「不適用：<原因>」。 -->
 
-說明此 Module 的目的、使用者、主要能力與範圍。
+# 第一部分：核心層
 
-## 2. 功能流程
+## 1. 摘要
 
-依使用者角度整理主要操作，例如：
-- 查詢
-- 新增
-- 修改
-- 刪除
-- 其他主要 Business Flow
+<!-- 先用 2～4 句話說明：這個功能解決什麼問題、誰在什麼時候使用、做完之後什麼會改變。
+     不可只重複功能名稱（錯誤：「本功能提供帳號停用申請功能」）。 -->
 
-每個流程以容易閱讀的自然語言說明，不要求 Human 在多份 Artifact 間自行拼接。
+| 項目 | 說明 |
+|---|---|
+| 使用者 | <!-- 哪些角色可以使用、各自能做什麼 --> |
+| 使用時機 | <!-- 什麼情況下會用到 --> |
+| 主要操作 | <!-- 例如查詢、新增、送出、核准 --> |
+| 完成後的結果 | <!-- 業務上的改變：狀態、通知、後續由誰處理 --> |
+| 不包含 | <!-- 容易誤會但不在範圍內的事 --> |
 
-## 3. 畫面與輸入
+## 2. 流程圖
 
-| 欄位 / 操作 | 必填 | 格式 / 限制 | 說明 |
-|---|---|---|---|
+<!-- 從使用者的起點畫到業務結果，節點寫動作或判斷，不寫程式名稱；判斷要畫出「不通過」時的去向。
+     一張圖不超過約 12 個節點，流程不同就分張並各加小標題。以下為格式示意，請整張換成本功能的流程。 -->
 
-整理 UI、輸入條件、按鈕及重要顯示規則。
+```mermaid
+flowchart TD
+  A([使用者開啟功能]) --> B[填寫資料並送出]
+  B --> C{資料符合規則？}
+  C -- 否 --> D[顯示原因，留在原畫面修改]
+  D --> B
+  C -- 是 --> E([完成，狀態更新])
+```
 
-## 4. Business Rules
+<!-- 步驟表與圖一致，讓不能顯示 Mermaid 的工具（例如 ADF 進度報表）也看得懂。 -->
 
-彙整與本功能直接相關的 `BR-*`、Validation、Permission、狀態限制及重要例外。
-保留原始 ID，方便回到正式 Artifact 查證。
+| 步驟 | 誰 | 做什麼 | 系統結果 | 不通過時 | 來源 |
+|---|---|---|---|---|---|
 
-## 5. 使用者操作情境
+## 3. 業務規則
 
-以 `FS-*` 為索引，整理主要 Preconditions、Test Input、User Flow 與 Expected Result。
-詳細 Verification SQL / Test Steps 可連結 verification Artifact，不需把所有技術細節重複貼入本文件。
+<!-- 一列一條規則，寫出可以判斷對錯的條件與結果，含數值、期限、狀態與權限；同時列出影響使用者的檢核規則。
+     「為什麼」只寫 Artifact 有記載的原因，沒有就填「—」。 -->
 
-## 6. 資料處理
+| 規則 | 什麼情況 | 系統怎麼做 | 為什麼 | 來源 |
+|---|---|---|---|---|
 
-說明主要資料來源、異動資料、Physical / Soft Delete、重要狀態變化及必要資料關聯。
-僅整理已存在 Evidence；不可由 Target 現況自行推定 Business Rule。
+## 4. 範例
 
-## 7. 驗證方式
+<!-- 至少一個成功、一個被規則擋下的例子；有重要邊界（剛好等於上限、最後一天）再加一個。
+     用具體的人、日期、數值，優先取自 functional-scenarios.md 與 test-cases.md，不可使用真實個資。 -->
 
-摘要主要 `TC-*`、Verification Method 與 Expected Result。
-詳細測試資料與 SQL 以 `verification/test-cases.md` 為準。
+| 範例 | 情境與輸入 | 結果 | 說明的規則 | 來源 |
+|---|---|---|---|---|
+| 成功 | | | | |
+| 被擋下 | | | | |
 
-## 8. 例外與限制
+## 5. 例外與待確認事項
 
-整理已知限制、例外流程、UNKNOWN、REVIEW_REQUIRED 與 Human Decision。
+<!-- 已知限制、特殊處理、UNKNOWN、REVIEW_REQUIRED 與等待 Human 決定的事項；沒有就寫「無」。 -->
 
-## 9. Traceability Summary
+# 第二部分：實作層
 
-列出本規格涵蓋的主要：
-- Requirement：`REQ-*`
-- Business Rule：`BR-*`
-- Functional Scenario：`FS-*`
-- Test Case：`TC-*`
+> 以下供開發與維護使用。完整內容以各段標示的正式 Artifact 為準。
 
-完整關係仍以 `verification/traceability.md` 為準。
+## 6. 畫面與欄位映射
 
-## 同步規則
+<!-- 來源：spec/rules.md（UI／Validation Rules）、design/design.md。每個畫面欄位一列；計算或轉換寫在「轉換／預設值」。 -->
 
-- 本文件是 Read Model，不是新的 Evidence Source。
-- NEW / CHANGE / MIGRATION 在相關 Human-readable 行為完成核准後，應建立或同步本文件。
-- Requirement、Rule、UI、Design、Functional Scenario 等影響 Human 理解的內容變更時，應同步更新。
-- 純技術重構且 Human-visible / Business Behavior 未改變時，可不更新內容，但不得留下與正式 Artifact 不一致的描述。
-- 若本文件與正式 Artifact 衝突，以已核准的 Source Artifact / Evidence 為準，並將衝突標記 `REVIEW_REQUIRED`。
-- 不得直接修改本文件來取代正式 Requirement / Rule / Design / Verification 的變更流程。
+| 畫面欄位／操作 | 必填 | 格式／限制 | API 欄位 | 資料表.欄位 | 轉換／預設值 | 來源 |
+|---|---|---|---|---|---|---|
 
+## 7. 資料處理與 SQL 邏輯
+
+<!-- 來源：spec/rules.md（Query Rules）、design/design.md（Database、Table Usage）。
+     逐一說明查詢條件、關聯、排序、異動的資料表、交易範圍、實體或軟刪除、狀態變化；複雜查詢附 SQL，並先用一句話說明它在查什麼。 -->
+
+| 操作 | 資料表 | 條件／關聯／排序 | 異動內容 | 來源 |
+|---|---|---|---|---|
+
+## 8. API Schema
+
+<!-- 來源：design/design.md（API）。每支 API 一列，欄位多時在表格下方另列 Request／Response 結構；沒有 API 寫「不適用」。 -->
+
+| API | 用途 | Request | Response | 錯誤情況 | 來源 |
+|---|---|---|---|---|---|
+
+## 9. 驗證與追溯
+
+<!-- 摘要主要 TC 與驗證方式，以及本規格涵蓋的 REQ／LB、規則、FS、TC。
+     詳細測試以 verification/test-cases.md 為準，完整關係以 verification/traceability.md 為準。 -->
+
+| 需求／Legacy 行為 | 規則 | 功能情境 | 測試 | 驗證重點 |
+|---|---|---|---|---|
