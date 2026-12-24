@@ -1,6 +1,6 @@
 # 提案：把 Module 與規範文件加入進度報表查詢
 
-> 狀態：階段 1（文件閱讀頁）、階段 2（規格查詢、ID 詳細頁）與階段 3（全文搜尋、規範、術語、決策）已實作於 `feat/report-docs`，尚未決定納入版本；正式規格見 `core/module-format.md` 10.12～10.14。階段 4 待確認。延續 [ask-report.md](ask-report.md) 與 [report-history.md](report-history.md)。
+> 狀態：階段 1（文件閱讀頁）、階段 2（規格查詢、ID 詳細頁）與階段 3（全文搜尋、規範、術語、決策）已實作，納入 v5.16.0；正式規格見 `core/module-format.md` 10.12～10.14。階段 4 待確認。延續 [ask-report.md](ask-report.md) 與 [report-history.md](report-history.md)。
 
 ## 1. 問題
 
