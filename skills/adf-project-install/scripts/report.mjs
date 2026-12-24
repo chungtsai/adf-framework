@@ -21,6 +21,9 @@ import {readMap} from './module-map.mjs';
 import {createRunCache, git as runGit, memo, prefetchManifestLogs, prefetchExists, prefetchShow, realpath} from './run-cache.mjs';
 import {openReportCache, CACHE_DIR} from './report-cache.mjs';
 import {revisionsOf, revisionTotals} from './revisions.mjs';
+import {createDocStore, renderMarkdown, ROOT_DOCS, DOC_EXT} from './doc-view.mjs';
+import {createItemStore} from './spec-items.mjs';
+import {knowledge, createSearch, KNOWLEDGE_PARTS} from './knowledge.mjs';
 
 export const REPORT_FORMAT = 2;
 
@@ -473,7 +476,8 @@ export function tree(project) {
     return out;
   };
   return ['modules', 'standards', '.adf'].filter(d => fs.existsSync(path.join(project, d)))
-    .map(d => ({name: d, path: d, children: walk(path.join(project, d), d, 1)}));
+    .map(d => ({name: d, path: d, children: walk(path.join(project, d), d, 1)}))
+    .concat(ROOT_DOCS.filter(f => { try { return fs.lstatSync(path.join(project, f)).isFile(); } catch { return false; } }).map(f => ({name: f, path: f})));
 }
 
 export function buildReport(projectDir, opts = {}) {
@@ -1027,7 +1031,7 @@ let viewerParts = null;
 export function renderViewer(boot) {
   if (!viewerParts) {
     const html = fs.readFileSync(VIEWER, 'utf8')
-      .split('/*ADF:COMPARE*/').join([compareReports, traceIndex, moduleGraph, reportSheets, xlsxBytes].map(f => `var ${f.name}=${f.toString()};`).join('\n'));
+      .split('/*ADF:COMPARE*/').join([compareReports, traceIndex, moduleGraph, reportSheets, xlsxBytes, renderMarkdown].map(f => `var ${f.name}=${f.toString()};`).join('\n'));
     const marker = '<script type="application/json" id="adf-boot">null</script>';
     viewerParts = html.split(marker);
   }
@@ -1085,11 +1089,34 @@ export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, g
   const token = crypto.randomBytes(18).toString('hex');
   const tokenBuf = Buffer.from(token);
   const state = {next: {...next}, module, lastSeen: Date.now()};
+  const docStore = createDocStore(project), items = createItemStore(project, docStore), search = createSearch(project, docStore), bodies = new Map();
   const idleMs = Math.max(1, Number(idleMinutes)) * 60000;
   let actualPort = 0, closed = false, timer;
   const send = (res, code, body, type = 'application/json; charset=utf-8', extra = {}) => {
     res.writeHead(code, {'Content-Type': type, ...SEC, ...extra});
     res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+  };
+  // 文件類 API：全部文件的特徵沒變時回 304，不重新計算；keep 為沿用已產生內容的名稱
+  const live = async (req, res, make, {keep = null, none = null} = {}) => {
+    await warm.loaded;
+    const {docs, sig} = docStore.list(), tag = `"${sig}"`;
+    if (req.headers['if-none-match'] === tag) return send(res, 304, '', undefined, {ETag: tag});
+    let body = keep && bodies.get(keep)?.sig === sig ? bodies.get(keep).body : null;
+    if (body === null) {
+      const data = make(docs);
+      if (data === null) return send(res, 404, {error: none || '找不到'});
+      body = JSON.stringify(data);
+      if (keep) bodies.set(keep, {sig, body});
+    }
+    return send(res, 200, body, undefined, {ETag: tag});
+  };
+  // 啟動後在背景預讀文件、解析 Module 與建立搜尋索引；分段執行，不擋住其他請求，失敗時用到再讀
+  const warm = {loaded: null, parsed: null};
+  const startWarm = () => {
+    const steps = async gen => { try { for (const x of gen) { if (closed) return; void x; await new Promise(r => setImmediate(r)); } } catch { /* 用到時再讀 */ } };
+    warm.loaded = docStore.warm().catch(() => {});
+    warm.parsed = warm.loaded.then(() => steps(items.warm()));
+    warm.parsed.then(() => steps(search.warm()));
   };
   const tokenOk = t => typeof t === 'string' && t.length === token.length && crypto.timingSafeEqual(Buffer.from(t), tokenBuf);
   const readBody = req => new Promise((resolve, reject) => {
@@ -1123,6 +1150,23 @@ export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, g
         return r ? send(res, 200, r) : send(res, 404, {error: '找不到快照'});
       }
       if (!post && p === '/api/sitemap') return send(res, 200, {sitemap: tree(project)});
+      if (!post && p === '/api/docs') return live(req, res, docs => ({docs}), {keep: 'docs'});
+      if (!post && p === '/api/items') {
+        await warm.parsed;
+        const q = url.searchParams.get('q');
+        return q ? live(req, res, docs => ({match: items.match(q, docs)})) : live(req, res, docs => ({modules: items.summary(docs)}), {keep: 'items'});
+      }
+      if (!post && p === '/api/knowledge') {
+        const part = url.searchParams.get('part');
+        if (part !== null && !KNOWLEDGE_PARTS.includes(part)) return send(res, 404, {error: '找不到'});
+        if (!part || part === 'std') await warm.parsed;
+        return live(req, res, docs => knowledge(project, docs, () => items.all(docs), part), {keep: `knowledge:${part}`});
+      }
+      if (!post && p === '/api/search') return live(req, res, docs => search(url.searchParams.get('q'), docs));
+      if (!post && p === '/api/item') {
+        return live(req, res, docs => items.one(url.searchParams.get('module') || '', url.searchParams.get('id') || '', docs), {none: '找不到 Module 或 ID'});
+      }
+      if (!post && p === '/api/doc') return sendDoc(req, res, url.searchParams.get('path'));
       if (!post && p.startsWith('/files/')) return sendFile(res, decodeURIComponent(p.slice(7)));
       if (post && p === '/api/ping') return send(res, 200, {ok: true});
       if (post && p === '/api/shutdown') { send(res, 200, {ok: true}); setImmediate(close); return; }
@@ -1143,15 +1187,34 @@ export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, g
       return send(res, 500, {error: e.message});
     }
   };
-  // 專案檔案以純文字顯示（http 頁面不能開 file://）；限 modules/、standards/、.adf/，拒絕 .. 與 symlink 逃逸
-  const sendFile = (res, rel) => {
-    if (!rel || rel.includes('\0') || rel.split('/').some(x => x === '..' || x === '') || !FILE_ROOTS.includes(rel.split('/')[0])) return send(res, 404, {error: '找不到檔案'});
+  // 專案檔案：限 modules/、standards/、.adf/ 與 ROOT_DOCS，拒絕 .. 與 symlink 逃逸；回傳 {real, st} 或 {code, error}
+  const resolveFile = rel => {
+    const none = {code: 404, error: '找不到檔案'};
+    if (!rel || rel.includes('\0') || rel.split('/').some(x => x === '..' || x === '')) return none;
+    if (!FILE_ROOTS.includes(rel.split('/')[0]) && !ROOT_DOCS.includes(rel)) return none;
     let real;
-    try { real = fs.realpathSync(path.join(project, ...rel.split('/'))); } catch { return send(res, 404, {error: '找不到檔案'}); }
-    if (!real.startsWith(realProject + path.sep)) return send(res, 403, {error: '不允許的路徑'});
+    try { real = fs.realpathSync(path.join(project, ...rel.split('/'))); } catch { return none; }
+    if (!real.startsWith(realProject + path.sep)) return {code: 403, error: '不允許的路徑'};
+    // 根目錄只開放這兩個檔案本身，不跟隨 symlink 到專案內其他檔案
+    if (ROOT_DOCS.includes(rel) && fs.lstatSync(path.join(project, rel)).isSymbolicLink()) return {code: 403, error: '不允許的路徑'};
     const st = fs.statSync(real);
-    if (!st.isFile()) return send(res, 404, {error: '找不到檔案'});
-    if (st.size > 5 * 1024 * 1024) return send(res, 413, {error: '檔案超過 5MB，請直接開啟專案檔案'});
+    if (!st.isFile()) return none;
+    if (st.size > 5 * 1024 * 1024) return {code: 413, error: '檔案超過 5MB，請直接開啟專案檔案'};
+    return {real, st};
+  };
+  // 文件閱讀（10.12）：回傳目前的檔案內容。不允許的路徑也回 404，畫面以 403 判斷伺服器已失效
+  const sendDoc = (req, res, rel) => {
+    const f = DOC_EXT.test(rel || '') ? resolveFile(rel) : {code: 404, error: '找不到檔案'};
+    if (f.code) return send(res, f.code === 403 ? 404 : f.code, {error: f.error});
+    const tag = `"${f.st.size}-${f.st.mtimeMs}-${f.st.ctimeMs}"`;
+    if (req.headers['if-none-match'] === tag) return send(res, 304, '', undefined, {ETag: tag});
+    return send(res, 200, {path: rel, text: fs.readFileSync(f.real, 'utf8'), size: f.st.size, mtime: f.st.mtime.toISOString()}, undefined, {ETag: tag});
+  };
+  // 以純文字顯示（http 頁面不能開 file://）
+  const sendFile = (res, rel) => {
+    const f = resolveFile(rel);
+    if (f.code) return send(res, f.code, {error: f.error});
+    const {real} = f;
     const ext = path.extname(real).toLowerCase();
     const img = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp'}[ext];
     return send(res, 200, fs.readFileSync(real), img || 'text/plain; charset=utf-8', {'Content-Security-Policy': "default-src 'none'"});
@@ -1172,6 +1235,7 @@ export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, g
   });
   return (async () => {
     actualPort = await listen(port);
+    startWarm();
     // 作業系統配置的隨機埠剛好是常用服務埠時重新配置
     for (let i = 0; !port && COMMON_PORTS.includes(actualPort) && i < 5; i++) { await new Promise(r => server.close(r)); actualPort = await listen(0); }
     timer = setInterval(() => { if (Date.now() - state.lastSeen > idleMs) close(); }, Math.min(checkMs, idleMs / 2));

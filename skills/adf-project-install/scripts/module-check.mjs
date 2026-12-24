@@ -606,7 +606,7 @@ export function checkModule(moduleDir, opts = {}) {
       val = vf.has(rel) ? String(vf.get(rel)).replace(/^\uFEFF/, '') : null;
     } else {
       const p = path.join(dir, rel);
-      val = fs.existsSync(p) ? fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, '') : null;
+      val = opts.readText ? opts.readText(rel) : fs.existsSync(p) ? fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, '') : null;
     }
     fileTextCache.set(rel, val);
     return val;
@@ -796,6 +796,9 @@ export function checkModule(moduleDir, opts = {}) {
       if (headCount && found.has('Requirement')) add('WARN', 'L-13', file, null, null, 'Requirement 同時使用表格與標題兩種寫法');
     }
   }
+
+  // 只取定義與表格列（報表的規格查詢）：到此為止不受後面的檢查影響，不查看證據檔、Hook、規範與版控
+  if (opts.definitionsOnly) return {manifest, defs, rowsBy};
 
   // L-02：表格看起來是定義表（ID 欄多數是本檔應定義的 ID），但缺必要欄位而整張未被讀取；
   // 只在這些 ID 沒有在其他地方定義時回報（引用既有 ID 的輔助表不報）
