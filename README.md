@@ -4,6 +4,10 @@
 
 ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「相信可驗證的證據」。透過分析、規格、標準、設計、開發、測試、比對、Traceability 與 Human Gate，降低 AI 誤解需求與 Legacy 行為的風險。
 
+## v5.17.1 重點
+
+- **報表顯示 Mermaid 圖**：「文件閱讀」把流程圖、循序圖等直接畫成圖，可放大或切換原始碼，不連外部網站；語法錯誤時顯示原始碼與原因。只改報表畫面，不需要重跑 APPLY。版本說明見 [docs/releases/5.17.md](docs/releases/5.17.md)。
+
 ## v5.17.0 重點
 - **規格書先讓人看懂**：`specification.md` 最上方改為摘要、流程圖、業務規則表與範例（核心層），用業務語言說明功能在做什麼；欄位映射、SQL 邏輯與 API Schema 放在下半部（實作層）。結案前確認只讀核心層就能理解。
 - **規格書檢核點（`R-10`、`G-10`）**：檢查 `modules/<module-id>/specification.md` 或 `modules/<module-id>/srs.md`，有其中一個即可；沒有、放錯位置或引用不存在的 ID 時交 Human 確認，**不阻擋結案**。
@@ -16,7 +20,7 @@ ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「
 
 ## v5.16.0 重點
 - **報表可以查規格與文件內文**：進度報表原本只顯示進度與檔案連結，現在可以直接閱讀與查詢。「規格查詢」跨 Module 以關鍵字、類型與狀態查需求、規則、情境、測試與 Legacy 行為；點 ID 看完整欄位、上下游、測試結果與提到它的文件。
-- **文件閱讀與全文搜尋**：Module 文件、規範、`glossary.md`、`module-map.md` 轉成網頁閱讀，欄位多的表格改以卡片顯示，手機也能看；「全文搜尋」跨所有文件找關鍵字。
+- **文件閱讀與全文搜尋**：Module 文件、規範、`glossary.md`、`module-map.md` 轉成網頁閱讀，欄位多的表格改以卡片顯示，手機也能看；Mermaid 流程圖直接畫成圖（v5.17.1 起）；「全文搜尋」跨所有文件找關鍵字。
 - **知識庫**：規範在各 Module 的評估情形（標出尚未評估與版本不同）、術語、所有 Module 的決策與待 Human 確認的項目。
 - 內文即時讀取目前的檔案，**不寫入報表資料，離線單檔也不包含**。頁籤改分為「進度、關聯、文件、知識庫」四組。
 - Skill 數（38 支）、Work Type、Module 文件格式與檢查規則都不變。由 v5.15 升級見 [v5.15 → v5.16 SOP](docs/upgrades/5.15-to-5.16.md)，版本說明見 [docs/releases/5.16.md](docs/releases/5.16.md)。
@@ -437,9 +441,9 @@ ADF_REF=main; t=$(mktemp -d) && curl -fsSL "https://codeload.github.com/chungtsa
 $r='main'; $t=Join-Path $env:TEMP "adf-$(New-Guid)"; Invoke-WebRequest -UseBasicParsing "https://codeload.github.com/chungtsai/adf-framework/zip/$r" -OutFile "$t.zip"; Expand-Archive "$t.zip" $t; & (Get-ChildItem "$t\*\scripts\install.ps1").FullName; Remove-Item -Recurse -Force $t, "$t.zip"
 ```
 
-`ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.17.0）安裝，才能留下 `skills-lock.json` 來源紀錄。
+`ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.17.1）安裝，才能留下 `skills-lock.json` 來源紀錄。
 
-腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.17.0 全部 38 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
+腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.17.1 全部 38 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
 
 安裝完成後的位置（Claude Code 預設）：
 

@@ -1030,6 +1030,8 @@ export function exportXlsx(R, out) {
 
 // ---------- 畫面：assets/report/viewer.html（固定檔）＋ 啟動資料 ----------
 const VIEWER = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'report', 'viewer.html');
+// 報表畫 Mermaid 圖用的第三方程式（10.12）：gzip 保存，版本、來源與解壓後的 sha256 在 mermaid.json
+const MERMAID = path.join(path.dirname(VIEWER), 'vendor', 'mermaid.min.js.gz');
 let viewerParts = null;
 export function renderViewer(boot) {
   if (!viewerParts) {
@@ -1079,7 +1081,7 @@ const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-i
 export const CODE_ID = (() => {
   const h = crypto.createHash('sha1'), dir = path.dirname(fileURLToPath(import.meta.url));
   for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.mjs')).sort()) h.update(f).update(fs.readFileSync(path.join(dir, f)));
-  try { h.update(fs.readFileSync(VIEWER)); } catch { /* 畫面檔缺少時由 renderViewer 回報 */ }
+  try { h.update(fs.readFileSync(VIEWER)).update(fs.readFileSync(path.join(path.dirname(MERMAID), 'mermaid.json'))); } catch { /* 畫面檔缺少時由 renderViewer 回報 */ }
   return h.digest('hex').slice(0, 16);
 })();
 
@@ -1170,6 +1172,7 @@ export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, g
       if (!post && p === '/api/item') {
         return live(req, res, docs => items.one(url.searchParams.get('module') || '', url.searchParams.get('id') || '', docs), {none: '找不到 Module 或 ID'});
       }
+      if (!post && p === '/api/mermaid') return send(res, 200, fs.readFileSync(MERMAID), 'text/javascript; charset=utf-8', {'Content-Encoding': 'gzip'});
       if (!post && p === '/api/doc') return sendDoc(req, res, url.searchParams.get('path'));
       if (!post && p === '/api/refs') {
         await warm.loaded;
