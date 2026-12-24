@@ -50,10 +50,30 @@ description: ADF 統一開發 Orchestrator，依 NEW、CHANGE、MIGRATION 與 In
 
 - Module 使用 `specification.md` 作為 Human 閱讀入口；它是由正式 ADF Artifacts / Evidence 彙整出的 Read Model，不是新的 Source of Truth。
 - NEW / CHANGE / MIGRATION 在 Requirement、Rule、UI、Design、Functional Scenario 等 Human-readable 行為形成或變更後，建立或同步 `specification.md`。
-- 規格書至少整理：功能概要、主要流程、畫面與輸入、Business Rules、Functional Scenarios、資料處理、驗證摘要、例外限制及 Traceability Summary。
+- 依 `template/specification.md` 分兩部分撰寫，順序不可對調：
+  1. **核心層（給人看，放最上方）**：摘要 → 流程圖 → 業務規則表 → 範例 → 例外與待確認事項。
+  2. **實作層（放下半部）**：畫面與欄位映射 → 資料處理與 SQL 邏輯 → API Schema → 驗證與追溯。
+- 核心層以業務語言寫出「誰、在什麼情況、做什麼、得到什麼結果」；資料表、欄位、SQL、API 路徑與程式名稱只寫在實作層，不可用 ID 代替說明。
+- 尚未完成 Design 時先完成核心層，實作層標示「待 Design 完成」；Design 核准後補齊。
+- 寫完後只讀核心層自我檢查，任一項答不出來就補寫；Artifact 沒有依據時列為待確認，不可推測：
+  - 這個功能解決什麼問題、誰在什麼時候使用？
+  - 從開始到完成有哪些步驟，不通過時會怎樣？
+  - 有哪些規則會擋下或改變結果？
+  - 是否至少有一個成功、一個被擋下的具體範例？
+- 既有的舊格式規格書在下次同步時改為新結構，原有內容與 ID 移到對應段落，不可遺漏；不必只為格式另開 Work Item。
 - 產生規格書時必須保留 `REQ-*`、`BR-*`、`FS-*`、`TC-*` 等來源 ID，讓 Human 可回到正式 Artifact 查證。
 - 不得直接修改 `specification.md` 取代 Requirement / Rule / Design / Verification 的正式變更流程。
 - 若規格書與正式 Artifact 衝突，以 Approved Source Artifact / Evidence 為準並標記 `REVIEW_REQUIRED`。
 
+## 系統層級 SRS（`srs.md`，選用）
+
+- 使用者要求 SRS、系統需求規格書或整個系統的說明時，依 `template/srs.md` 在**專案根目錄**建立或更新 `srs.md`，整個專案一份；單一功能的說明仍寫在該 Module 的 `specification.md`，不為每個 Module 另建 SRS。
+- 標示「彙整」的段落由 `module-map.md`、各 Module 的 `specification.md` 與 `spec/requirements.md`、`standards/`、`glossary.md` 整理；來源缺少時照實標示，不可補寫。
+- 標示「人工」的段落（目的與範圍、使用者角色、外部介面、非功能需求、限制與假設）向 Human 詢問；可先由現有 Artifact 整理草稿並附依據，沒有依據的寫「待確認」。
+- 更新既有 `srs.md` 時只重整「彙整」段落，保留人工內容；兩者矛盾時列入待確認事項，不可直接覆寫。`status` 只有 Human 可以改為 `APPROVED`。
+- `srs.md` 不定義 ID，也不是 Module 需求的 Source of Truth；非功能需求要落實時，寫成 `standards/` 規範或 Module 的 `REQ-*` 走正式流程。
+- 沒有 `srs.md` 不影響任何 Stage 或結案。已有 `srs.md` 且本次變更影響功能摘要、範圍或外部介面時，提醒使用者同步。
+
 ## 本 Skill 官方資源
 - `template/specification.md` → `assets/specification.md`。
+- `template/srs.md` → `assets/srs.md`。

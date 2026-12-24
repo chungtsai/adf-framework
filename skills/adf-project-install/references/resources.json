@@ -77,6 +77,10 @@
       "skill": "adf-develop",
       "path": "assets/specification.md"
     },
+    "template/srs.md": {
+      "skill": "adf-develop",
+      "path": "assets/srs.md"
+    },
     "template/verification/functional-scenarios.md": {
       "skill": "adf-test-generation",
       "path": "assets/functional-scenarios.md"

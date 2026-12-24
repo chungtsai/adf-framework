@@ -176,7 +176,7 @@ function href(p,line){if(SERVE)return '/files/'+p.split('/').map(encodeURICompon
 // 即時讀取檔案的頁面（不看報表版本）
 function isDocRoute(r){return LIVE.indexOf(r)>=0||/^(i|docs?)\//.test(r);}
 // 檢查發現的檔案多為 Module 內的相對路徑；規範、Hook、導引、術語與模組地圖是專案路徑
-function findingPath(m,f){return /^standards\/|^(glossary|module-map)\.md$/.test(f)?f:m.path+'/'+f;}
+function findingPath(m,f){return /^standards\/|^(glossary|module-map|srs)\.md$/.test(f)?f:m.path+'/'+f;}
 function isDocPath(p){return /\.(md|ya?ml)$/i.test(p);}
 function itemHref(mod,id){return '#i/'+encodeURIComponent(mod)+'/'+encodeURIComponent(id);}
 function docHref(p,target){return '#doc/'+p.split('/').map(encodeURIComponent).join('/')+(target?'::'+encodeURIComponent(target):'');}
@@ -360,7 +360,7 @@ function docResolver(docs,path,self){var mods=Object.create(null),std=Object.cre
   return {idHref:idHref,imgSrc:function(u){var p=rel(u);return p&&/^(modules|standards|\.adf)\//.test(p)?href(p):null;},
     linkHref:function(u){var p=rel(u),h=u.indexOf('#')>=0?u.slice(u.indexOf('#')):'';if(!p)return null;if(isDocPath(p)&&(paths[p]||p===path)){try{h=decodeURIComponent(h);}catch(_){}return docHref(p,h.length>1?h:null);}return open(p);},
     // 行內程式碼寫的專案路徑（例如測試證據）：只接受有副檔名的完整檔名
-    codeHref:function(c){if(!/^[^\s*<>:|?]+\.\w{1,8}$/.test(c)||c.indexOf('..')>=0)return null;if(/^(modules|standards)\//.test(c)||c==='glossary.md'||c==='module-map.md')return c===path?null:open(c);
+    codeHref:function(c){if(!/^[^\s*<>:|?]+\.\w{1,8}$/.test(c)||c.indexOf('..')>=0)return null;if(/^(modules|standards)\//.test(c)||c==='glossary.md'||c==='module-map.md'||c==='srs.md')return c===path?null:open(c);
       return me&&/^(spec|analysis|design|decisions|verification|prototype)\//.test(c)?open('modules/'+me+'/'+c):null;}};}
 function docView(docs,doc){var d=docs.filter(function(x){return x.path===doc.path;})[0]||{path:doc.path,label:doc.path.split('/').pop()},res=docResolver(docs,doc.path),r=renderMarkdown(doc.text,Object.assign({plain:!/\.md$/i.test(doc.path)},res));
   var g=docGroups(docs).filter(function(x){return x.list.indexOf(d)>=0;})[0],top=r.toc.reduce(function(a,t){return Math.min(a,t.level);},6),mode=sget('dt')||'auto',wide=innerWidth>900;

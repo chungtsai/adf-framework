@@ -87,7 +87,7 @@
 - **`verification/test-report-<work_item.id>.md`**：測試報告紀錄（每個 Work Item 一份），含「測試摘要」、「測試執行紀錄」（`TR-*`）與「證據檔案清單」；禁止以編譯充數、產品測試必含 E2E、log／圖片檔案須真實存在並附內容說明，詳細欄位與檢核規則見第 12 節。
 - **`verification/comparison.md`**：差異清單含單一 `TC`、`LB`、`分類`、依據（`APPROVED_BEHAVIOR_CHANGE` 必須引用 `APPROVED` 的 `MIG-*`，`S-08`）；「套用的 Migration Rule」表格含 **MIG**、版本（`S-07`）；未涵蓋 Legacy 行為的 `LB` 須存在於 `legacy-behavior.md`。
 - **`verification/acceptance-<work_item.id>.md`**：`AC ID`（功能 `AC-001` 起、回歸 `AC-101` 起）、`類型`（`功能`/`回歸`）、`來源 ID`、`對應測試與目前結果`、`結果`。
-- **`specification.md`**：Read Model，不定義 ID；引用不存在或 `REMOVED` 的 ID 回報 `WARN`（`R-08`）。
+- **`specification.md`**：Read Model，不定義 ID；上半部為核心層（摘要、流程圖、業務規則、範例），下半部為實作層（欄位映射、SQL 邏輯、API Schema），結構見 `template/specification.md`，工具不檢查段落；引用不存在或 `REMOVED` 的 ID 回報 `WARN`（`R-08`）。
 
 ## 5. `manifest.yaml` 規格
 
@@ -501,7 +501,7 @@ Module 多時，產生資料的時間主要花在每個 Module 重複執行 `git
 
 報表網頁的「文件閱讀」把專案文件轉成網頁閱讀，不必看 Markdown 原始檔。只顯示內容，**不檢查格式、不修改檔案**；正確與否仍以 `module-check.mjs` 為準。程式為 `doc-view.mjs`（`listDocs` 列出文件，`renderMarkdown` 轉換並注入畫面）。
 
-- **範圍**：`modules/**`、`standards/**` 的 `.md`／`.yaml`／`.yml`，以及專案根目錄的 `glossary.md`、`module-map.md`（其他根目錄檔案不提供）。沒有列入 Module 檔案清單的文件（`decisions/`、Hook 與導引紀錄、專案自訂文件等）也會列出；略過 symlink 與隱藏檔。
+- **範圍**：`modules/**`、`standards/**` 的 `.md`／`.yaml`／`.yml`，以及專案根目錄的 `glossary.md`、`module-map.md`、`srs.md`（其他根目錄檔案不提供）。沒有列入 Module 檔案清單的文件（`decisions/`、Hook 與導引紀錄、專案自訂文件等）也會列出；略過 symlink 與隱藏檔。
 - **內容是目前的檔案**：每次開啟即時讀取，不是報表版本當時的內容，頁首固定標示並隱藏版本選單。內文**不寫入快照**（快照提交到 git，會重複膨脹並留下已刪除的內容）；還沒有報表資料時也能閱讀。
 - **離線單檔（`--out`）不含內文**，也不顯示這一頁，避免規格與測試資料隨檔案外流；檔案清單仍是連到專案檔案的連結。
 - **ID 連結**：文件中的 Module ID（`REQ`／`LB`／`BR`／`VAL`／`Q`／`UI`／`MIG`／`FS`／`TC`）連到 ID 詳細頁（10.13），其他（`DEV-*`、`DEC-*`、`TR-*`、`AC-*`）連到定義位置（2.3）。不同 Module 可以有相同 ID，所屬 Module 依序看 `<module>:<ID>` 寫法、表格同一列的「目標 Module」（「目標功能」欄）、文件所在的 Module、「Module」欄（專案共用文件）；判斷不出來或沒有該文件時不加連結。`DEV-*`／`MIG-*` 先找 `standards/` 的 frontmatter `id`。

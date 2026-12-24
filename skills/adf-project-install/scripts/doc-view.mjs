@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 // 專案根目錄額外開放的檔案；其他根目錄檔案一律不提供
-export const ROOT_DOCS = ['glossary.md', 'module-map.md'];
+export const ROOT_DOCS = ['glossary.md', 'module-map.md', 'srs.md'];
 // 有 ID 詳細頁的識別碼（10.13）；放在這裡避免 spec-items／knowledge 與 report 循環引用時尚未初始化
 export const ITEM_TYPES = ['REQ', 'LB', 'BR', 'VAL', 'Q', 'UI', 'MIG', 'FS', 'TC'];
 export const DOC_EXT = /\.(md|ya?ml)$/i;
@@ -20,7 +20,7 @@ const MODULE_DOCS = [
   [/^verification\/acceptance-(.+)\.md$/, '驗收清單'], [/^verification\/hooks\.md$/, 'Hook 紀錄'],
   [/^verification\/guidance\.md$/, '導引回應紀錄'], [/^verification\/alm-mapping\.md$/, 'ALM 對照表'],
 ];
-const ROOT_LABEL = {'glossary.md': '專案通用語言', 'module-map.md': '模組地圖'};
+const ROOT_LABEL = {'glossary.md': '專案通用語言', 'module-map.md': '模組地圖', 'srs.md': '系統需求規格書（SRS）'};
 const unquote = v => v.replace(/\s+#.*$/, '').trim().replace(/^(["'])(.*)\1$/, '$2');
 
 function head(text) {
