@@ -6,8 +6,9 @@ ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「
 
 ## v5.17.0 重點
 - **規格書先讓人看懂**：`specification.md` 最上方改為摘要、流程圖、業務規則表與範例（核心層），用業務語言說明功能在做什麼；欄位映射、SQL 邏輯與 API Schema 放在下半部（實作層）。結案前確認只讀核心層就能理解。
+- **規格書檢核點（`R-10`、`G-10`）**：檢查 `modules/<module-id>/specification.md` 或 `modules/<module-id>/srs.md`，有其中一個即可；沒有、放錯位置或引用不存在的 ID 時交 Human 確認，**不阻擋結案**。
 - **系統需求規格書（SRS，選用）**：專案根目錄一份 `srs.md`，由 `adf-develop` 彙整各 Module 的功能需求，並向 Human 詢問範圍、角色、外部介面與非功能需求。沒有這份文件不影響結案。
-- 包含 v5.16.1 的報表檔案連結與預覽。Skill 數（38 支）、Work Type 與檢查規則都不變。由 v5.16 升級見 [v5.16 → v5.17 SOP](docs/upgrades/5.16-to-5.17.md)，版本說明見 [docs/releases/5.17.md](docs/releases/5.17.md)。
+- 包含 v5.16.1 的報表檔案連結與預覽。Skill 數（38 支）、Work Type 都不變。由 v5.16 升級見 [v5.16 → v5.17 SOP](docs/upgrades/5.16-to-5.17.md)，版本說明見 [docs/releases/5.17.md](docs/releases/5.17.md)。
 
 ## v5.16.1 重點
 - **報表的檔案連結與預覽**：文件提到的截圖、log 與程式碼位置（例如 `LoginServlet.java:21`）自動加上連結，點了在頁面內預覽；圖片可逐張瀏覽，文字檔捲動並標示到指定行。

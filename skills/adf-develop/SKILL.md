@@ -48,7 +48,7 @@ description: ADF 統一開發 Orchestrator，依 NEW、CHANGE、MIGRATION 與 In
 
 ## Human-readable Specification
 
-- Module 使用 `specification.md` 作為 Human 閱讀入口；它是由正式 ADF Artifacts / Evidence 彙整出的 Read Model，不是新的 Source of Truth。
+- Module 使用 `modules/<module-id>/specification.md` 作為 Human 閱讀入口（專案習慣用 SRS 時可改用 `modules/<module-id>/srs.md`，內容結構相同，兩者擇一）；它是由正式 ADF Artifacts / Evidence 彙整出的 Read Model，不是新的 Source of Truth。
 - NEW / CHANGE / MIGRATION 在 Requirement、Rule、UI、Design、Functional Scenario 等 Human-readable 行為形成或變更後，建立或同步 `specification.md`。
 - 依 `template/specification.md` 分兩部分撰寫，順序不可對調：
   1. **核心層（給人看，放最上方）**：摘要 → 流程圖 → 業務規則表 → 範例 → 例外與待確認事項。
@@ -67,7 +67,7 @@ description: ADF 統一開發 Orchestrator，依 NEW、CHANGE、MIGRATION 與 In
 
 ## 系統層級 SRS（`srs.md`，選用）
 
-- 使用者要求 SRS、系統需求規格書或整個系統的說明時，依 `template/srs.md` 在**專案根目錄**建立或更新 `srs.md`，整個專案一份；單一功能的說明仍寫在該 Module 的 `specification.md`，不為每個 Module 另建 SRS。
+- 使用者要求 SRS、系統需求規格書或整個系統的說明時，依 `template/srs.md` 在**專案根目錄**建立或更新 `srs.md`，整個專案一份；單一功能的說明仍寫在該 Module 的 `specification.md`，不在同一個 Module 同時維護 `specification.md` 與 `srs.md`。
 - 標示「彙整」的段落由 `module-map.md`、各 Module 的 `specification.md` 與 `spec/requirements.md`、`standards/`、`glossary.md` 整理；來源缺少時照實標示，不可補寫。
 - 標示「人工」的段落（目的與範圍、使用者角色、外部介面、非功能需求、限制與假設）向 Human 詢問；可先由現有 Artifact 整理草稿並附依據，沒有依據的寫「待確認」。
 - 更新既有 `srs.md` 時只重整「彙整」段落，保留人工內容；兩者矛盾時列入待確認事項，不可直接覆寫。`status` 只有 Human 可以改為 `APPROVED`。

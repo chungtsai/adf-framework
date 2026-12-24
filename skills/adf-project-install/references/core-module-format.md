@@ -87,7 +87,7 @@
 - **`verification/test-report-<work_item.id>.md`**：測試報告紀錄（每個 Work Item 一份），含「測試摘要」、「測試執行紀錄」（`TR-*`）與「證據檔案清單」；禁止以編譯充數、產品測試必含 E2E、log／圖片檔案須真實存在並附內容說明，詳細欄位與檢核規則見第 12 節。
 - **`verification/comparison.md`**：差異清單含單一 `TC`、`LB`、`分類`、依據（`APPROVED_BEHAVIOR_CHANGE` 必須引用 `APPROVED` 的 `MIG-*`，`S-08`）；「套用的 Migration Rule」表格含 **MIG**、版本（`S-07`）；未涵蓋 Legacy 行為的 `LB` 須存在於 `legacy-behavior.md`。
 - **`verification/acceptance-<work_item.id>.md`**：`AC ID`（功能 `AC-001` 起、回歸 `AC-101` 起）、`類型`（`功能`/`回歸`）、`來源 ID`、`對應測試與目前結果`、`結果`。
-- **`specification.md`**：Read Model，不定義 ID；上半部為核心層（摘要、流程圖、業務規則、範例），下半部為實作層（欄位映射、SQL 邏輯、API Schema），結構見 `template/specification.md`，工具不檢查段落；引用不存在或 `REMOVED` 的 ID 回報 `WARN`（`R-08`）。
+- **`specification.md` 或 `srs.md`**（規格書）：放在 Module 根目錄（`modules/<module-id>/specification.md` 或 `modules/<module-id>/srs.md`），有其中一個即可，預設用 `specification.md`；都沒有或放在子目錄時回報 `INFO`（`R-10`，v5.17.0 起）。Read Model，不定義 ID；上半部為核心層（摘要、流程圖、業務規則、範例），下半部為實作層（欄位映射、SQL 邏輯、API Schema），結構見 `template/specification.md`，工具不檢查段落；引用不存在或 `REMOVED` 的 ID 回報 `WARN`（`R-08`）。兩者都不阻擋結案，`G-10` 為 `HUMAN` 交 Human 確認。專案根目錄的 `srs.md` 是整個系統的說明，不能代替 Module 規格書。
 
 ## 5. `manifest.yaml` 規格
 
@@ -106,7 +106,7 @@ node <skill-root>/scripts/standards-impact.mjs <project> [--standard <ID>]   # �
 ```
 
 - **格式（`L-01～L-16`）**：欄數、缺欄、ID 語法／重複、狀態值、前綴與章節、範圍寫法、`L-08` 非 `SELECT` 的 Verification SQL、`L-09` 疑似 Secret、`L-10` 單值欄多 ID、`L-11` 非 ID 文字、`L-12` 不允許前綴、`L-13` 混用寫法、`L-14` 必要欄空白、`L-15` TC 沒有名稱或名稱重複、`L-16` TC 沒有操作步驟。
-- **連結（`R-01～R-09`）**：ID 不存在、TC↔FS 不一致、孤兒 REQ/Rule/TC、`changes` 定義矛盾、`changes` 與 `base_ref` 實際差異不一致（`REVIEW_REQUIRED`）、引用未核准規範、狀態矛盾、`specification.md` 失效引用、有效列引用 `REMOVED`。
+- **連結（`R-01～R-10`）**：ID 不存在、TC↔FS 不一致、孤兒 REQ/Rule/TC、`changes` 定義矛盾、`changes` 與 `base_ref` 實際差異不一致（`REVIEW_REQUIRED`）、引用未核准規範、狀態矛盾、規格書失效引用、有效列引用 `REMOVED`、Module 沒有規格書（`R-10`，不阻擋結案）。
 - **專案自訂 Hook（`H-01～H-12`）**：見第 8 節；專案沒有 `standards/hooks.md` 或不是 `APPROVED` 時不檢查。
 - **規範漂移與版本落差（`S-01～S-09`）**：見第 9 節；找不到專案 `standards/` 時不檢查。
 - **ALM 對照表（`A-01～A-06`）**：見第 13 節；Module 沒有 `verification/alm-mapping.md` 時不檢查，全部不阻擋結案。
@@ -132,7 +132,7 @@ node <skill-root>/scripts/standards-impact.mjs <project> [--standard <ID>]   # �
 | 分類 | 典型代碼 | 調整作法 | 紅線（禁止事項） |
 | --- | --- | --- | --- |
 | **A 類：純格式／寫法問題** | `L-01～L-03`、`L-06`、`L-13`、`L-14`、`L-15`、`L-16`、`M-01`、`H-01～H-03`、`S-02`、`X-01`、`X-02`、`X-06`、`T-02`、`T-03`、`T-04`、殘留範本範例列 | 內容與行為未變時直接修正排版、補標題欄或刪範例列；依 `core/invariants.md` 不登記 `work_item.changes`，不撤銷核准。 | 不得藉格式修正偷改需求或預期行為；補 `L-15` 名稱與 `L-16` 步驟只能整理該 TC 既有欄位與所屬 FS 已寫的目的與操作，不得改變 `Expected Result`，寫不出來的交 Human 確認。 |
-| **B 類：追溯／紀錄未對齊** | `L-10`、`R-02`、`R-04`、`R-05`、`R-08`、`M-06`、`M-07`、`H-06`、`H-07`、`H-08`、`S-05`、`S-06`、`X-07`、`X-10`、`X-11`、`T-09`、`T-10` | 依可查證證據對齊並填寫 `Evidence` 欄；`R-05` 維持 `REVIEW_REQUIRED` 交 Human 確認。已完成 Module 走 Documentation Retrofit CHANGE。 | 嚴禁將舊列單一 Result 複製給拆開的多個 TC（查無證據填 `NOT_RUN`）；不得自動修正 `changes` 掩蓋 `R-05`。 |
+| **B 類：追溯／紀錄未對齊** | `L-10`、`R-02`、`R-04`、`R-05`、`R-08`、`R-10`、`M-06`、`M-07`、`H-06`、`H-07`、`H-08`、`S-05`、`S-06`、`X-07`、`X-10`、`X-11`、`T-09`、`T-10` | 依可查證證據對齊並填寫 `Evidence` 欄；`R-05` 維持 `REVIEW_REQUIRED` 交 Human 確認。已完成 Module 走 Documentation Retrofit CHANGE。 | 嚴禁將舊列單一 Result 複製給拆開的多個 TC（查無證據填 `NOT_RUN`）；不得自動修正 `changes` 掩蓋 `R-05`。 |
 | **C 類：實質缺漏／合規風險** | `L-08`、`L-09`、`R-01`、`R-03`、`R-06`、`R-09`、`H-04`、`H-05`、`H-09`、`H-10`、`H-12`、`S-01`、`S-03`、`S-04`、`S-07`、`S-08`、`S-09`、`X-03`、`X-04`、`X-05`、`X-08`、`X-09`、`T-01`、`T-05`、`T-06`、`T-07`、`T-08`、`T-11`、`T-12`、`P-04`、`G-02/G-05/G-06/G-11/G-13/G-14/G-15/G-16` | **強制阻擋**，退回對應 Skill 補測、移除 Secret、修正 SQL 或補齊 Q&A，重走對應 Human Gate。 | 嚴禁刪列洗綠報告（刪除須保留列並標 `REMOVED`）；嚴禁弱化 Expected Result。 |
 
 ### 既有 Module 的漸進轉換

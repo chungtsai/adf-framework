@@ -372,6 +372,20 @@ test('R-08 規格書提到不存在的 ID', t => {
   assert.deepEqual(only(r, 'R-08').map(f => [f.line, f.id]), [[4, 'TC-099']]);
 });
 
+test('R-10 規格書放在 Module 根目錄，specification.md 或 srs.md 有一個即可，不阻擋結案', t => {
+  const g10 = over => { const r = checkModule(moduleDir(t, {...READY, ...over}).dir, {gate: true}); return {r, state: states(r.gate)['G-10'], verdict: r.gate.verdict}; };
+  const spec = FILES['specification.md'];
+  assert.deepEqual(only(g10({}).r, 'R-10'), []);
+  const srs = g10({'specification.md': null, 'srs.md': spec});
+  assert.deepEqual([only(srs.r, 'R-10').length, srs.state, srs.verdict], [0, 'PASS', 'READY']);
+  const none = g10({'specification.md': null});
+  assert.deepEqual([only(none.r, 'R-10').map(f => f.level), none.state, none.verdict], [['INFO'], 'HUMAN', 'HUMAN_REQUIRED']);
+  const wrong = g10({'specification.md': null, 'spec/srs.md': spec});
+  assert.match(only(wrong.r, 'R-10')[0].message, /放錯位置的 spec\/srs\.md/);
+  const bad = g10({'specification.md': null, 'srs.md': spec + '另見 TC-099。\n'});
+  assert.deepEqual([only(bad.r, 'R-08').map(f => [f.file, f.id]), bad.state, bad.verdict], [[['srs.md', 'TC-099']], 'HUMAN', 'HUMAN_REQUIRED']);
+});
+
 test('CLI：exit code 與 JSON 輸出', t => {
   const ok = spawnSync(process.execPath, [cli, moduleDir(t).dir, '--json'], {encoding: 'utf8'});
   assert.equal(ok.status, 0, ok.stderr);
@@ -743,7 +757,7 @@ test('結案預檢：Traceability 未涵蓋、FS 缺測試、規格書不同步'
     'verification/functional-scenarios.md': FILES['verification/functional-scenarios.md'] + '| FS-002 | REQ-002 | 已登入 | | 1. 匯出 | 下載 | | | | APPROVED |\n',
     'specification.md': FILES['specification.md'] + '另見 TC-099。\n',
   });
-  assert.deepEqual([states(g)['G-07'], states(g)['G-09'], states(g)['G-10']], ['BLOCKED', 'BLOCKED', 'BLOCKED']);
+  assert.deepEqual([states(g)['G-07'], states(g)['G-09'], states(g)['G-10']], ['BLOCKED', 'BLOCKED', 'HUMAN'], '規格書不同步只交 Human，不阻擋結案');
   assert.match(g.gates.find(x => x.id === 'G-07').reasons[0], /Requirement 未涵蓋：REQ-003/);
 });
 

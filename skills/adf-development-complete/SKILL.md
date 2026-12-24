@@ -38,8 +38,8 @@ description: 只有所有適用 Gate、Test、Traceability 與 Blocker 都完成
 
 ## Human-readable Specification Gate
 
-- 有 Human-visible / Business Behavior 的 Module，Completion 前應確認 `specification.md` 已建立且與本次已核准 Artifact 同步。
-- 確認核心層（摘要、流程圖、業務規則表、範例）在最上方，且只讀這部分就能說明功能在做什麼；只有 ID 清單、空白段落或殘留範本註解時，退回 `adf-develop` 補寫。`G-10` 只檢查 ID，不判斷內容品質。
+- 有 Human-visible / Business Behavior 的 Module，Completion 前應確認 `specification.md`（或 Module 根目錄的 `srs.md`）已建立且與本次已核准 Artifact 同步。
+- 確認核心層（摘要、流程圖、業務規則表、範例）在最上方，且只讀這部分就能說明功能在做什麼；只有 ID 清單、空白段落或殘留範本註解時，退回 `adf-develop` 補寫。`G-10` 檢查規格書是否存在（`R-10`）與引用的 ID（`R-08`），不判斷內容品質；結果只有 `PASS` 或 `HUMAN`，不阻擋結案，`HUMAN` 時逐項請 Human 確認並留紀錄。
 - `specification.md` 僅是 Human-readable Read Model；Completion 不得以它取代 Requirement、Rule、Design、Verification 或 Traceability Gate。
 - CHANGE 若影響 Requirement、Rule、UI、Design、Functional Scenario 或其他 Human 可理解行為，應同步規格書。
 - 純技術重構且 Human-visible / Business Behavior 未改變時，可以不改寫規格內容。

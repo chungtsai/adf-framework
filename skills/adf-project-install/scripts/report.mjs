@@ -15,7 +15,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {checkModule, parseYaml, YamlError, GATE_STATES} from './module-check.mjs';
+import {checkModule, parseYaml, YamlError, GATE_STATES, SPEC_FILES} from './module-check.mjs';
 import {readModuleLinks, DESIGN_FILE} from './module-links.mjs';
 import {readMap} from './module-map.mjs';
 import {createRunCache, git as runGit, memo, prefetchManifestLogs, prefetchExists, prefetchShow, realpath} from './run-cache.mjs';
@@ -425,7 +425,9 @@ function idBreakdown(defs) {
 
 function moduleReport(project, dir, opts) {
   const rel = toPosix(path.relative(project, dir));
-  const files = ARTIFACT_FILES.map(([file, label]) => ({file: `${rel}/${file}`, label, exists: fs.existsSync(path.join(dir, file))}));
+  // 規格書可放 specification.md 或 srs.md（SPEC_FILES）：列出實際存在的，都沒有時列 specification.md
+  const specFile = SPEC_FILES.find(f => fs.existsSync(path.join(dir, f))) ?? SPEC_FILES[0];
+  const files = ARTIFACT_FILES.map(([file, label]) => [file === SPEC_FILES[0] ? specFile : file, label]).map(([file, label]) => ({file: `${rel}/${file}`, label, exists: fs.existsSync(path.join(dir, file))}));
   const ver = path.join(dir, 'verification');
   if (fs.existsSync(ver)) {
     const names = fs.readdirSync(ver).sort();

@@ -107,6 +107,16 @@ export function secretFindings(text) {
 const WORK_TYPES = ['NEW', 'CHANGE', 'MIGRATION'];
 const INTENTS = ['FEATURE', 'BUGFIX', 'SECURITY_FIX', 'REFACTOR', 'PERFORMANCE', 'DOCUMENTATION', 'RETROFIT_VERIFY', 'BASELINE_ADOPTION'];
 const ORIGINS = ['NEW', 'MIGRATION'];
+// 規格書（core/module-format.md 第 4 節）：放在 Module 根目錄，有其中一個即可
+export const SPEC_FILES = ['specification.md', 'srs.md'];
+const specDocs = read => SPEC_FILES.map(file => ({file, text: read(file)})).filter(x => x.text !== null);
+// 放在 Module 子目錄（例如 spec/specification.md）的規格書
+function misplacedSpecs(dir) {
+  try {
+    return fs.readdirSync(dir, {withFileTypes: true}).filter(e => e.isDirectory() && !e.name.startsWith('.'))
+      .flatMap(e => SPEC_FILES.map(f => `${e.name}/${f}`).filter(f => fs.existsSync(path.join(dir, f))));
+  } catch { return []; }
+}
 const REVIEW_STATUS = ['IN_PROGRESS', 'QUESTIONS_PENDING', 'READY_FOR_REVIEW', 'APPROVED', 'CHANGES_REQUESTED'];
 // provisional：自動駕駛先行完成、上游 Human Gate 尚未核准（core/module-format.md 第 14 節），不算完成
 const STAGE_STATUS = ['pending', 'done', 'passed', 'not_applicable', 'provisional'];
@@ -1052,8 +1062,7 @@ export function checkModule(moduleDir, opts = {}) {
   // P-*：自動駕駛的決策紀錄（core/module-format.md 第 14 節）；沒有 decisions/*.md 且沒有 provisional Stage 時 G-15 不適用
   let decisionGate = null;
   if (manifest && opts.decisions !== false && !vf) {
-    const spec0 = read('specification.md');
-    const dc = decisionChecks({dir, manifest, defs, texts: [...files, ...(spec0 === null ? [] : [{file: 'specification.md', text: spec0}])]});
+    const dc = decisionChecks({dir, manifest, defs, texts: [...files, ...specDocs(read)]});
     findings.push(...dc.findings);
     decisionGate = dc.gate;
   }
@@ -1063,8 +1072,7 @@ export function checkModule(moduleDir, opts = {}) {
   if (manifest && opts.glossary !== false && project) {
     const mdir = path.join(realProject, 'modules');
     const modules = memo(cache, 'moduleList', mdir, () => (fs.existsSync(mdir) ? fs.readdirSync(mdir, {withFileTypes: true}).filter(e => e.isDirectory()).map(e => e.name) : null));
-    const spec0 = read('specification.md');
-    const gc = glossaryChecks({root: realProject, module: path.basename(dir), manifest, modules, defs, texts: [...files, ...(spec0 === null ? [] : [{file: 'specification.md', text: spec0}])], cache});
+    const gc = glossaryChecks({root: realProject, module: path.basename(dir), manifest, modules, defs, texts: [...files, ...specDocs(read)], cache});
     findings.push(...gc.findings);
     glossaryGate = gc.gate;
   }
@@ -1088,18 +1096,21 @@ export function checkModule(moduleDir, opts = {}) {
   // K-02：模組地圖（core/module-format.md 第 17 節）；專案沒有 module-map.md 時不檢查，其他 K-* 由 module-map.mjs check 報告
   if (manifest && opts.moduleMap !== false && project) findings.push(...mapChecks({root: realProject, module: path.basename(dir), cache}).findings);
 
-  // R-08：規格書（Read Model）
-  const spec = read('specification.md');
-  if (spec !== null) {
-    const lines = spec.split(/\r?\n/);
+  // R-08／R-10：規格書（Read Model），放在 Module 根目錄，SPEC_FILES 有其中一個即可；都不阻擋結案
+  const specs = specDocs(read);
+  if (!specs.length) {
+    const found = misplacedSpecs(dir);
+    add('INFO', 'R-10', SPEC_FILES[0], null, null, `Module 根目錄沒有規格書（${SPEC_FILES.join(' 或 ')}）${found.length ? `；找到放錯位置的 ${found.join('、')}，請移到 Module 根目錄` : ''}`);
+  }
+  for (const {file, text} of specs) {
     const reported = new Set();
-    lines.forEach((l, i) => {
+    text.split(/\r?\n/).forEach((l, i) => {
       for (const id of findIds(l)) {
         const p = prefixOf(id);
         if (!MODULE_PREFIXES.includes(p) || reported.has(id)) continue;
         const d = defs.get(id);
-        if (!d) { reported.add(id); add('WARN', 'R-08', 'specification.md', i + 1, id, `規格書提到的 ${id} 不存在`); }
-        else if (d.removed) { reported.add(id); add('WARN', 'R-08', 'specification.md', i + 1, id, `規格書提到的 ${id} 已標 REMOVED`); }
+        if (!d) { reported.add(id); add('WARN', 'R-08', file, i + 1, id, `規格書提到的 ${id} 不存在`); }
+        else if (d.removed) { reported.add(id); add('WARN', 'R-08', file, i + 1, id, `規格書提到的 ${id} 已標 REMOVED`); }
       }
     });
   }
@@ -1238,11 +1249,11 @@ export function computeGate({manifest, defs, findings, coverage, read, rowsBy = 
     coverage.scenario.uncovered.length ? [`沒有已核准測試的 FS：${list(coverage.scenario.uncovered)}`] : [`${fsTotal} 個 FS 都有已核准的測試`]);
 
   // G-10 Human-readable Specification
-  const spec = read('specification.md');
-  const r08 = findings.filter(f => f.code === 'R-08');
-  if (spec === null) gate('G-10', '規格書（specification.md）', 'HUMAN', ['沒有 specification.md；有 Human-visible／Business Behavior 的 Module 應建立，純技術變更請 Human 確認不需要']);
-  else gate('G-10', '規格書（specification.md）', r08.length ? 'BLOCKED' : 'PASS',
-    r08.length ? [`規格書與正式 Artifact 不一致：${list(r08.map(f => f.id))}`] : ['引用的 ID 都存在；內容是否與本次核准的 Artifact 同步，由 Human 在結案時確認']);
+  const r08 = findings.filter(f => f.code === 'R-08'), r10 = findings.filter(f => f.code === 'R-10');
+  const g10 = `規格書（${SPEC_FILES.join(' 或 ')}）`; // 不阻擋結案：有問題只交 Human 確認
+  if (r10.length) gate('G-10', g10, 'HUMAN', [`${r10[0].message}；有 Human-visible／Business Behavior 的 Module 應建立，純技術變更請 Human 確認不需要`]);
+  else gate('G-10', g10, r08.length ? 'HUMAN' : 'PASS',
+    r08.length ? [`規格書與正式 Artifact 不一致：${list(r08.map(f => f.id))}；請 Human 確認是否先同步`] : ['引用的 ID 都存在；內容是否與本次核准的 Artifact 同步，由 Human 在結案時確認']);
 
   // G-11 驗收
   const acc = m.status?.verification?.acceptance;

@@ -11,7 +11,7 @@ export const DOC_EXT = /\.(md|ya?ml)$/i;
 
 // Module 內的顯示順序與名稱；沒有列出的檔案接在後面，以文件標題顯示
 const MODULE_DOCS = [
-  [/^specification\.md$/, '規格書'], [/^manifest\.yaml$/, 'Manifest'],
+  [/^specification\.md$/, '規格書'], [/^srs\.md$/, '規格書（SRS）'], [/^manifest\.yaml$/, 'Manifest'],
   [/^analysis\/legacy-behavior\.md$/, 'Legacy 行為清單'], [/^spec\/requirements\.md$/, '需求'], [/^spec\/rules\.md$/, '規則'],
   [/^spec\/standards\.md$/, '規範適用性'], [/^design\/design\.md$/, '設計'], [/^design\/model\.yaml$/, '功能模型'],
   [/^decisions\/(.+)\.md$/, '決策紀錄'], [/^verification\/functional-scenarios\.md$/, '功能情境'], [/^verification\/test-cases\.md$/, '測試案例'],

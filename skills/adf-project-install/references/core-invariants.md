@@ -44,7 +44,7 @@ Module 預設使用以下 Artifact（路徑相對於 Module 根目錄）：
 | 測試報告封存紀錄（工具寫入） | `verification/test-history.md` | — |
 | 驗收清單（每個 Work Item 一份） | `verification/acceptance-<work_item.id>.md` | `AC-*` |
 | 決策紀錄（自動駕駛，每個 Work Item 一份） | `decisions/<work_item.id>.md` | `DEC-*` |
-| 規格書（Read Model） | `specification.md` | 引用上列 ID |
+| 規格書（Read Model） | `specification.md`（或 `srs.md`，擇一放在 Module 根目錄） | 引用上列 ID |
 
 - `specification.md` 是給 Human 閱讀的彙整，不是 Source of Truth；與正式 Artifact 衝突時以正式 Artifact 為準並標記 `REVIEW_REQUIRED`。
 - 專案根目錄的 `srs.md`（選用）是整個系統的需求規格書，不定義 ID；其中彙整自 Module 的內容同樣以正式 Artifact 為準。
