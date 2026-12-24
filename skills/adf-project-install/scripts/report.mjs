@@ -23,6 +23,7 @@ import {openReportCache, CACHE_DIR} from './report-cache.mjs';
 import {revisionsOf, revisionTotals} from './revisions.mjs';
 import {createDocStore, renderMarkdown, ROOT_DOCS, DOC_EXT} from './doc-view.mjs';
 import {createItemStore} from './spec-items.mjs';
+import {createFileRefs, decodeText, REF_PATTERN, CODE_PATTERN} from './file-refs.mjs';
 import {knowledge, createSearch, KNOWLEDGE_PARTS} from './knowledge.mjs';
 
 export const REPORT_FORMAT = 2;
@@ -1089,7 +1090,7 @@ export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, g
   const token = crypto.randomBytes(18).toString('hex');
   const tokenBuf = Buffer.from(token);
   const state = {next: {...next}, module, lastSeen: Date.now()};
-  const docStore = createDocStore(project), items = createItemStore(project, docStore), search = createSearch(project, docStore), bodies = new Map();
+  const docStore = createDocStore(project), items = createItemStore(project, docStore), search = createSearch(project, docStore), fileRefs = createFileRefs(project, docStore), bodies = new Map();
   const idleMs = Math.max(1, Number(idleMinutes)) * 60000;
   let actualPort = 0, closed = false, timer;
   const send = (res, code, body, type = 'application/json; charset=utf-8', extra = {}) => {
@@ -1117,6 +1118,7 @@ export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, g
     warm.loaded = docStore.warm().catch(() => {});
     warm.parsed = warm.loaded.then(() => steps(items.warm()));
     warm.parsed.then(() => steps(search.warm()));
+    warm.loaded.then(() => (closed ? null : fileRefs.load())).catch(() => {});
   };
   const tokenOk = t => typeof t === 'string' && t.length === token.length && crypto.timingSafeEqual(Buffer.from(t), tokenBuf);
   const readBody = req => new Promise((resolve, reject) => {
@@ -1167,6 +1169,12 @@ export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, g
         return live(req, res, docs => items.one(url.searchParams.get('module') || '', url.searchParams.get('id') || '', docs), {none: '找不到 Module 或 ID'});
       }
       if (!post && p === '/api/doc') return sendDoc(req, res, url.searchParams.get('path'));
+      if (!post && p === '/api/refs') {
+        await warm.loaded;
+        const {sig, refs} = await fileRefs.load(), tag = `"${sig}"`;
+        return req.headers['if-none-match'] === tag ? send(res, 304, '', undefined, {ETag: tag}) : send(res, 200, {pattern: REF_PATTERN, code: CODE_PATTERN, refs}, undefined, {ETag: tag});
+      }
+      if (!post && p === '/api/file') return sendText(res, url.searchParams.get('path'));
       if (!post && p.startsWith('/files/')) return sendFile(res, decodeURIComponent(p.slice(7)));
       if (post && p === '/api/ping') return send(res, 200, {ok: true});
       if (post && p === '/api/shutdown') { send(res, 200, {ok: true}); setImmediate(close); return; }
@@ -1187,11 +1195,11 @@ export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, g
       return send(res, 500, {error: e.message});
     }
   };
-  // 專案檔案：限 modules/、standards/、.adf/ 與 ROOT_DOCS，拒絕 .. 與 symlink 逃逸；回傳 {real, st} 或 {code, error}
+  // 專案檔案：限 modules/、standards/、.adf/、ROOT_DOCS 與文件提到的檔案（10.15），拒絕 .. 與 symlink 逃逸；回傳 {real, st} 或 {code, error}
   const resolveFile = rel => {
     const none = {code: 404, error: '找不到檔案'};
     if (!rel || rel.includes('\0') || rel.split('/').some(x => x === '..' || x === '')) return none;
-    if (!FILE_ROOTS.includes(rel.split('/')[0]) && !ROOT_DOCS.includes(rel)) return none;
+    if (!FILE_ROOTS.includes(rel.split('/')[0]) && !ROOT_DOCS.includes(rel) && !fileRefs.allows(rel)) return none;
     let real;
     try { real = fs.realpathSync(path.join(project, ...rel.split('/'))); } catch { return none; }
     if (!real.startsWith(realProject + path.sep)) return {code: 403, error: '不允許的路徑'};
@@ -1209,6 +1217,13 @@ export function startServer(projectDir, {port = 0, idleMinutes = IDLE_MINUTES, g
     const tag = `"${f.st.size}-${f.st.mtimeMs}-${f.st.ctimeMs}"`;
     if (req.headers['if-none-match'] === tag) return send(res, 304, '', undefined, {ETag: tag});
     return send(res, 200, {path: rel, text: fs.readFileSync(f.real, 'utf8'), size: f.st.size, mtime: f.st.mtime.toISOString()}, undefined, {ETag: tag});
+  };
+  // 檔案預覽（10.15）：文字檔內容；二進位檔只回傳大小
+  const sendText = (res, rel) => {
+    const f = resolveFile(rel);
+    if (f.code) return send(res, f.code === 403 ? 404 : f.code, {error: f.error});
+    const d = decodeText(fs.readFileSync(f.real));
+    return send(res, 200, {path: rel, size: f.st.size, mtime: f.st.mtime.toISOString(), ...(d || {binary: true})});
   };
   // 以純文字顯示（http 頁面不能開 file://）
   const sendFile = (res, rel) => {
