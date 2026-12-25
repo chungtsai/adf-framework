@@ -1,6 +1,6 @@
 ---
 name: adf-legacy-analysis
-description: 從 Legacy 原始碼（JSP、Servlet、Service、DAO、SQL、設定檔）追出實際行為，建立有證據位置的 Legacy 行為清單（LB-*）。用於 MIGRATION 或 RETROFIT_VERIFY 的分析階段，以及既有 Module 補填行為清單。分析現行 Target 程式改用 adf-target-analysis；把行為整理成 BR-*／VAL-*／Q-*／UI-* 改用 adf-business-rule、adf-query-analysis、adf-screen-specification。
+description: 從 Legacy 原始碼（畫面、請求入口、業務邏輯、資料存取、SQL、設定檔）追出實際行為，建立有證據位置的 Legacy 行為清單（LB-*）。用於 MIGRATION 或 RETROFIT_VERIFY 的分析階段，以及既有 Module 補填行為清單。分析現行 Target 程式改用 adf-target-analysis；把行為整理成 BR-*／VAL-*／Q-*／UI-* 改用 adf-business-rule、adf-query-analysis、adf-screen-specification。
 ---
 
 # ADF Legacy Analysis
@@ -22,7 +22,7 @@ description: 從 Legacy 原始碼（JSP、Servlet、Service、DAO、SQL、設定
 |---|---|---|
 | `manifest.yaml` | Active Work Item 的 `type` 為 `MIGRATION`（一般 Migration，或 `intents` 含 `RETROFIT_VERIFY`） | 停止，改用 `adf-migrate`、`adf-retrofit-verification` 或 `adf-feature-init` |
 | Legacy 入口 | 使用者指定的畫面、URL、Action 或批次名稱 | 停止並詢問；不自行擴大範圍 |
-| Legacy 原始碼 | 入口到 DAO／SQL 的程式與設定檔（XML、properties） | 可讀到的部分照常分析，讀不到的列入「無法取得清單」 |
+| Legacy 原始碼 | 入口到資料存取／SQL 的程式與設定檔 | 可讀到的部分照常分析，讀不到的列入「無法取得清單」 |
 | DB 物件 | Table、Trigger、Stored Procedure、Sequence、View 定義 | 列入「無法取得清單」，相關行為標 `UNKNOWN` |
 | 既有 `analysis/legacy-behavior.md` | 補填或續做時讀取 | 不存在時以 `template/analysis/legacy-behavior.md` 建立 |
 
@@ -30,7 +30,7 @@ description: 從 Legacy 原始碼（JSP、Servlet、Service、DAO、SQL、設定
 開始前先預讀通用語言：讀 `glossary.md` 中適用本 Module 的術語，對照 Legacy 程式中的欄位、代碼與畫面文字；Legacy 用語與術語不同時，把 Legacy 說法登記在該術語的「同義詞」或「避免使用」，新的業務名詞以 `DRAFT` 新增（來源 ID 填 `LB-*`）。
 
 1. **列入口**：依使用者指定範圍列出所有入口（畫面、按鈕、Action、URL、批次），寫入行為清單的「入口」表。範圍外的入口不分析。
-2. **追呼叫鏈**：每個入口依序追到最終 SQL 或副作用：JSP／JS → Filter／Interceptor → Servlet／Action → Service → DAO → SQL；中途讀取設定檔與被呼叫的共用 Util。追不下去的位置（只有 jar、程式由外部提供、動態反射）記入「無法取得清單」，並說明影響哪些入口。
+2. **追呼叫鏈**：每個入口依序追到最終 SQL 或副作用：畫面與前端腳本 → 前置攔截（登入、權限、編碼等共用處理）→ 請求入口 → 業務邏輯 → 資料存取 → SQL；先由專案的目錄、設定檔與路由辨識各層對應的程式，沒有的層略過、不套用特定框架的分層。中途讀取設定檔與被呼叫的共用 Util。追不下去的位置（只有編譯後的檔案、程式由外部提供、動態反射）記入「無法取得清單」，並說明影響哪些入口。
 3. **逐類盤點**：每個入口對下列 8 類逐一標記 `已檢查`、`不適用` 或 `無法取得`，不得留空：
    - **輸入與驗證**：前端 JS 驗證、後端驗證、隱藏欄位、預設值、長度與格式。
    - **分支**：依角色、狀態、代碼、參數的 if／switch，例外流程與提早 return。
@@ -78,15 +78,15 @@ v5.4.0 之前建立的 MIGRATION／RETROFIT_VERIFY Module 沒有 `analysis/legac
 4. 新發現的行為若尚無對應規則，回到最早受影響的 Stage（通常是 Rules），不撤銷其他已核准 Stage；已完成的 Module 經 Human 確認後另開 `CHANGE` 處理。
 
 ## 範例
-輸入：移轉【帳號查詢】，入口 `query.jsp` 的「查詢」按鈕。
+輸入：移轉【帳號查詢】，入口為查詢畫面的「查詢」按鈕（檔名為示意，副檔名依專案技術而定）。
 
 輸出（`analysis/legacy-behavior.md` 節錄）：
 
 | ID | 入口 | 類別 | 行為 | 證據位置 | 確定度 | 風險 |
 |---|---|---|---|---|---|---|
-| LB-001 | 查詢 | 查詢 | 帳號名稱以 `LIKE '%'+name+'%'` 查詢，空白時不加條件 | `AccountDao.java:88` | CONFIRMED | NORMAL |
-| LB-002 | 查詢 | 查詢 | 未指定排序時依 `ACCT_ID` 遞增 | `AccountDao.java:97` | CONFIRMED | NORMAL |
-| LB-003 | 查詢 | 隱含行為 | `status` 為 Null 時畫面顯示「啟用」 | `AccountUtil.java:41` | CONFIRMED | NORMAL |
+| LB-001 | 查詢 | 查詢 | 帳號名稱以 `LIKE '%'+name+'%'` 查詢，空白時不加條件 | `legacy/account/AccountDao.java:88` | CONFIRMED | NORMAL |
+| LB-002 | 查詢 | 查詢 | 未指定排序時依 `ACCT_ID` 遞增 | `legacy/account/AccountDao.java:97` | CONFIRMED | NORMAL |
+| LB-003 | 查詢 | 隱含行為 | `status` 為 Null 時畫面顯示「啟用」 | `legacy/common/AccountUtil.java:41` | CONFIRMED | NORMAL |
 | LB-004 | 查詢 | 權限 | 只能查本部門帳號 | 只有註解「限本部門」，SQL 未見條件 | UNKNOWN → REV-Q-001 | HIGH |
 
 `LB-001` 另標 Finding：SQL 串接（交給 `MIG-SEC-001`）。

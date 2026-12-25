@@ -28,7 +28,7 @@ description: 依已核准的 test-cases.md 與 functional-scenarios.md 實際執
 ## 步驟
 1. **確認測試範圍與 E2E 要求**：讀取 `verification/test-cases.md`、`functional-scenarios.md` 與 `manifest.yaml`，列出本次所有待測 `TC-*` 與 Regression 項目。凡有 `FS-*`、UI 影響（`impact.ui: true`）或前端異動者，必須包含可實際驗證畫面與端到端流程的 `E2E` 測試；僅純技術且無使用者流程之模組可評估標為 `不適用`（須具明確理由待 Human 確認）。
 2. **實際執行測試**：依案例執行對應層級測試（`E2E`、`INTEGRATION`、`UNIT`、`API`、`SECURITY`、`REGRESSION`、`MANUAL`），並執行 read-only Verification SQL 或查詢 API 核對資料結果。
-   - **禁止以編譯／建置／Lint 代替測試**：`mvn compile`、`mvn package -DskipTests`、`gradle build -x test`、`npm run build`、`tsc`、`eslint` 等僅確認靜態／建置，不算測試執行。
+   - **禁止以編譯／建置／Lint 代替測試**：編譯、打包、加上「略過測試」參數的建置、型別檢查與 Lint 指令僅確認靜態／建置，不算測試執行；這項判斷適用任何技術棧，不以工具有沒有回報 `T-*` 為準。
 3. **寫入納管測試報告與證據檔案**：依 `template/verification/test-report.md` 與 `core/module-format.md` 第 12 節建立或追加 `verification/test-report-<work_item.id>.md`：
    - 將實測產出的 log、畫面截圖或報告檔存入 `verification/evidence/<work_item.id>/`（不得使用空檔或偽造副檔名）；單檔超過 5 MB 時壓縮截圖或裁切 log（`T-15`）。
    - 「測試摘要」填入正確的 `Module`、`Work Item`、測試時間、Commit、測試環境、`E2E 測試適用性`（`必要` 或 `不適用`）、`E2E 不適用理由` 與 `測試結論`。

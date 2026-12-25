@@ -2,15 +2,17 @@
 
 本檔供 `adf-rule-automation` 進入規則分級與落地實作（Mode A）時按需讀取。Hook 登記格式、插入點與檢查代碼以單一來源 `core/module-format.md` 第 8 節為準。
 
+文中出現的工具、框架與指令都是**範例**，不是必備或建議清單；實作前先以 `rule-inventory.mjs` 與專案建置檔確認實際技術棧，改用對應的工具。
+
 ---
 
 ## 1. 可自動化分級矩陣（L1～L4）
 
 | 等級 | 判定特徵 | 常見案例（`DEV-*`／`MIG-*`／專案限制） | 建議落地方式 |
 |---|---|---|---|
-| **L1 既有 Lint／SAST 包裝** | 專案既有的編譯器、Linter 或靜態掃描工具已具備對應規則（或設定即支援） | ESLint（禁 `eval`/`dangerouslySetInnerHTML`）、TypeScript strict、Checkstyle（命名／import 限制）、SpotBugs／PMD、Semgrep、Ruff | 優先開啟或補強該工具設定檔，再寫薄層包裝腳本接入 `standards/hooks.md` 與 CI，不重複造輪子 |
-| **L2 輕量靜態掃描（`.mjs`）** | 純文字、XML、YAML、設定檔、命名規範或明確禁用 API／寫法可 100% 機械判定且低誤報 | MyBatis Mapper 禁 `${}`（`DEV-SEC-SQL-001-R3`）、禁硬編碼特定舊 API／民國年固定字串、檔名與目錄約定、設定檔必要鍵檢查 | 撰寫跨平台零相依 `tools/adf/hooks/<name>.mjs`，支援 `ADF_CHANGED_FILES` 與 `ADF-ALLOW <RULE-ID>` 白名單註解 |
-| **L3 編譯／AST／測試層** | 需要語法樹、編譯後 bytecode、架構依賴分析或自動化測試案例驗證 | ArchUnit 分層相依、ASM bytecode 掃描、MIG 轉換函式邊界單元測試（如 `MIG-DATE-001` 閏年／兩位數民國年轉換） | 包裝專案建置或測試指令（跨平台 `.mjs` 或 `.bat` + `.sh` 雙份）；耗時較長者掛 `before:completion` |
+| **L1 既有 Lint／SAST 包裝** | 專案既有的編譯器、Linter 或靜態掃描工具已具備對應規則（或設定即支援） | 禁用動態求值與原始 HTML 插入、嚴格型別檢查、命名與匯入限制、已知錯誤樣式（使用專案現有的 Linter、型別檢查或 SAST） | 優先開啟或補強該工具設定檔，再寫薄層包裝腳本接入 `standards/hooks.md` 與 CI，不重複造輪子 |
+| **L2 輕量靜態掃描（`.mjs`）** | 純文字、XML、YAML、設定檔、命名規範或明確禁用 API／寫法可 100% 機械判定且低誤報 | 禁止原樣代入 SQL 的語法（`DEV-SEC-SQL-001-R3`）、禁硬編碼特定舊 API／民國年固定字串、檔名與目錄約定、設定檔必要鍵檢查 | 撰寫跨平台零相依 `tools/adf/hooks/<name>.mjs`，支援 `ADF_CHANGED_FILES` 與 `ADF-ALLOW <RULE-ID>` 白名單註解 |
+| **L3 編譯／AST／測試層** | 需要語法樹、編譯後 bytecode、架構依賴分析或自動化測試案例驗證 | 分層相依檢查、編譯產物掃描、MIG 轉換函式邊界單元測試（如 `MIG-DATE-001` 閏年／兩位數民國年轉換） | 包裝專案建置或測試指令（跨平台 `.mjs` 或 `.bat` + `.sh` 雙份）；耗時較長者掛 `before:completion` |
 | **L4 語意／人工判斷** | 依賴業務脈絡、資料歸屬、授權設計、UX 取捨或跨團隊簽核 | 資料範圍控管（`DEV-SEC-DATA-001`）、業務等價判斷、DBA 索引審查、複雜效能取捨 | **禁止硬寫高誤報 Regex**；必要時改建「流程型 Hook」（無指令，僅 `standards/hooks/<name>.md`），其餘維持 Code Review 與測試 |
 
 ---
@@ -21,12 +23,12 @@
 
 | 規則類型 | 建議插入點 | 預設必要性建議 |
 |---|---|---|
-| 後端程式、SQL、DAO、API 安全規則 | `after:development.backend` | L1／L2 低誤報且對應 `REQUIRED` 規範建議 `Y`；試行期先設 `N` |
+| 後端程式、SQL、資料存取、API 安全規則 | `after:development.backend` | L1／L2 低誤報且對應 `REQUIRED` 規範建議 `Y`；試行期先設 `N` |
 | 前端元件、XSS、表單／樣式規則 | `after:development.frontend` | 同上 |
 | 設計文件檢查、DBA／架構流程審查 | `before:design` 或 `after:design` | 流程型通常先設 `N`，高風險專案可由 Human 改 `Y` |
 | 規格文件／命名約定 | `after:specification` | 視規範嚴格度 |
 | MIG 轉換函式或比對前置規則 | `after:development.backend`、`after:development.frontend` 或 `after:normalization` | 視工具執行時間 |
-| 全量編譯、SAST、ArchUnit、完整測試套件 | `before:completion` | 建議 `Y`（避免每個開發小步驟卡頓，結案與 CI 必跑） |
+| 全量編譯、SAST、架構相依檢查、完整測試套件 | `before:completion` | 建議 `Y`（避免每個開發小步驟卡頓，結案與 CI 必跑） |
 
 ---
 
@@ -43,7 +45,7 @@
     "format": 1,
     "summary": "掃描 N 個檔案，發現 M 個違規",
     "findings": [
-      {"rule": "DEV-XXX-001-R1", "file": "src/path/File.java", "line": 42, "message": "具體違規與修正建議"}
+      {"rule": "DEV-XXX-001-R1", "file": "src/path/<檔案>", "line": 42, "message": "具體違規與修正建議"}
     ]
   }
   ```
@@ -51,8 +53,8 @@
 
 ### 3.2 跨平台策略（避免 Linux CI 觸發 `H-10`）
 1. **優先 `.mjs`（強烈建議）**：ADF 本身需要 Node >= 18，只填 `hooks.md` 的「指令」欄，Windows 與 Linux／macOS 執行同一支程式。
-2. **包裝現有 CLI 工具（如 `npm`、`mvn`、`eslint`）**：
-   - 可用 `.mjs` 透過 `spawnSync` 呼叫（注意 Windows 上 `npm`/`mvn` 可使用 `process.platform === 'win32' ? 'npm.cmd' : 'npm'`，不經未過濾 shell 字串，並加上 `windowsHide: true` 避免彈出主控台視窗）。
+2. **包裝現有 CLI 工具（建置、Lint、掃描工具）**：
+   - 可用 `.mjs` 透過 `spawnSync` 呼叫（注意 Windows 上部分 CLI 的執行檔是 `.cmd`，例如 `process.platform === 'win32' ? 'npm.cmd' : 'npm'`，不經未過濾 shell 字串，並加上 `windowsHide: true` 避免彈出主控台視窗）。
    - 或採 `.bat`（Windows 指令）＋ `.sh`（Unix 指令）雙份薄包裝：判斷邏輯留在跨平台程式內，`.bat` 嚴格只用 ASCII 且 CRLF、結尾加 `exit /b %ERRORLEVEL%`。
 3. 若使用 `.bat`／`.sh`，檢查專案 `.gitattributes` 是否包含：
    ```gitattributes
@@ -61,7 +63,7 @@
    *.sh text eol=lf
    ```
 
-### 3.3 `.mjs` 腳本骨架（參照官方範例 `mybatis-dollar.mjs`）
+### 3.3 `.mjs` 腳本骨架（完整實作可參照官方範例 `mybatis-dollar.mjs`）
 
 ```javascript
 #!/usr/bin/env node
@@ -119,7 +121,7 @@ hook: HK-<NAME>-01
 # <檢查名稱>
 
 ## 前置條件
-- <例如：Node >= 18，或已安裝專案相依／執行 mvn compile>
+- <例如：Node >= 18，或已安裝專案相依／已完成編譯>
 
 ## 失敗時怎麼處理
 - 依 `findings` 的 `rule` 讀取對應規範原文，修正程式碼後重新執行 `hooks.mjs run`。
@@ -161,7 +163,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      # 依專案技術棧補充（例如 Java 專案加 actions/setup-java）
+      # 依專案技術棧補充（安裝語言執行環境與建置工具）
       - name: 下載固定版本的 ADF 工具並對異動 Module 執行 --gate
         run: |
           set -euo pipefail

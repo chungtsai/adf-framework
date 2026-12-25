@@ -49,6 +49,12 @@ description: 建立或修訂跨 Module 可重用的 Development Standard，以�
 ## 起始規範
 專案可用一鍵規範安裝（`scripts/standards.sh`／`standards.ps1`，內部為 `project.mjs STANDARDS`）把上列範例寫入專案 `standards/`：建議項目（`category: recommended`）預設全部安裝、以編號排除；選填項目（`category: optional`）以編號加入。以 `DRAFT` 寫入者，依本 Skill 審查後再改為 `APPROVED`；既有同路徑或同 ID 的規範不會被覆蓋。
 
+## 規則寫法：通用規則與技術落地分開
+1. **規則寫策略**：`R<n>` 只寫要達到的結果、禁止的行為與判定條件，換語言或框架後仍成立；不以框架、語言或套件名稱當規則內容。
+2. **技術寫在落地對照**：規範需要指定 API、語法或工具時，寫在該規範的「專案落地對照（引導）」表。先由專案的建置檔、相依清單與既有程式確認實際技術棧再填，不預設任何框架；查不到的保留 `<填寫…>` 並提問。
+3. **範例用中性寫法**：以虛擬碼、SQL 或 HTML 說明；專案要放實際程式範例時，標明適用的技術，且範例不是規則。
+4. **審查**：官方範例核准前，`<填寫…>` 都已換成專案做法或寫「不適用」；同時使用多種技術時逐一列出。
+
 ## 核准、升版與影響分析
 1. frontmatter 依 `core/module-format.md` 第 9.1 節填寫：`id`、`version`、`status`、`change_policy`（`REQUIRED`／`RECOMMENDED`／`NEW_WORK_ONLY`），只適用部分 Work Type 時加 `applies`（例如 `[NEW, CHANGE]`）。
 2. 修訂已核准的規範時，規則內容、適用範圍、例外或判定方式有任何改變就升 `version`（只改錯字不升版）；不得沿用舊版本號，否則其他 Module 偵測不到版本落差。
@@ -87,4 +93,4 @@ description: 建立或修訂跨 Module 可重用的 Development Standard，以�
 6. 不得把導引或 `standards/guidance.md` 改為 `APPROVED`、啟用 `Y`，也不得停用、刪除或縮小既有導引；由 Human 決定。
 
 ## 以 Hook 自動檢查規範
-規範中能機械判定的規則（例如禁止 MyBatis `${}`、禁用 API），可在專案 `standards/hooks.md` 登記指令型 Hook，於 `after:development.backend` 等階段自動檢查；Hook 的 `Standard` 欄填對應的 `DEV-*`／`MIG-*`，腳本輸出的 `findings.rule` 填子項 ID（`<id>-R<n>`）。格式與判定見 `core/module-format.md` 第 8 節；範例以 `hooks.mjs sample <project>` 列出，由 Human 指定才安裝。需要系統性拆解規範子項、產出跨平台 CLI 檢查與 CI `--gate` 防線，或盤點專案中可抽標準／自動化的項目時，使用 `adf-rule-automation`。語意類規則（權限、資料範圍）仍以審查與測試驗證，不因 Hook 通過就視為符合。
+規範中能機械判定的規則（例如禁止原樣代入 SQL 的語法、禁用 API），可在專案 `standards/hooks.md` 登記指令型 Hook，於 `after:development.backend` 等階段自動檢查；Hook 的 `Standard` 欄填對應的 `DEV-*`／`MIG-*`，腳本輸出的 `findings.rule` 填子項 ID（`<id>-R<n>`）。格式與判定見 `core/module-format.md` 第 8 節；範例以 `hooks.mjs sample <project>` 列出，由 Human 指定才安裝。需要系統性拆解規範子項、產出跨平台 CLI 檢查與 CI `--gate` 防線，或盤點專案中可抽標準／自動化的項目時，使用 `adf-rule-automation`。語意類規則（權限、資料範圍）仍以審查與測試驗證，不因 Hook 通過就視為符合。

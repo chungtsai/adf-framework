@@ -1,6 +1,6 @@
 ---
 id: DEV-SEC-AUDIT-001
-version: 1.0
+version: 1.1
 status: DRAFT
 change_policy: REQUIRED
 ---
@@ -15,7 +15,7 @@ change_policy: REQUIRED
 - **DEV-SEC-AUDIT-001-R3 不記錄敏感資料**：不得記錄密碼、Session ID、完整 Token、金鑰、完整身分證字號與卡號等（依 `DEV-SEC-AUTH-001`、`DEV-SEC-PII-001`）。
 - **DEV-SEC-AUDIT-001-R4 防止日誌注入**：寫入日誌的使用者輸入去除或跳脫換行（CR、LF）與控制字元，避免偽造日誌紀錄。
 - **DEV-SEC-AUDIT-001-R5 防竄改與保存**：稽核紀錄只允許新增，應用程式帳號不得修改或刪除；保存期限依組織規範（例如至少 6 個月），並集中保存或備份。
-- **DEV-SEC-AUDIT-001-R6 集中實作**：以共用元件（AOP、Interceptor、共用 Service）記錄，避免各功能各自撰寫而遺漏或格式不一。
+- **DEV-SEC-AUDIT-001-R6 集中實作**：以共用機制（攔截層或共用稽核元件）記錄，避免各功能各自撰寫而遺漏或格式不一。
 - **DEV-SEC-AUDIT-001-R7 稽核失敗處理**：稽核紀錄寫入失敗時，敏感操作（例如匯出個資、權限變更）應中止並回應錯誤，由專案定義哪些操作屬於此類。
 
 ## 移轉專案

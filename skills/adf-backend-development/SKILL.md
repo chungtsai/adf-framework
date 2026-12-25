@@ -1,6 +1,6 @@
 ---
 name: adf-backend-development
-description: 依已核准的 design.md 與 BR/VAL/Q Rules 實作後端程式碼（Service、API、DAO/SQL、交易、錯誤處理）。在 Module 的 Design 已經 Human 核准且需要寫後端程式時使用；需求、Rule 或 Design 尚未核准時改用 adf-develop 判斷下一步，前端實作改用 adf-frontend-development。
+description: 依已核准的 design.md 與 BR/VAL/Q Rules 實作後端程式碼（API、業務邏輯、資料存取/SQL、交易、錯誤處理）。在 Module 的 Design 已經 Human 核准且需要寫後端程式時使用；需求、Rule 或 Design 尚未核准時改用 adf-develop 判斷下一步，前端實作改用 adf-frontend-development。
 ---
 
 # ADF Backend Development

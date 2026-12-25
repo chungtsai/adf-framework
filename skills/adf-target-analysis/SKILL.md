@@ -6,7 +6,7 @@ description: 分析既有 Target 系統目前實作行為，供 Retrofit 或 Bas
 # ADF Target Analysis
 
 ## 目的
-將 React、API、Service、Query、Validation、Permission、Transaction 等現況視為 TARGET_OBSERVED Evidence；現況不等於正確需求。
+將畫面、API、業務邏輯、Query、Validation、Permission、Transaction 等現況視為 TARGET_OBSERVED Evidence；現況不等於正確需求。
 
 ## 共用規範
 執行前透過 `adf-project-install/scripts/project.mjs resolve <project> <resource-key>` 讀取並遵守：

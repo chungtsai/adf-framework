@@ -1,6 +1,6 @@
 ---
 id: DEV-SEC-UPLOAD-001
-version: 1.0
+version: 1.1
 status: DRAFT
 change_policy: REQUIRED
 ---
@@ -22,6 +22,6 @@ change_policy: REQUIRED
 - **DEV-SEC-UPLOAD-001-R8 權限與筆數**：下載與匯出檢查功能權限與資料範圍（`DEV-SEC-001`、`DEV-SEC-SCOPE-001`），匯出筆數依 `DEV-PAGE-001`，個資依 `DEV-SEC-PII-001` 遮罩。
 
 ## 驗證方式
-- 上傳 `.jsp`、`.exe`、把 `.exe` 改名為 `.pdf`、超過大小上限的檔案：一律拒絕。
+- 上傳伺服器端可執行的程式檔、`.exe`、把 `.exe` 改名為 `.pdf`、超過大小上限的檔案：一律拒絕。
 - 上傳後確認伺服器存放名稱不是原始檔名，且位置無法以網址直接存取。
 - 資料內容為 `=1+1`、`=HYPERLINK("http://example.com")`、`@SUM(A1)` 時，匯出檔案開啟後顯示原文字，不計算。

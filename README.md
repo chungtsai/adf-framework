@@ -224,7 +224,7 @@ Migration 不以「新系統能跑」為完成條件。ADF 先從 Legacy 建立�
 
 - **`adf-feature-init`** — 初始化 Module、manifest、spec/design/verification 基本結構與工作狀態。
 - **`adf-requirement-analysis`** — 將 NEW/CHANGE Requirement 分析成可追蹤需求，CHANGE 聚焦 Requirement Delta。
-- **`adf-legacy-analysis`** — 從 JSP/Servlet/Service/DAO/SQL 等 Legacy Source 逐入口追到 SQL 或副作用，以 8 類必查清單建立 `analysis/legacy-behavior.md`（`LB-*`，附證據位置）；不確定必須標 UNKNOWN / REVIEW_REQUIRED。
+- **`adf-legacy-analysis`** — 從畫面、請求入口、業務邏輯、資料存取到 SQL 的 Legacy Source 逐入口追到 SQL 或副作用，以 8 類必查清單建立 `analysis/legacy-behavior.md`（`LB-*`，附證據位置）；不確定必須標 UNKNOWN / REVIEW_REQUIRED。
 - **`adf-target-analysis`** — 從既有 Target 程式反向建立 Current-State Evidence；OBSERVED 不等於 APPROVED。
 - **`adf-business-rule`** — 建立/更新 BR-* Business Rules 與 VAL-* Validation Rules。
 - **`adf-query-analysis`** — 建立 Q-*，分析條件、Null/Empty、日期、Join、排序、分頁、權限範圍與組合測試策略。
@@ -299,7 +299,7 @@ node .claude/skills/adf-project-install/scripts/module-check.mjs modules/<module
 
 ### 專案自訂 Hook（v5.8.0）
 
-每個專案的規範不同，有些要用專案自己的工具檢查（例如 Java 以 ASM 檢查 `.class`、公司既有的 bat 檢查程式），有些完全不需要。ADF 不內建檢查內容，只提供插入點、呼叫方式與 Gate 保護：
+每個專案的規範不同，有些要用專案自己的工具檢查（例如編譯產物掃描、公司既有的 bat 檢查程式），有些完全不需要。ADF 不內建檢查內容，只提供插入點、呼叫方式與 Gate 保護：
 
 ```bash
 node .claude/skills/adf-project-install/scripts/hooks.mjs run . --module modules/<module-id> --at after:development.backend   # 執行該插入點的 Hook

@@ -1,6 +1,6 @@
 ---
 id: DEV-ERR-001
-version: 1.0
+version: 1.1
 status: DRAFT
 change_policy: RECOMMENDED
 ---
@@ -18,7 +18,7 @@ change_policy: RECOMMENDED
 
 ## 驗證方式
 - 測試：每種錯誤情境的 HTTP 狀態與回應格式符合 R1、R2；系統錯誤的回應不含 Stack Trace 或 SQL。
-- Code Review：Controller 沒有各自組錯誤回應；前端沒有各自解析錯誤格式。
+- Code Review：API 入口沒有各自組錯誤回應；前端沒有各自解析錯誤格式。
 
 ## 相關規範
 - `DEV-MSG-001`：訊息以代碼引用。

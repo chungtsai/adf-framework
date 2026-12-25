@@ -1,6 +1,6 @@
 ---
 id: DEV-SEC-HEADER-001
-version: 1.0
+version: 1.1
 status: DRAFT
 change_policy: RECOMMENDED
 ---
@@ -18,9 +18,9 @@ change_policy: RECOMMENDED
   - HTTPS 站台加上 `Strict-Transport-Security: max-age=31536000`。
 - **DEV-SEC-HEADER-001-R2 快取控制**：含個資或登入後內容的回應設 `Cache-Control: no-store`，避免被瀏覽器或代理伺服器快取。
 - **DEV-SEC-HEADER-001-R3 隱藏伺服器資訊**：移除或改寫 `Server`、`X-Powered-By` 等版本資訊；錯誤頁使用自訂頁面，不顯示預設錯誤頁與 Stack Trace。
-- **DEV-SEC-HEADER-001-R4 關閉不需要的功能**：關閉目錄列表、`TRACE`／`OPTIONS` 等不需要的 HTTP 方法、範例程式與預設管理介面（例如 Tomcat Manager）。
+- **DEV-SEC-HEADER-001-R4 關閉不需要的功能**：關閉目錄列表、`TRACE`／`OPTIONS` 等不需要的 HTTP 方法、範例程式與伺服器預設管理介面。
 - **DEV-SEC-HEADER-001-R5 CORS**：只允許明確列出的來源；不得 `Access-Control-Allow-Origin: *` 並同時允許帶憑證（配合 `DEV-SEC-CSRF-001`）。
-- **DEV-SEC-HEADER-001-R6 集中設定**：標頭在 Web Server、Gateway 或共用 Filter 統一設定，不在各功能中各自設定。
+- **DEV-SEC-HEADER-001-R6 集中設定**：標頭在 Web Server、Gateway 或應用程式的共用攔截層統一設定，不在各功能中各自設定。
 
 ## 驗證方式
 - 以瀏覽器開發者工具或 `curl -I` 檢查首頁、登入頁、API 與下載回應都有 R1、R2 的標頭，且沒有伺服器版本資訊。

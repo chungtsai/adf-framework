@@ -227,7 +227,7 @@ node <skill-root>/scripts/hooks.mjs list   <project> [--module modules/<id>]
 
 ### 8.6 範例 Hook（預設不安裝）
 
-`adf-project-install/assets/hooks/` 提供三個範例：`HK-MYBATIS-01`（跨平台 `.mjs`，檢查 MyBatis `${}`）、`HK-ASM-01`（bat／sh 呼叫專案自行開發的 ASM 規則 jar）、`HK-DBA-01`（流程型，DBA 確認）。範例**不會**隨 `install`、`update`、`standards` 安裝，只能以獨立指令並指定範例安裝：
+`adf-project-install/assets/hooks/` 提供三個範例：`HK-MYBATIS-01`（跨平台 `.mjs`，檢查 MyBatis `${}`）、`HK-ASM-01`（bat／sh 呼叫專案自行開發的 ASM 規則 jar）、`HK-DBA-01`（流程型，DBA 確認）。前兩個是特定技術的示範，專案有使用該技術才安裝；其他技術棧參考其寫法自行撰寫，或由 `adf-rule-automation` 產生。範例**不會**隨 `install`、`update`、`standards` 安裝，只能以獨立指令並指定範例安裝：
 
 ```bash
 node <skill-root>/scripts/hooks.mjs sample <project>                                     # 只列出，不寫入

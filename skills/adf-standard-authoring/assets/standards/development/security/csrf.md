@@ -1,6 +1,6 @@
 ---
 id: DEV-SEC-CSRF-001
-version: 1.0
+version: 1.1
 status: DRAFT
 change_policy: REQUIRED
 ---
@@ -11,7 +11,7 @@ change_policy: REQUIRED
 
 ## 規則
 - **DEV-SEC-CSRF-001-R1 GET 不異動**：GET、HEAD 只能查詢；新增、修改、刪除、狀態變更、寄信、產生檔案等有副作用的動作一律使用 POST、PUT、PATCH、DELETE。
-- **DEV-SEC-CSRF-001-R2 驗證 CSRF Token**：所有異動請求必須帶後端產生、與 Session 綁定的 CSRF Token（表單隱藏欄位或 `X-CSRF-Token` 標頭），後端驗證不符即拒絕；使用框架內建機制（例如 Spring Security CSRF），不自行關閉。
+- **DEV-SEC-CSRF-001-R2 驗證 CSRF Token**：所有異動請求必須帶後端產生、與 Session 綁定的 CSRF Token（表單隱藏欄位或 `X-CSRF-Token` 標頭），後端驗證不符即拒絕；使用框架內建機制，不自行關閉。
 - **DEV-SEC-CSRF-001-R3 Cookie SameSite**：Session Cookie 設 `SameSite=Lax` 或 `Strict`（依 `DEV-SEC-AUTH-001`），作為第二道防線，不取代 R2。
 - **DEV-SEC-CSRF-001-R4 不接受跨站來源**：異動請求可再檢查 `Origin`／`Referer` 必須是本系統網域；CORS 不得設定 `Access-Control-Allow-Origin: *` 同時允許帶 Cookie。
 - **DEV-SEC-CSRF-001-R5 例外需核准**：以 Bearer Token（非 Cookie）驗證的純 API 可不使用 CSRF Token，但需在設計文件說明並經 Human 核准。
@@ -21,7 +21,7 @@ change_policy: REQUIRED
 <!-- ✗ 禁止：GET 刪除，惡意網頁放 <img src="/account/delete?id=1"> 即可觸發 -->
 <a href="/account/delete?id=1">刪除</a>
 <!-- ✓ 正確：POST 並帶 CSRF Token -->
-<form method="post" action="/account/delete"><input type="hidden" name="_csrf" value="${_csrf.token}"><input type="hidden" name="id" value="1"></form>
+<form method="post" action="/account/delete"><input type="hidden" name="_csrf" value="（後端產生的 Token）"><input type="hidden" name="id" value="1"></form>
 ```
 
 ## 移轉專案

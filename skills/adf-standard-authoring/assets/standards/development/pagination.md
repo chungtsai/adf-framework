@@ -19,10 +19,10 @@ change_policy: REQUIRED
 - **DEV-PAGE-001-R7 上限可設定**：每頁上限與各功能的最大筆數集中設定（設定檔或共用常數），並寫在設計文件中。
 
 ## 範例
-```java
-int size = (req.size() <= 0 || req.size() > MAX_PAGE_SIZE) ? DEFAULT_PAGE_SIZE : req.size();
-long total = mapper.count(cond);
-if (exporting && total > MAX_EXPORT_ROWS) throw new BizException("MSG_EXPORT_TOO_MANY", MAX_EXPORT_ROWS);
+```text
+size  = 請求筆數 <= 0 或 > 每頁上限 ? 預設筆數 : 請求筆數
+total = 依相同條件計算筆數
+若為匯出 且 total > 匯出上限 → 回應「筆數過多，請縮小條件」，不執行主要查詢
 ```
 
 ## 移轉專案

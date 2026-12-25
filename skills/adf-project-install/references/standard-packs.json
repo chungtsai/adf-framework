@@ -5,7 +5,7 @@
       "id": "sql-injection",
       "category": "recommended",
       "title": "安全性檢查：禁止以串接方式撰寫 SQL（SQL Injection）",
-      "summary": "所有 SQL 參數綁定；禁止串接與 MyBatis ${}；排序欄位走白名單；LIKE 跳脫；必填的 LIKE 不可只輸入 %。",
+      "summary": "所有 SQL 參數綁定；禁止串接與原樣代入語法；排序欄位走白名單；LIKE 跳脫；必填的 LIKE 不可只輸入 %。",
       "applies": ["NEW", "CHANGE", "MIGRATION"],
       "resources": ["standard/development/security/sql-injection.md"]
     },
@@ -37,7 +37,7 @@
       "id": "write-condition",
       "category": "recommended",
       "title": "修改與刪除：至少一個強制條件",
-      "summary": "UPDATE／DELETE 不得條件全選填；強制條件由後端檢查、不放在 <if> 中，並檢查影響筆數。",
+      "summary": "UPDATE／DELETE 不得條件全選填；強制條件由後端檢查、不放在可略過的條件分支中，並檢查影響筆數。",
       "applies": ["NEW", "CHANGE", "MIGRATION"],
       "resources": ["standard/development/security/write-condition.md"]
     },
@@ -69,7 +69,7 @@
       "id": "xss",
       "category": "recommended",
       "title": "輸出編碼：防止 XSS",
-      "summary": "JSP 與前端輸出一律依情境編碼；禁止未清理資料進 innerHTML／v-html；富文字白名單清理。",
+      "summary": "所有畫面輸出一律依情境編碼；禁止未清理資料以原始 HTML 插入；富文字白名單清理。",
       "applies": ["NEW", "CHANGE", "MIGRATION"],
       "resources": ["standard/development/security/xss.md"]
     },
@@ -141,7 +141,7 @@
       "id": "dependency",
       "category": "recommended",
       "title": "第三方元件：不得使用含已知高風險弱點的版本",
-      "summary": "相依套件由建置工具管理；CI 加入元件弱點掃描；不帶入 Struts、log4j 1.x 等舊元件。",
+      "summary": "相依套件由建置工具管理；CI 加入元件弱點掃描；不帶入已停止維護的舊元件。",
       "applies": ["NEW", "CHANGE", "MIGRATION"],
       "resources": ["standard/development/security/dependency.md"]
     },
@@ -181,7 +181,7 @@
       "id": "xml",
       "category": "optional",
       "title": "XML 外部實體（XXE）與不安全的反序列化",
-      "summary": "XML 解析器停用 DTD 與外部實體；禁止對外部資料使用 Java 原生反序列化；JSON 不允許任意型別。",
+      "summary": "XML 解析器停用 DTD 與外部實體；禁止對外部資料使用可還原任意物件的反序列化；JSON 不允許任意型別。",
       "applies": ["NEW", "CHANGE", "MIGRATION"],
       "resources": ["standard/development/security/xml-deserialization.md"]
     },
