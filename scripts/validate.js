@@ -1,3 +1,5 @@
+import {createHash} from "node:crypto";
+import {gunzipSync} from "node:zlib";
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -281,4 +283,11 @@ for(const d of allSkillEntries){
 }
 // macOS bash 3.2 會把緊接在 $VAR 後的非 ASCII 字元當成變數名稱（set -u 時 unbound variable），一律寫成 ${VAR}
 for(const f of fs.readdirSync(path.join(root,'scripts')).filter(f=>f.endsWith('.sh'))) fs.readFileSync(path.join(root,'scripts',f),'utf8').split('\n').forEach((l,i)=>{if(/\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7F]/.test(l)) errors.push(`scripts/${f}:${i+1}: use \${VAR} before non-ASCII text (macOS bash 3.2)`);});
+// 報表內附的 mermaid：解壓後的內容必須與登錄的官方檔案相同，並附授權文字
+{
+ const dir=path.join(root,'skills/adf-project-install/assets/report/vendor'),meta=JSON.parse(fs.readFileSync(path.join(dir,'mermaid.json'),'utf8'));
+ const sha=createHash('sha256').update(gunzipSync(fs.readFileSync(path.join(dir,'mermaid.min.js.gz')))).digest('hex');
+ if(sha!==meta.sha256) errors.push('assets/report/vendor/mermaid.min.js.gz 與 mermaid.json 的 sha256 不同');
+ if(!fs.readFileSync(path.join(dir,'mermaid.LICENSE.txt'),'utf8').startsWith(`mermaid ${meta.version} `)) errors.push('mermaid.LICENSE.txt 的版本與 mermaid.json 不同');
+}
 if(errors.length){console.error(errors.join('\n'));process.exitCode=1;}else console.log(`Validated ${dirs.length} skills and ${seen.size} single-source resources.`);

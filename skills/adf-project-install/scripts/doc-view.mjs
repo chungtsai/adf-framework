@@ -267,7 +267,10 @@ export function renderMarkdown(text, opts) {
           if (c && c[1].charAt(0) === mark.charAt(0) && c[1].length >= mark.length) { i++; break; }
           code.push(L[i].t);
         }
-        out.push((lang ? '<div class="lang">' + (lang === 'mermaid' ? '流程圖（Mermaid 原始碼）' : esc(lang)) + '</div>' : '') + '<pre' + at(n) + '><code>' + esc(code.join('\n')) + '</code></pre>');
+        const src = '><code>' + esc(code.join('\n')) + '</code></pre>';
+        // Mermaid：先輸出原始碼，由畫面的 mmDraw 畫成圖；沒有畫出來時就維持原始碼
+        if (/^mermaid$/i.test(lang)) out.push('<div class="mm"' + at(n) + '><div class="lang">Mermaid 圖表<span class="mmb"></span></div><div class="mmg"></div><pre' + src + '</div>');
+        else out.push((lang ? '<div class="lang">' + esc(lang) + '</div>' : '') + '<pre' + at(n) + src);
         continue;
       }
       if ((m = HEAD.exec(t))) {
