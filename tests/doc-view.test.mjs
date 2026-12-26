@@ -1,6 +1,7 @@
 // 進度報表的文件閱讀（core/module-format.md 10.12）：文件清單、Markdown 轉換與本機伺服器的讀取範圍。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -41,7 +42,7 @@ test('Markdown：標題與目錄、清單、表格、程式碼、行號與 ID �
   assert.match(r.html, /<tr data-line="14" data-def="BR-001">/);
   assert.match(r.html, /<td data-l="說明" style="text-align:center">a \| <code>b<\/code><\/td>/);
   assert.match(r.html, /data-l="說明"[^>]*class="blank"/);
-  assert.match(r.html, /Mermaid 原始碼[\s\S]*A--&gt;B/);
+  assert.match(r.html, /<div class="mm" data-line="17">[\s\S]*<pre><code>A--&gt;B<\/code><\/pre><\/div>$/, 'Mermaid 保留跳脫後的原始碼，由畫面畫成圖');
 });
 
 test('Markdown：文件內的 HTML、危險連結與外部圖片不會生效', () => {
@@ -99,6 +100,18 @@ test('本機伺服器：讀取目前內容，只開放 modules／standards／.ad
   const out = path.join(root, 'out.html');
   exportHtml(root, out, {git: false});
   assert.doesNotMatch(fs.readFileSync(out, 'utf8'), /SECRET_MARK/);
+});
+
+test('Mermaid：內附程式由本機伺服器提供，需要 token，解壓後與登錄的 sha256 相同', async t => {
+  const s = await startServer(project(t), {git: false});
+  t.after(() => s.close());
+  const url = `http://127.0.0.1:${s.port}/api/mermaid`;
+  assert.equal((await fetch(url)).status, 403);
+  const r = await fetch(url, {headers: {'X-ADF-Token': s.token}});
+  assert.match(r.headers.get('content-type'), /javascript/);
+  const meta = JSON.parse(fs.readFileSync(new URL('../skills/adf-project-install/assets/report/vendor/mermaid.json', import.meta.url), 'utf8'));
+  assert.equal(crypto.createHash('sha256').update(Buffer.from(await r.arrayBuffer())).digest('hex'), meta.sha256);
+  assert.ok(!renderViewer({mode: 'static'}).includes('__esbuild_esm_mermaid'), '離線單檔不內嵌');
 });
 
 test('畫面注入 renderMarkdown，注入後的函式可獨立執行', () => {
