@@ -26,6 +26,7 @@ import {GLOSSARY_FILE, readGlossary, termsFor} from './glossary.mjs';
 import {loadHooks, HOOKS_FILE} from './hooks.mjs';
 import {loadGuidance, GUIDANCE_FILE, appliesTo as guideAppliesTo, live as guideLive} from './guidance.mjs';
 import {createRunCache} from './run-cache.mjs';
+import {withFileLock, writeFileAtomic} from './file-lock.mjs';
 
 export const FORMAT = 1;
 export const AP_DIR = '.adf/autopilot';
@@ -42,6 +43,14 @@ export const POLICY_TEMPLATE = fs.readFileSync(POLICY_FILE, 'utf8');
 export const DEFAULT_POLICY = Object.freeze(parseYaml(POLICY_TEMPLATE));
 
 const DONE_RAW = ['done', 'passed', 'not_applicable'];
+// 多個子代理會同時執行 decide：所有會寫入狀態的子指令都在同一個專案鎖內「讀取 → 修改 → 寫回」，否則後寫的會蓋掉先寫的
+const LOCK_FILE = '.lock';
+function locked(project, fn, create = false) {
+  const dir = path.join(project, AP_DIR);
+  if (create) fs.mkdirSync(dir, {recursive: true});
+  if (!fs.existsSync(dir)) return fn(); // 還沒有任何 run，由 fn 回報錯誤
+  return withFileLock(path.join(dir, LOCK_FILE), fn);
+}
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const get = (o, p) => p.split('.').reduce((x, k) => (isObj(x) ? x[k] : undefined), o);
 const now = () => new Date().toISOString();
@@ -168,8 +177,8 @@ function savePlan(project, plan, ctx = {}) {
   const d = runDir(project, plan.run);
   fs.mkdirSync(d, {recursive: true});
   const prog = renderProgress(project, plan, ctx);
-  fs.writeFileSync(path.join(d, 'plan.json'), JSON.stringify(plan, null, 2) + '\n');
-  fs.writeFileSync(path.join(d, 'progress.md'), prog);
+  writeFileAtomic(path.join(d, 'plan.json'), JSON.stringify(plan, null, 2) + '\n');
+  writeFileAtomic(path.join(d, 'progress.md'), prog);
   return prog;
 }
 
@@ -205,7 +214,8 @@ export function runId(date = new Date()) {
   return date.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
 }
 
-export function start(project, {goal, modules, date} = {}) {
+export function start(project, a = {}) { return locked(project, () => startRun(project, a), true); }
+function startRun(project, {goal, modules, date} = {}) {
   if (!goal) fail('start 需要 --goal');
   if (!modules?.length) fail('start 需要至少一個 --module');
   const cur = activeRun(project);
@@ -235,12 +245,21 @@ export function start(project, {goal, modules, date} = {}) {
 }
 
 // ---------- next ----------
-function decisionsByTask(project, plan) {
-  const out = new Map();
+/**
+ * 本次 run 的決策：Map('<module>/<DEC>' → 決策)。DEC-* 只在 Module 內唯一，不可單獨當鍵；
+ * 任務編號每次 run 都從 T-001 起，所以要連同 Module 與 Work Item 一起比對，才不會算到前一次 run 的決策。
+ */
+function runDecisions(project, plan) {
+  const tasks = taskMapOf(plan), out = new Map();
   for (const id of plan.modules) for (const {workItem, parsed} of readDecisionFiles(moduleDir(project, id)))
-    for (const r of parsed.rows) out.set(r.v.id, {...r.v, module: id, workItem});
+    for (const r of parsed.rows) {
+      const t = tasks.get(r.v.task);
+      if (t && t.module === id && t.work_item === workItem) out.set(`${id}/${r.v.id}`, {...r.v, module: id, workItem});
+    }
   return out;
 }
+/** 審查包與 answers 使用的決策代號：一個 Module 時為 DEC-001，多個 Module 時加任務編號 T-011_DEC-001 */
+const decRef = (plan, d) => (plan.modules.length > 1 ? `${d.task}_${d.id}` : d.id);
 
 /** 相依與先行深度是否允許執行（不看並行上限） */
 export function ready(plan, t, policy, map = null) {
@@ -269,9 +288,8 @@ function checkPolicy(project, plan) {
 }
 
 function stopState(project, plan, policy, preDecs = null) {
-  const taskIds = new Set(plan.tasks.map(t => t.id));
-  const allDecs = preDecs || decisionsByTask(project, plan);
-  const d4 = [...allDecs.values()].filter(d => d.level === 'D4' && d.status === 'DEFERRED' && taskIds.has(d.task));
+  const allDecs = preDecs || runDecisions(project, plan);
+  const d4 = [...allDecs.values()].filter(d => d.level === 'D4' && d.status === 'DEFERRED');
   if (policy.stop_on.includes('D4') && (d4.length || plan.tasks.some(t => t.status === 'BLOCKED')))
     return 'D4：有不可回復的動作或阻擋事項待 Human 確認';
   const pending = plan.tasks.filter(t => ['TODO', 'RUNNING'].includes(t.status));
@@ -280,7 +298,8 @@ function stopState(project, plan, policy, preDecs = null) {
   return null;
 }
 
-export function next(project) {
+export function next(project) { return locked(project, () => nextTasks(project)); }
+function nextTasks(project) {
   const plan = requireRun(project);
   const {policy, stop} = checkPolicy(project, plan);
   if (stop) return {run: plan.run, tasks: [], stop: true, reason: stop};
@@ -356,7 +375,8 @@ function preflightSummary(project, moduleId, stage, skill, workType) {
   return lines;
 }
 
-export function handoff(project, taskId, ctx = null) {
+export function handoff(project, taskId, ctx = null) { return locked(project, () => handoffTask(project, taskId, ctx)); }
+function handoffTask(project, taskId, ctx) {
   const plan = ctx?.plan || requireRun(project);
   const t = taskOf(plan, taskId);
   if (!['TODO', 'RUNNING'].includes(t.status)) fail(`${t.id} 的狀態是 ${t.status}，不能派發`);
@@ -451,7 +471,8 @@ note:              # 一句話摘要（≤ 80 字）
 
 // ---------- decide ----------
 const bump = (level, steps = 1) => LEVELS[Math.min(LEVELS.indexOf(level) + steps, LEVELS.length - 1)];
-export function decide(project, a) {
+export function decide(project, a) { return locked(project, () => decideTask(project, a)); }
+function decideTask(project, a) {
   const plan = requireRun(project);
   const t = taskOf(plan, a.task || fail('decide 需要 --task'));
   if (!['D1', 'D2', 'D3', 'D4'].includes(a.level)) fail('--level 必須是 D1、D2、D3 或 D4');
@@ -495,14 +516,15 @@ export function parseReport(text) {
   return {report: y};
 }
 
-export function record(project, taskId, ctx = null) {
+export function record(project, taskId, ctx = null) { return locked(project, () => recordTask(project, taskId, ctx)); }
+function recordTask(project, taskId, ctx) {
   const plan = ctx?.plan || requireRun(project);
   const t = taskOf(plan, taskId);
   if (t.status !== 'RUNNING') fail(`${t.id} 的狀態是 ${t.status}，只能登記 RUNNING 的任務（先執行 handoff）`);
   const policy = ctx?.policy || loadPolicy(project).policy;
   const p = path.join(runDir(project, plan.run), 'handoff', `${t.id}.md`);
   const {report, error} = parseReport(readText(p));
-  const allDecs = ctx?.allDecs || decisionsByTask(project, plan);
+  const allDecs = ctx?.allDecs || runDecisions(project, plan);
   const decs = [...allDecs.values()].filter(d => d.task === t.id);
   t.decisions = [...new Set([...t.decisions, ...decs.map(d => d.id)])];
   let failure = error || null;
@@ -554,9 +576,8 @@ export function renderProgress(project, plan, ctx = {}) {
   let compact = 5;
   if (ctx.policy) compact = ctx.policy.compact_every;
   else try { compact = loadPolicy(project).policy.compact_every; } catch { /* policy 錯誤時用預設 */ }
-  const taskIds = new Set(plan.tasks.map(t => t.id));
-  const allDecs = ctx.decs || decisionsByTask(project, plan);
-  const decs = [...allDecs.values()].filter(d => taskIds.has(d.task));
+  const allDecs = ctx.decs || runDecisions(project, plan);
+  const decs = [...allDecs.values()];
   const count = f => decs.filter(f).length;
   const lines = [`# 自動駕駛進度：${plan.run}`, '', `- 目標：${plan.goal}`, `- 狀態：${plan.state}${plan.stop_reason ? `（${plan.stop_reason}）` : ''}`, ''];
   const done = plan.tasks.filter(t => t.status === 'DONE');
@@ -581,12 +602,12 @@ export function status(project) {
 
 // ---------- packet ----------
 const cell = v => String(v ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ') || '—';
-export function packet(project) {
+export function packet(project) { return locked(project, () => buildPacket(project)); }
+function buildPacket(project) {
   const plan = requireRun(project);
   if (plan.tasks.some(t => t.status === 'RUNNING')) fail('仍有執行中的任務，先 record 後再產生審查包');
-  const taskIds = new Set(plan.tasks.map(t => t.id));
-  const allDecs = decisionsByTask(project, plan);
-  const decs = [...allDecs.values()].filter(d => taskIds.has(d.task));
+  const allDecs = runDecisions(project, plan);
+  const decs = [...allDecs.values()];
   const stuck = plan.tasks.filter(t => ['BLOCKED', 'FAILED'].includes(t.status));
   const d4 = decs.filter(d => d.status === 'DEFERRED' && d.level === 'D4');
   const deferred = decs.filter(d => d.status === 'DEFERRED' && d.level !== 'D4');
@@ -599,34 +620,34 @@ export function packet(project) {
   out.push('## 1. 必須先處理（不可回復的動作、阻擋與失敗）', '');
   if (!stuck.length && !d4.length) out.push('沒有。', '');
   for (const t of stuck) { out.push(`- **${t.id}** ${t.module}／${t.stage}（${STATUS_LABEL[t.status]}）：${t.note || '—'}`); answers.push([t.id, 'RETRY | RETRY: <指示>']); }
-  for (const d of d4) { out.push(`- **${d.id}**（D4，${d.task}）${d.question}｜${d.options || ''}｜Evidence：${d.evidence}`); answers.push([d.id, '你的決定（例如：同意執行／不執行，改為…）']); }
+  for (const d of d4) { out.push(`- **${decRef(plan, d)}**（D4，${d.task}）${d.question}｜${d.options || ''}｜Evidence：${d.evidence}`); answers.push([decRef(plan, d), '你的決定（例如：同意執行／不執行，改為…）']); }
   if (stuck.length || d4.length) out.push('');
   out.push('## 2. 高風險與等待決定的問題（逐題）', '');
   if (!deferred.length) out.push('沒有。', '');
   for (const d of deferred) {
-    out.push(`### ${d.id}（${d.level}，${d.module}，${d.task}）${d.question}`, '', `- 候選：${d.options || '—'}`, `- Evidence：${d.evidence}`, `- 影響：${d.ids || '—'}（Stage：${d.stages}）`, '');
-    answers.push([d.id, '你的決定']);
+    out.push(`### ${decRef(plan, d)}（${d.level}，${d.module}，${d.task}）${d.question}`, '', `- 候選：${d.options || '—'}`, `- Evidence：${d.evidence}`, `- 影響：${d.ids || '—'}（Stage：${d.stages}）`, '');
+    answers.push([decRef(plan, d), '你的決定']);
   }
   out.push('## 3. 待核准的 Human Gate（依 Stage 順序；上游不核准時下游不需回覆）', '');
   if (!gates.length) out.push('沒有。', '');
   else {
     out.push('| 任務 | Module | Stage | Skill | 摘要 | 相關決策 |', '|---|---|---|---|---|---|');
-    for (const t of gates) { out.push(`| ${t.id} | ${t.module} | ${t.stage} | ${t.skill} | ${cell(t.summary)} | ${t.decisions.join('、') || '—'} |`); answers.push([t.id, 'APPROVE | CHANGES: <要修改的地方>']); }
+    for (const t of gates) { out.push(`| ${t.id} | ${t.module} | ${t.stage} | ${t.skill} | ${cell(t.summary)} | ${t.decisions.map(id => decRef(plan, {id, task: t.id})).join('、') || '—'} |`); answers.push([t.id, 'APPROVE | CHANGES: <要修改的地方>']); }
     out.push('', '核准前請閱讀各 Module 的 `specification.md`（或 `srs.md`）與本次修改的檔案（`handoff/<任務>.md` 的回報列出 changed）。', '');
   }
   out.push('## 4. AI 自動決定的中風險決策（D2，逐條確認）', '');
   if (!d2.length) out.push('沒有。', '');
   else {
     out.push('| ID | Module | 問題 | 決定 | 其他選項 | Evidence | 影響 ID |', '|---|---|---|---|---|---|---|');
-    for (const d of d2) { out.push(`| ${d.id} | ${d.module} | ${cell(d.question)} | ${cell(d.decision)} | ${cell(d.options)} | ${cell(d.evidence)} | ${cell(d.ids)} |`); answers.push([d.id, 'ACCEPT | OVERRIDE: <新決定>']); }
+    for (const d of d2) { out.push(`| ${decRef(plan, d)} | ${d.module} | ${cell(d.question)} | ${cell(d.decision)} | ${cell(d.options)} | ${cell(d.evidence)} | ${cell(d.ids)} |`); answers.push([decRef(plan, d), 'ACCEPT | OVERRIDE: <新決定>']); }
     out.push('');
   }
   out.push('## 5. AI 自動決定的低風險決策（D1，可整批確認）', '');
   if (!d1.length) out.push('沒有。', '');
   else {
     out.push('| ID | Module | 問題 | 決定 | Evidence |', '|---|---|---|---|---|');
-    for (const d of d1) out.push(`| ${d.id} | ${d.module} | ${cell(d.question)} | ${cell(d.decision)} | ${cell(d.evidence)} |`);
-    out.push('', '要推翻其中一項時，在 answers 另加一行 `DEC-xxx: "OVERRIDE: <新決定>"`。', '');
+    for (const d of d1) out.push(`| ${decRef(plan, d)} | ${d.module} | ${cell(d.question)} | ${cell(d.decision)} | ${cell(d.evidence)} |`);
+    out.push('', `要推翻其中一項時，在 answers 另加一行，例如 \`${decRef(plan, d1[0])}: "OVERRIDE: <新決定>"\`。`, '');
     answers.push(['D1_ALL', 'ACCEPT']);
   }
   out.push('## 回覆', '', '```yaml', 'answers:');
@@ -657,7 +678,8 @@ function reset(project, plan, t, note, stageQueue = null) {
   }
 }
 
-export function applyReview(project) {
+export function applyReview(project) { return locked(project, () => applyAnswers(project)); }
+function applyAnswers(project) {
   const plan = requireRun(project);
   const p = path.join(runDir(project, plan.run), 'review-packet.md');
   const text = readText(p) ?? fail('沒有 review-packet.md（先執行 packet）');
@@ -666,7 +688,7 @@ export function applyReview(project) {
   let y;
   try { y = parseYaml(m[1]) || {}; } catch (e) { fail(`answers 無法解析：${e.message}`); }
   const ans = Object.fromEntries(Object.entries(isObj(y.answers) ? y.answers : {}).filter(([, v]) => v !== null && String(v).trim() !== '').map(([k, v]) => [k, String(v).trim()]));
-  const decs = decisionsByTask(project, plan);
+  const decs = runDecisions(project, plan);
   const taskIds = new Set(plan.tasks.map(t => t.id));
   const taskIndex = new Map(plan.tasks.map((t, i) => [t.id, i]));
   const taskMap = new Map(plan.tasks.map(t => [t.id, t]));
@@ -702,11 +724,12 @@ export function applyReview(project) {
     } else problems.push(`${t.id}：目前狀態 ${t.status}，不需要回覆`);
   }
   // 2. 決策（在記憶體更新狀態，最後批次寫回決策檔、manifest 與 policy）
-  const decide1 = (id, d, a) => {
+  const decide1 = (d, a) => {
+    const id = d.id, ref = decRef(plan, d);
     const t = taskMap.get(d.task);
     if (d.status === 'AUTO') {
-      if (a === 'ACCEPT') { d.status = 'CONFIRMED'; queueDec(d.module, id, {status: 'CONFIRMED'}); applied.push(`${id} 確認`); return; }
-      if (!/^OVERRIDE\s*:/.test(a)) { problems.push(`${id}：回覆必須是 ACCEPT 或 OVERRIDE: <新決定>`); return; }
+      if (a === 'ACCEPT') { d.status = 'CONFIRMED'; queueDec(d.module, id, {status: 'CONFIRMED'}); applied.push(`${ref} 確認`); return; }
+      if (!/^OVERRIDE\s*:/.test(a)) { problems.push(`${ref}：回覆必須是 ACCEPT 或 OVERRIDE: <新決定>`); return; }
       const nd = a.replace(/^OVERRIDE\s*:\s*/, '');
       const patch = {status: 'OVERRIDDEN', original: d.decision, decision: nd, decider: 'HUMAN'};
       Object.assign(d, patch); queueDec(d.module, id, patch);
@@ -715,7 +738,7 @@ export function applyReview(project) {
       const cands = plan.tasks.filter(x => x.module === d.module && (stages.includes(x.stage) || x === t));
       const first = cands.sort((a1, b1) => order(a1.id) - order(b1.id))[0];
       if (first) reset(project, plan, first, `${id} 被 Human 推翻，改為：${nd}`, stageQueue);
-      applied.push(`${id} 推翻${first ? `，${first.id} 起重做` : ''}`);
+      applied.push(`${ref} 推翻${first ? `，${first.id} 起重做` : ''}`);
       return;
     }
     if (d.status === 'DEFERRED') {
@@ -725,20 +748,26 @@ export function applyReview(project) {
         const still = [...decs.values()].some(x => x.task === t.id && x.status === 'DEFERRED');
         if (!still) { t.status = 'TODO'; t.attempts = 0; t.note = `Human 已決定：${t.decisions.map(x => x === id ? `${id}＝${a}` : x).join('；')}`; }
       }
-      applied.push(`${id} 由 Human 決定`);
+      applied.push(`${ref} 由 Human 決定`);
       return;
     }
-    problems.push(`${id}：目前狀態 ${d.status}，不需要回覆`);
+    problems.push(`${ref}：目前狀態 ${d.status}，不需要回覆`);
   };
+  const DEC_KEY = /^(?:(T-\d+)_)?(DEC-\d+)$/;
+  const answered = new Set();
   for (const [k, a] of Object.entries(ans)) {
-    if (!/^DEC-\d+$/.test(k)) continue;
-    const d = decs.get(k);
-    if (!d) { problems.push(`${k}：不是本次自動駕駛的決策`); continue; }
-    decide1(k, d, a);
+    const [, task, id] = DEC_KEY.exec(k) || [];
+    if (!id) continue;
+    const found = [...decs.values()].filter(d => d.id === id && (!task || d.task === task));
+    if (!found.length) { problems.push(`${k}：不是本次自動駕駛的決策`); continue; }
+    if (found.length > 1) { found.forEach(d => answered.add(d)); problems.push(`${k}：多個 Module 都有這個編號，請改用 ${found.map(d => decRef(plan, d)).join(' 或 ')}`); continue; }
+    if (answered.has(found[0])) { problems.push(`${k}：同一個決策重複回覆，只採用第一個`); continue; }
+    answered.add(found[0]);
+    decide1(found[0], a);
   }
   if (ans.D1_ALL === 'ACCEPT')
-    for (const [id, d] of decs) if (d.level === 'D1' && d.status === 'AUTO' && !ans[id] && taskIds.has(d.task)) { d.status = 'CONFIRMED'; queueDec(d.module, id, {status: 'CONFIRMED'}); applied.push(`${id} 確認`); }
-  for (const k of Object.keys(ans)) if (!/^DEC-\d+$/.test(k) && k !== 'D1_ALL' && !taskIds.has(k)) problems.push(`${k}：不認得的項目`);
+    for (const d of decs.values()) if (d.level === 'D1' && d.status === 'AUTO' && !answered.has(d)) decide1(d, 'ACCEPT');
+  for (const k of Object.keys(ans)) if (!DEC_KEY.test(k) && k !== 'D1_ALL' && !taskIds.has(k)) problems.push(`${k}：不認得的項目`);
 
   for (const [mod, updates] of stageQueue) setStages(project, mod, updates);
   for (const [mod, updates] of decQueue) updateDecisions(moduleDir(project, mod), updates);
@@ -792,21 +821,27 @@ export function main(argv) {
     case 'handoff': {
       if (!a._.length) fail('handoff 需要任務 ID');
       if (a._.length === 1) { const h = handoff(project, a._[0]); print(h, a.json, r => r.handoff); return 0; }
-      const plan = requireRun(project), policyInfo = checkPolicy(project, plan), runCache = createRunCache();
-      const list = a._.map(id => handoff(project, id, {plan, policyInfo, runCache, deferSave: true}));
-      savePlan(project, plan, {policy: policyInfo.policy});
-      print({run: plan.run, handoffs: list}, a.json, r => r.handoffs.map(x => x.handoff).join('\n'));
+      const {run, list} = locked(project, () => {
+        const plan = requireRun(project), policyInfo = checkPolicy(project, plan), runCache = createRunCache();
+        const list = a._.map(id => handoff(project, id, {plan, policyInfo, runCache, deferSave: true}));
+        savePlan(project, plan, {policy: policyInfo.policy});
+        return {run: plan.run, list};
+      });
+      print({run, handoffs: list}, a.json, r => r.handoffs.map(x => x.handoff).join('\n'));
       return 0;
     }
     case 'decide': { const d = decide(project, a); print(d, a.json, r => `${r.id} ${r.level} ${r.status}${r.upgraded.length ? `（升級：${r.upgraded.join('；')}）` : ''}\n${r.instruction}`); return d.level === 'D4' ? 3 : 0; }
     case 'record': {
       if (!a._.length) fail('record 需要任務 ID');
       if (a._.length === 1) { const r = record(project, a._[0]); print(r, a.json, x => `${x.task} → ${x.status}${x.failure ? `（${x.failure}）` : ''}${x.stop ? `\n停止：${x.reason}` : ''}`); return r.stop ? 3 : 0; }
-      const plan = requireRun(project), {policy} = loadPolicy(project), allDecs = decisionsByTask(project, plan), runCache = createRunCache();
-      const list = a._.map(id => record(project, id, {plan, policy, allDecs, runCache, deferSave: true}));
-      savePlan(project, plan, {policy, decs: allDecs});
+      const {run, list} = locked(project, () => {
+        const plan = requireRun(project), {policy} = loadPolicy(project), allDecs = runDecisions(project, plan), runCache = createRunCache();
+        const list = a._.map(id => record(project, id, {plan, policy, allDecs, runCache, deferSave: true}));
+        savePlan(project, plan, {policy, decs: allDecs});
+        return {run: plan.run, list};
+      });
       const anyStop = list.some(x => x.stop);
-      print({run: plan.run, records: list, stop: anyStop}, a.json, r => r.records.map(x => `${x.task} → ${x.status}${x.failure ? `（${x.failure}）` : ''}${x.stop ? `\n停止：${x.reason}` : ''}`).join('\n'));
+      print({run, records: list, stop: anyStop}, a.json, r => r.records.map(x => `${x.task} → ${x.status}${x.failure ? `（${x.failure}）` : ''}${x.stop ? `\n停止：${x.reason}` : ''}`).join('\n'));
       return anyStop ? 3 : 0;
     }
     case 'packet': { const r = packet(project); print(r, a.json, x => x.packet); return 3; }
