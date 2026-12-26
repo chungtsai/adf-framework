@@ -15,6 +15,7 @@
 | Finding | 發現事項 |
 | Regression Test | 回歸測試 |
 | Autopilot | 自動駕駛（`adf-autopilot`） |
+| Coordinator | 統籌（`adf-coordinator`） |
 | Decision Record（`DEC-*`） | 決策紀錄 |
 | Provisional | 先行（等待上游核准） |
 | Review Packet | 批次審查包 |

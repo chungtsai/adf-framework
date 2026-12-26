@@ -22,5 +22,5 @@ Requirement Analysis、Legacy Analysis、Target Analysis、Rules Review、Standa
 
 Coding 不得每個檔案都詢問完成。
 
-自動駕駛（`adf-autopilot`，`core/module-format.md` 第 14 節）在 `gate_mode: batch` 時把上述 Gate 延後到批次審查包，但不取消：Stage 先標 `provisional`，只有 Human 在審查包明確回覆 `APPROVE` 後才改為 `done`；`gate_mode: stage` 時每個 Gate 仍即時停下。`BASELINE_ADOPTION` 必須 Human Approval。
+自動駕駛（`adf-autopilot`，`core/module-format.md` 第 14 節）在 `gate_mode: batch` 時把上述 Gate 延後到批次審查包，但不取消：Stage 先標 `provisional`，只有 Human 在審查包明確回覆 `APPROVE` 後才改為 `done`；`gate_mode: stage` 時每個 Gate 仍即時停下。統籌（`adf-coordinator`）在每個 Gate 當場詢問，以 `answer` 寫入 Human 的回覆，核准規則相同。`BASELINE_ADOPTION` 必須 Human Approval。
 

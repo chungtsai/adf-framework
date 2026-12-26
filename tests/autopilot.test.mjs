@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {start, next, handoff, decide, record, packet, applyReview, status, setYamlScalar, loadPolicy, parseReport, REPORT_MARKER, AP_DIR, POLICY_TEMPLATE}
+import {nextInteractive, questions, answer as reply, undispatch, setExecution, start, next, handoff, decide, record, packet, applyReview, status, setYamlScalar, loadPolicy, parseReport, REPORT_MARKER, AP_DIR, POLICY_TEMPLATE}
   from '../skills/adf-project-install/scripts/autopilot.mjs';
 import {decisionChecks, parseDecisions, appendDecision, nextDecisionId, P_CODES, DEC_FIELDS} from '../skills/adf-project-install/scripts/decisions.mjs';
 import {withFileLock} from '../skills/adf-project-install/scripts/file-lock.mjs';
@@ -35,7 +35,7 @@ const plan = root => JSON.parse(fs.readFileSync(path.join(root, AP_DIR, 'runs', 
 const stageOf = (root, mod, key) => key.split('.').reduce((o, k) => o?.[k], parseYaml(read(root, `modules/${mod}/manifest.yaml`)).status);
 
 /** 模擬子代理：把 manifest 的 Stage 標 done，在交接檔填回報 */
-function finish(root, task, {result = 'DONE', mark = true, needs = null, note = '完成'} = {}) {
+function finish(root, task, {result = 'DONE', mark = true, needs = null, note = '完成', changed = '', ctx = null} = {}) {
   const t = plan(root).tasks.find(x => x.id === task);
   if (mark && result === 'DONE') {
     const f = path.join(root, `modules/${t.module}/manifest.yaml`);
@@ -43,8 +43,8 @@ function finish(root, task, {result = 'DONE', mark = true, needs = null, note = 
   }
   const h = path.join(root, AP_DIR, 'runs', plan(root).run, 'handoff', `${task}.md`);
   const text = fs.readFileSync(h, 'utf8');
-  fs.writeFileSync(h, text.slice(0, text.lastIndexOf(REPORT_MARKER)) + `${REPORT_MARKER}\n\`\`\`yaml\nresult: ${result}\nneeds_approval: ${needs ?? ''}\nchanged: []\nblocked_reason: 測試\nnote: ${note}\n\`\`\`\n`);
-  return record(root, task);
+  fs.writeFileSync(h, text.slice(0, text.lastIndexOf(REPORT_MARKER)) + `${REPORT_MARKER}\n\`\`\`yaml\nresult: ${result}\nneeds_approval: ${needs ?? ''}\nchanged: [${changed}]\nblocked_reason: 測試\nnote: ${note}\n\`\`\`\n`);
+  return record(root, task, ctx);
 }
 function answer(root, answers) {
   const p = path.join(root, AP_DIR, 'runs', plan(root).run, 'review-packet.md');
@@ -376,4 +376,166 @@ test('檔案鎖：可重入、出錯也釋放、接手已結束程序的鎖、�
     assert.throws(() => withFileLock(f, () => 3, {timeout: 100}), /等待 \.lock 超過/);
     assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).token, lock.token);
   }
+});
+
+const LIVE = {ctx: {interactive: true}};
+
+test('統籌：問題在任務結束後立刻可答，其他 Module 繼續；有未答問題或 Gate 的 Module 不派工', t => {
+  const root = project(t, {alpha: {}, beta: {}});
+  start(root, {goal: 'g', modules: ['alpha', 'beta']});
+  assert.deepEqual(nextInteractive(root).tasks.map(x => x.id), ['T-001', 'T-005']);
+  handoff(root, 'T-001'); handoff(root, 'T-005');
+  assert.equal(nextInteractive(root).action, 'WAIT');
+  decide(root, {task: 'T-001', level: 'D4', question: '刪除舊檔', evidence: 'x', stages: 'analysis'});
+  assert.deepEqual([questions(root).question, questions(root).waiting], [null, 1]);       // 任務還在執行，先不問
+  assert.throws(() => reply(root, ['T-001_DEC-001'], '不刪除'), /還有執行中的任務/);
+  const rec = finish(root, 'T-001', {result: 'BLOCKED', ...LIVE});
+  assert.deepEqual([rec.status, rec.stop], ['BLOCKED', false]);                            // D4 不停整個 run
+  // beta 仍在執行，alpha 的問題已可回答（自動駕駛的 packet 此時會拒絕）
+  assert.throws(() => packet(root), /仍有執行中的任務/);
+  assert.equal(nextInteractive(root).action, 'ASK');
+  const q = questions(root).question;
+  assert.deepEqual([q.kind, q.level, q.keys], ['DECISION', 'D4', ['T-001_DEC-001']]);
+  assert.equal(questions(root).remaining, 0);                                              // BLOCKED 與它的決策只問一次
+  assert.throws(() => reply(root, q.keys, 'ACCEPT'), /需要寫出決定的內容/);
+  reply(root, q.keys, '不刪除，改為停用');
+  assert.match(plan(root).tasks[0].note, /不刪除，改為停用/);
+  assert.deepEqual(nextInteractive(root).tasks.map(x => x.id), ['T-001']);
+  // beta 的 Gate：未核准前不派下一個 Stage，alpha 可繼續
+  finish(root, 'T-005', LIVE);
+  const n = nextInteractive(root);
+  assert.deepEqual([n.action, n.tasks.map(x => x.id), n.questions], ['DISPATCH', ['T-001'], 1]);
+  assert.deepEqual([questions(root).question.kind, questions(root).question.task], ['GATE', 'T-005']);
+  assert.throws(() => reply(root, ['T-002'], 'APPROVE'), /不在目前待回答/);
+  assert.deepEqual(reply(root, ['T-005'], 'maybe').problems.length, 1);
+  assert.equal(plan(root).tasks[4].status, 'PROVISIONAL');
+  reply(root, ['T-005'], 'APPROVE');
+  assert.equal(stageOf(root, 'beta', 'analysis'), 'done');
+  assert.deepEqual(nextInteractive(root).tasks.map(x => x.id), ['T-001', 'T-006']);
+});
+
+test('統籌：D2 逐題、D1 整批，在核准 Gate 前詢問；推翻後重做', t => {
+  const root = project(t);
+  start(root, {goal: 'g', modules: ['alpha']});
+  handoff(root, 'T-001');
+  decide(root, {task: 'T-001', level: 'D2', category: '排序', question: '排序', decision: '日期', options: '編號', evidence: 'x', stages: 'analysis'});
+  for (const q of ['格式', '文字']) decide(root, {task: 'T-001', level: 'D1', question: q, decision: 'a', evidence: 'x', stages: 'analysis'});
+  finish(root, 'T-001', LIVE);
+  assert.deepEqual([questions(root).question.kind, questions(root).remaining], ['CONFIRM', 2]);
+  assert.throws(() => reply(root, ['DEC-001', 'T-001'], 'ACCEPT'), /一次只能回答一項/);
+  reply(root, ['DEC-001'], 'ACCEPT');
+  const batch = questions(root).question;
+  assert.deepEqual([batch.kind, batch.keys], ['CONFIRM_BATCH', ['DEC-002', 'DEC-003']]);
+  assert.throws(() => reply(root, batch.keys, 'OVERRIDE: b'), /一次只能回答一項/);
+  reply(root, batch.keys, 'ACCEPT');
+  assert.equal(questions(root).question.kind, 'GATE');
+  reply(root, ['T-001'], 'CHANGES: 補上退款');
+  assert.deepEqual([plan(root).tasks[0].status, nextInteractive(root).action], ['TODO', 'DISPATCH']);
+});
+
+test('統籌：最後一個任務完成後先確認剩下的決策，再結束', t => {
+  const root = project(t, {alpha: {edits: [['analysis: pending', 'analysis: done'], ['specification: pending', 'specification: done'], ['design: pending', 'design: done']]}});
+  start(root, {goal: 'g', modules: ['alpha']});
+  handoff(root, 'T-001');
+  decide(root, {task: 'T-001', level: 'D2', question: 'q', decision: 'd', evidence: 'x', stages: 'standards'});
+  assert.equal(finish(root, 'T-001', LIVE).status, 'DONE');
+  assert.equal(nextInteractive(root).action, 'ASK');
+  reply(root, ['DEC-001'], 'ACCEPT');
+  assert.equal(nextInteractive(root).action, 'DONE');
+  assert.equal(status(root).state, 'DONE');
+});
+
+test('統籌與自動駕駛共用 run：接手未填寫的審查包，已填寫的必須先套用', t => {
+  const root = project(t);
+  start(root, {goal: 'g', modules: ['alpha']});
+  handoff(root, 'T-001'); finish(root, 'T-001');
+  const p = path.join(root, packet(root).packet), text = fs.readFileSync(p, 'utf8');
+  fs.writeFileSync(p, text.replace('  T-001:', '  T-001: APPROVE'));
+  assert.throws(() => nextInteractive(root), /請先執行 apply-review/);
+  assert.throws(() => reply(root, ['T-001'], 'APPROVE'), /請先執行 apply-review/);
+  fs.writeFileSync(p, text);
+  assert.equal(nextInteractive(root).action, 'ASK');
+  assert.ok(fs.readdirSync(path.dirname(p)).some(f => f.endsWith('.superseded.md')));
+  assert.deepEqual(next(root).tasks.map(x => x.id), ['T-002']);                           // 自動駕駛接續：可先行
+  packet(root);
+  assert.equal(answer(root, {'T-001': 'APPROVE'}).applied.length, 1);
+});
+
+test('開不了子代理：退回任務不算失敗，使用者選擇前不能派工，也不修改 Module', t => {
+  const root = project(t, {alpha: {}, beta: {}});
+  start(root, {goal: 'g', modules: ['alpha', 'beta']});
+  const before = read(root, 'modules/alpha/manifest.yaml');
+  handoff(root, 'T-001'); handoff(root, 'T-005');
+  assert.throws(() => setExecution(root, 'inline', 'Andy'), /先執行 undispatch/);
+  assert.throws(() => undispatch(root, ['T-001'], ''), /--reason/);
+  const u = undispatch(root, ['T-001'], 'Agent 被停用');
+  assert.deepEqual([u.state, u.running], ['NO_AGENT', ['T-005']]);
+  assert.deepEqual([plan(root).tasks[0].status, plan(root).tasks[0].attempts], ['TODO', 0]);
+  assert.equal(nextInteractive(root).action, 'NO_AGENT');
+  assert.match(next(root).reason, /Agent 被停用/);
+  assert.throws(() => handoff(root, 'T-001'), /無法開啟子代理/);
+  assert.throws(() => setExecution(root, 'inline'), /--by/);
+  assert.throws(() => setExecution(root, 'inline', 'Andy'), /T-005 仍在執行/);
+  assert.equal(read(root, 'modules/alpha/manifest.yaml'), before);
+  // 已完成的任務照常登記，不會被退回，也不解除 NO_AGENT
+  const h = path.join(root, AP_DIR, 'runs', plan(root).run, 'handoff/T-005.md');
+  const text = fs.readFileSync(h, 'utf8');
+  fs.writeFileSync(h, text.replace(/result: {2,}#.*/, 'result: FAILED'));
+  assert.throws(() => undispatch(root, ['T-005'], 'x'), /已有回報/);
+  fs.writeFileSync(h, text);
+  finish(root, 'T-005', LIVE);
+  assert.equal(nextInteractive(root).action, 'NO_AGENT');
+  // 再試一次
+  setExecution(root, 'agent');
+  assert.deepEqual(nextInteractive(root).tasks.map(x => x.id), ['T-001']);
+  // 派工前就知道開不了：不需要任務編號
+  assert.equal(undispatch(root, [], '沒有工具').state, 'NO_AGENT');
+});
+
+test('在同一個 session 繼續：需使用者同意，一次一個任務、每個任務後停下，並標示未隔離執行', t => {
+  const root = project(t, {alpha: {}, beta: {}});
+  start(root, {goal: 'g', modules: ['alpha', 'beta']});
+  undispatch(root, [], '沒有工具');
+  assert.equal(setExecution(root, 'inline', 'Andy').execution, 'INLINE');
+  assert.match(status(root).progress_text, /未隔離（Andy 同意/);
+  assert.deepEqual(nextInteractive(root).tasks.map(x => x.id), ['T-001']);
+  for (const n of [nextInteractive(root), next(root)]) assert.match(n.execution_hint, /execution agent/);
+  handoff(root, 'T-001');
+  assert.throws(() => handoff(root, 'T-005'), /一次只能有一個任務/);
+  assert.throws(() => setExecution(root, 'agent'), /仍在執行/);
+  assert.match(read(root, `${AP_DIR}/runs/${plan(root).run}/handoff/T-001.md`), /未隔離執行/);
+  assert.match(finish(root, 'T-001', LIVE).checkpoint, /清空對話/);
+  assert.equal(questions(root).question.isolated, false);
+  assert.equal(setExecution(root, 'agent').execution, 'AGENT');
+  assert.equal(nextInteractive(root).execution_hint, undefined);
+  handoff(root, 'T-005');
+  assert.equal(finish(root, 'T-005', LIVE).checkpoint, undefined);
+  assert.match(read(root, packet(root).packet), /未隔離執行\*\*：T-001 由主對話/);
+});
+
+test('CLI：統籌與開不了子代理的指令', t => {
+  const root = project(t);
+  const run = (...a) => { const r = spawnSync(process.execPath, [cli, ...a, '--json'], {encoding: 'utf8', windowsHide: true}); return [r.status, r.stdout ? JSON.parse(r.stdout) : r.stderr]; };
+  run('start', root, '--goal', 'g', '--module', 'alpha');
+  assert.equal(run('next', root, '--interactive')[1].action, 'DISPATCH');
+  run('handoff', root, 'T-001');
+  assert.equal(run('undispatch', root, 'T-001', '--reason', '停用')[0], 3);
+  assert.equal(run('next', root, '--interactive')[0], 3);
+  assert.equal(run('execution', root, 'inline')[0], 2);
+  assert.equal(run('execution', root, 'inline', '--by', 'Andy')[1].execution, 'INLINE');
+  run('handoff', root, 'T-001'); finish(root, 'T-001', LIVE);
+  assert.equal(run('questions', root)[1].question.kind, 'GATE');
+  assert.equal(run('answer', root, 'T-001')[0], 2);
+  assert.deepEqual(run('answer', root, 'T-001', '--value', 'APPROVE')[0], 0);
+});
+
+test('統籌：核准前列出該任務文件中仍未確認的位置', t => {
+  const root = project(t);
+  start(root, {goal: 'g', modules: ['alpha']});
+  handoff(root, 'T-001');
+  assert.match(read(root, `${AP_DIR}/runs/${plan(root).run}/handoff/T-001.md`), /都要有對應的 DEC/);
+  write(root, 'modules/alpha/spec/requirements.md', '# R\n\n- 狀態欄位：UNKNOWN\n- 已確認\n');
+  write(root, 'outside.md', 'UNKNOWN');
+  finish(root, 'T-001', {changed: 'modules/alpha/spec/requirements.md, modules/alpha/../../outside.md', ...LIVE});
+  assert.deepEqual(questions(root).question.unresolved, {count: 1, items: [{at: 'modules/alpha/spec/requirements.md:3', text: '- 狀態欄位：UNKNOWN'}]});
 });

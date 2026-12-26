@@ -899,6 +899,22 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 
 `answers` 只能填入 Human 明確給的答案。檔案位置：`.adf/autopilot/policy.yaml`（選填，範本 `template/autopilot/policy.yaml`；執行中被修改時停止，只有 `apply-review` 會更新）、`.adf/autopilot/runs/<run>/`（`plan.json`、`progress.md`、`journal.jsonl`、`handoff/`、審查包）。`runs/` 建議提交到 git，供續跑與稽核。
 
+### 14.7 統籌：即時問答與開不了子代理
+
+`adf-coordinator` 與自動駕駛共用同一個 run、任務、交接檔與決策分級，差別只在任務結束後立刻詢問使用者。工具不區分模式，兩者可以互相接續；同一時間只能由一個 session 調度。
+
+| 子指令 | 作用 |
+|---|---|
+| `next --interactive` | 回傳 `action`：`DISPATCH`（可派工，可同時有待回答的問題）、`ASK`、`WAIT`、`DONE`、`NO_AGENT`、`STOP`（後兩者 exit 3）。有問題、阻擋、失敗或待核准 Gate 的 Module 不派工，其他 Module 繼續；`D4` 只停該 Module。接手尚未填寫的審查包時，將它改名為 `review-packet-<時間>.superseded.md`；已填寫的必須先 `apply-review`。 |
+| `record <T-id> --interactive` | 與 `record` 相同，但不判斷整個 run 是否停止（由 `next --interactive` 判斷）。 |
+| `questions` | 下一個要問的項目（唯讀）。順序：`DECISION`（`DEFERRED`，`D4` 先於 `D3`）、`STUCK`（`BLOCKED`／`FAILED`）、`CONFIRM`（`D2`）、`CONFIRM_BATCH`（`D1`）、`GATE`。`D1`／`D2` 等到該 Module 要核准 Gate 或沒有待辦任務時才問。`waiting` 是該 Module 仍有任務執行中、暫時不能回答的項目數。`GATE` 附 `unresolved`：該任務修改的 Module 文件中仍有 `UNKNOWN`／`REVIEW_REQUIRED`／`CONFLICT` 的位置（最多列 8 處）。 |
+| `answer <代號>... --value <答案>` | 寫入 Human 的一個回答，規則與 `apply-review` 相同。一次一項，只有同一個 Module 的 `D1` 可以整批 `ACCEPT`；該 Module 有執行中的任務時拒絕，避免與子代理同時修改。 |
+| `undispatch [T-id]... --reason <原因>` | 子代理沒有開成：任務退回待辦、不算失敗，run 改為 `NO_AGENT`，在使用者選擇前不能派工。已有回報的任務拒絕退回。 |
+| `execution agent` | 恢復派工（再試一次）。 |
+| `execution inline --by <使用者>` | 使用者同意在同一個 session 執行（`plan.json` 的 `execution: INLINE`），只能在 `NO_AGENT` 且沒有執行中的任務時使用。之後一次一個任務，`next` 回傳 `execution_hint` 提醒先確認能否恢復派工，`record` 回傳 `checkpoint` 要求先停下來詢問；審查包與 Gate 標示未隔離執行的任務。 |
+
+開不了子代理時的判斷、提醒內容與選項見 `core/runtime-compat.md`「子代理」。
+
 ## 15. 專案通用語言（Ubiquitous Language，v5.9.0 起）
 
 跨 Module 共用的術語表放在**專案根目錄 `glossary.md`**（範本 `template/glossary.md`，由 `adf-feature-init` 在專案還沒有時建立）。目的是讓 Human 與 AI、各 Module 之間用同一個詞指同一件事：分析前先讀、每個 Work Item 都更新，討論與 Artifact 的用詞逐步收斂。工具：`adf-project-install/scripts/glossary.mjs`（由 `module-check.mjs` 匯入做 `U-01～U-06` 與 `G-16`）。專案沒有 `glossary.md` 時檢查結果不變（`G-16` 為 `NOT_APPLICABLE`）。

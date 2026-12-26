@@ -90,7 +90,7 @@ function inventory(root) {
   const blockers=[], sources={}, locations={}, locErr={};
   const rootReal=fs.realpathSync(root);
   const owners=[...new Set(['adf-project-install',...Object.values(registry.resources).map(r=>r.skill)])];
-  // A completed installation requires all 38 skills, not merely resource owners.
+  // A completed installation requires all 39 skills, not merely resource owners.
   const names=json(path.join(here,'../references/skills.json'));
   for(const name of [...new Set([...owners,...names])]) try {const p=skillLocation(root,name,rootReal);locations[name]=p;sources[name]=files(p,'');} catch(e){locErr[name]=e.message;blockers.push(e.message);}
   for(const key of Object.keys(registry.resources)) try {
