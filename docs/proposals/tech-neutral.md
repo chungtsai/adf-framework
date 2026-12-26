@@ -19,7 +19,7 @@
 | Skill 指引 | `adf-target-analysis`、`adf-backend-development`、`adf-new-test` | React、DAO、Maven／Gradle 指令 | 改為通用語 |
 | 規範：規則 | `sql-injection`、`write-condition`、`xss`、`xml-deserialization`、`command`、`dependency`、`csrf`、`mass-assignment`、`file-path`、`file-upload`、`secrets`、`audit-log`、`http-header`、`security`、`error-handling`、`date-time` | MyBatis、JPA、JSP、Vue、React、Spring、Jackson、Struts、Tomcat、Java API | 規則改為通用語，子項 ID（`R<n>`）與要求不變，`version` 各升 0.1 |
 | 規範：範例 | 上列其中 6 份與 `pagination` | Java、JSP、MyBatis XML 程式碼 | 改為虛擬碼 |
-| 規範：落地 | `sql-injection`、`xss`、`xml-deserialization`、`command`、`dependency` | 規則內直接列 API 名稱 | 新增「專案落地對照（引導）」表，由專案填寫 |
+| 規範：落地 | `sql-injection`、`xss`、`xml-deserialization`、`command`、`dependency` | 規則內直接列 API 名稱 | 新增「專案落地對照（引導）」表，由專案填寫；原本的寫法抽出為 [`docs/examples/tech-profiles/`](../examples/tech-profiles/README.md) 參考範例 |
 | 規則自動化 | `adf-rule-automation` 的 `automation-guide.md` | ESLint、Checkstyle、ArchUnit、MyBatis | 分級說明改為通用語，並聲明其餘工具名稱只是範例 |
 | 導引範例 | `GD-LEGACY-01`（`legacy-tracing.md`） | `struts-config.xml`、`BaseAction` | 填寫提示改為通用語 |
 | 清單與網站 | `standard-packs.json`、README、操作台、教學網站 | JSP、Spring Boot、Vue 等提示詞與摘要 | 改為通用語或目錄型的填寫範例 |

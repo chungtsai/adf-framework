@@ -6,7 +6,7 @@ ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「
 
 ## v5.18.0 重點
 - **規範與指引改為技術中立**：16 份起始規範與相關 Skill 只寫通用策略與方法，不再預設 Spring、React、JSP 等技術；規則 ID 與要求不變，程式範例改為虛擬碼。
-- **專案落地對照（引導）**：SQL、XSS、XML、系統指令、第三方元件 5 份規範新增對照表，由專案依實際技術棧填寫語法、API 與工具後再核准。
+- **專案落地對照（引導）**：SQL、XSS、XML、系統指令、第三方元件 5 份規範新增對照表，由專案依實際技術棧填寫語法、API 與工具後再核准。Java、Spring、MyBatis、JSP、React、Vue 的寫法收錄為[技術落地範例](docs/examples/tech-profiles/README.md)，供填表參考。
 - 已安裝到專案的規範不會被更新，是否採用新寫法由專案決定。Skill 數（38 支）、Work Type 與檢查規則都不變。包含 v5.17.1 的報表 Mermaid 圖。由 v5.17 升級見 [v5.17 → v5.18 SOP](docs/upgrades/5.17-to-5.18.md)，版本說明見 [docs/releases/5.18.md](docs/releases/5.18.md)。
 
 ## v5.17.1 重點
