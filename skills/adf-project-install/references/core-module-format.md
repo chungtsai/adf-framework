@@ -893,6 +893,10 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 | `packet` | 產生 `review-packet.md`：1 必須先處理（`BLOCKED`、`FAILED`、`D4`）、2 等待決定的問題（`DEFERRED`）、3 待核准 Gate（依 Stage 順序）、4 `D2` 決策、5 `D1` 決策，文末 `answers` YAML 區塊。run 改為 `WAITING_REVIEW`。 |
 | `apply-review` | 套用 `answers`：Gate `APPROVE`（上游需已核准，依順序處理，非 Gate 的先行任務隨上游一併完成）或 `CHANGES: <說明>`（該任務與下游改回待辦，manifest 改 `pending`）；決策 `ACCEPT`、`OVERRIDE: <新決定>`（從決策任務與影響 Stage 中最早者起重做，類別加入 `learned_overrides`）；`DEFERRED` 決策填答案即由 Human 決定；`D1_ALL: ACCEPT`；`BLOCKED`／`FAILED` 任務 `RETRY[: 指示]`。套用後審查包改名為 `review-packet-<時間>.applied.md`。 |
 
+`answers` 的決策代號：run 只有一個 Module 時為 `DEC-001`；有多個 Module 時加上任務編號，寫成 `T-011_DEC-001`，因為 `DEC-*` 只在 Module 內唯一。只寫 `DEC-001` 而有多個 Module 符合時不套用，並列出可用的代號。
+
+會寫入狀態的子指令以 `.adf/autopilot/.lock` 依序執行，多個子代理可以同時 `decide`。持有鎖的程序已結束時自動接手；等待超過 30 秒時停止並說明是哪個程序（exit 2），不強制寫入。`.lock` 不需提交到 git。
+
 `answers` 只能填入 Human 明確給的答案。檔案位置：`.adf/autopilot/policy.yaml`（選填，範本 `template/autopilot/policy.yaml`；執行中被修改時停止，只有 `apply-review` 會更新）、`.adf/autopilot/runs/<run>/`（`plan.json`、`progress.md`、`journal.jsonl`、`handoff/`、審查包）。`runs/` 建議提交到 git，供續跑與稽核。
 
 ## 15. 專案通用語言（Ubiquitous Language，v5.9.0 起）

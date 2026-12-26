@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {spawnSync} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {start, next, handoff, decide, record, packet, applyReview, status, setYamlScalar, loadPolicy, parseReport, REPORT_MARKER, AP_DIR, POLICY_TEMPLATE}
   from '../skills/adf-project-install/scripts/autopilot.mjs';
 import {decisionChecks, parseDecisions, appendDecision, nextDecisionId, P_CODES, DEC_FIELDS} from '../skills/adf-project-install/scripts/decisions.mjs';
+import {withFileLock} from '../skills/adf-project-install/scripts/file-lock.mjs';
 import {checkModule, parseYaml} from '../skills/adf-project-install/scripts/module-check.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -301,4 +302,78 @@ test('CLI：exit code 0／3／2 與 --json', t => {
   assert.equal(run('next', path.join(root, 'nope')).status, 2);
   assert.equal(run('bogus', root).status, 2);
   assert.match(run('status', root).stdout, /自動駕駛進度/);
+});
+
+test('多個 Module 的 DEC-* 同號：審查包都列出，answers 以任務編號區分，只改到指定的 Module', t => {
+  const root = project(t, {alpha: {}, beta: {}});
+  start(root, {goal: 'g', modules: ['alpha', 'beta']});
+  handoff(root, 'T-001'); handoff(root, 'T-005');
+  decide(root, {task: 'T-001', level: 'D3', question: 'alpha 金額進位', evidence: 'A:1', stages: 'analysis'});
+  decide(root, {task: 'T-005', level: 'D3', question: 'beta 權限', evidence: 'B:1', stages: 'analysis'});
+  decide(root, {task: 'T-001', level: 'D1', question: 'alpha 格式', decision: 'x', evidence: 'A:2', stages: 'analysis'});
+  decide(root, {task: 'T-005', level: 'D1', question: 'beta 格式', decision: 'y', evidence: 'B:2', stages: 'analysis'});
+  assert.equal(finish(root, 'T-001').status, 'DEFERRED');
+  assert.deepEqual(finish(root, 'T-005').decisions, ['DEC-001', 'DEC-002']);
+  const pk = packet(root);
+  assert.equal(pk.counts.deferred, 2);
+  assert.equal(pk.counts.d1, 2);
+  const text = read(root, pk.packet);
+  for (const x of ['alpha 金額進位', 'beta 權限', 'T-001_DEC-001:', 'T-005_DEC-001:']) assert.ok(text.includes(x), x);
+  const rows = m => parseDecisions(read(root, `modules/${m}/decisions/${m}.md`)).rows.map(r => r.v);
+  // 沒有寫任務編號時無法判斷是哪一個：不套用，也不被 D1_ALL 一併接受
+  let a = answer(root, {'DEC-002': 'OVERRIDE: z', D1_ALL: 'ACCEPT'});
+  assert.match(a.problems[0], /T-001_DEC-002 或 T-005_DEC-002/);
+  assert.deepEqual([rows('alpha')[1].status, rows('beta')[1].status], ['AUTO', 'AUTO']);
+  packet(root);
+  a = answer(root, {'T-005_DEC-001': '僅主管', D1_ALL: 'ACCEPT'});
+  assert.deepEqual(a.problems, []);
+  assert.deepEqual([rows('alpha')[0].status, rows('beta')[0].status, rows('beta')[0].decision], ['DEFERRED', 'CONFIRMED', '僅主管']);
+  assert.deepEqual([rows('alpha')[1].status, rows('beta')[1].status], ['CONFIRMED', 'CONFIRMED']);
+  assert.deepEqual(plan(root).tasks.filter(x => ['T-001', 'T-005'].includes(x.id)).map(x => x.status), ['DEFERRED', 'TODO']);
+});
+
+test('前一個 Work Item 的決策有相同任務編號時，不算到這次 run', t => {
+  const root = project(t);
+  appendDecision(path.join(root, 'modules/alpha'), 'OLD-1', {level: 'D3', question: '舊問題', evidence: 'x', stages: 'analysis', status: 'DEFERRED', task: 'T-001'});
+  start(root, {goal: 'g', modules: ['alpha']});
+  handoff(root, 'T-001');
+  const r = finish(root, 'T-001');
+  assert.equal(r.status, 'PROVISIONAL');
+  assert.deepEqual(r.decisions, []);
+  assert.equal(packet(root).counts.deferred, 0);
+});
+
+test('並行：多個子代理同時 decide，決策檔與 plan.json 都不遺失', async t => {
+  const root = project(t, {alpha: {}, beta: {}, gamma: {}});
+  start(root, {goal: 'g', modules: ['alpha', 'beta', 'gamma']});
+  const tasks = next(root).tasks;
+  for (const x of tasks) handoff(root, x.id);
+  const per = 5;
+  const codes = await Promise.all(tasks.flatMap(x => Array.from({length: per}, (_, i) => new Promise(done =>
+    spawn(process.execPath, [cli, 'decide', root, '--task', x.id, '--level', 'D1', '--question', `q${i}`, '--decision', 'd', '--evidence', 'e', '--stages', 'analysis'], {stdio: 'ignore', windowsHide: true}).on('exit', done)))));
+  assert.ok(codes.every(c => c === 0));
+  const expected = Array.from({length: per}, (_, i) => `DEC-00${i + 1}`);
+  for (const x of tasks) {
+    assert.deepEqual([...plan(root).tasks.find(y => y.id === x.id).decisions].sort(), expected);
+    assert.deepEqual(parseDecisions(read(root, `modules/${x.module}/decisions/${x.module}.md`)).rows.map(r => r.v.id), expected);
+  }
+  assert.deepEqual(fs.readdirSync(path.join(root, AP_DIR)), ['runs']);   // 沒有留下鎖定檔
+});
+
+test('檔案鎖：可重入、出錯也釋放、接手已結束程序的鎖、對方仍在執行時逾時且不刪除', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adf-lock-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const f = path.join(dir, '.lock');
+  assert.equal(withFileLock(f, () => withFileLock(f, () => 1)), 1);
+  assert.throws(() => withFileLock(f, () => { throw new Error('x'); }), /^Error: x$/);
+  assert.deepEqual(fs.readdirSync(dir), []);
+  const dead = spawnSync(process.execPath, ['-e', ''], {windowsHide: true}).pid;
+  fs.writeFileSync(f, JSON.stringify({token: 'a', pid: dead, host: os.hostname()}));
+  assert.equal(withFileLock(f, () => 2), 2);
+  assert.deepEqual(fs.readdirSync(dir), []);
+  for (const lock of [{token: 'b', pid: process.pid, host: os.hostname()}, {token: 'c', pid: dead, host: 'other-host'}]) {
+    fs.writeFileSync(f, JSON.stringify(lock));
+    assert.throws(() => withFileLock(f, () => 3, {timeout: 100}), /等待 \.lock 超過/);
+    assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).token, lock.token);
+  }
 });
