@@ -34,12 +34,12 @@ description: 連續自動執行 ADF Stage 的調度者：把 Module 的待辦 St
 4. **登記**：子代理結束後執行 `autopilot record <T-1> [T-2 ...]`（可單筆或批次）。**只讀工具的 JSON 輸出**，不讀子代理的完整回覆、交接檔內容或 Artifact。
 5. **循環**：讀 `.adf/autopilot/runs/<run>/progress.md`（≤40 行），回到第 2 步。`record` 回傳 `stop: true` 時等其他執行中的任務都 `record` 後跳到第 6 步。
 6. **獨立驗收**：先以 `report.mjs <project> --json` 或 `module-check.mjs modules/<id> --gate --no-rerun-hooks --json` 取得各 Module 的唯讀預檢結果；若本次 run 有 `AUTO` 的 `D2` 決策，再派一個沒有參與執行的子代理逐一檢查那些 `D2` 決策與其 Evidence（不支持時以 `autopilot decide` 另登記 `D3`、`--conflict`），回覆 ≤10 行。沒有 `AUTO` `D2` 決策時可省去額外審查子代理。
-7. **批次審查包**：執行 `autopilot packet`，回覆使用者一段摘要（完成、先行、等待決定、待核准 Gate 與各等級決策的數量）與審查包路徑 `.adf/autopilot/runs/<run>/review-packet.md`，然後結束本次執行。使用者回覆後（在檔案填寫 `answers`，或在對話中回覆），把**使用者明確給的答案**逐字填入 `answers`（代號照審查包所列，多個 Module 時為 `T-011_DEC-001`；使用者只說 `DEC-001` 而有多個符合時先問是哪一個），執行 `autopilot apply-review`，回報結果；回傳 `state: DONE` 時跳到第 8 步，否則從第 2 步續跑。
+7. **批次審查包**：執行 `autopilot packet`，回覆使用者一段摘要（完成、先行、等待決定、待核准 Gate 與各等級決策的數量）與審查包路徑 `.adf/autopilot/runs/<run>/review-packet.md`，然後結束本次執行。使用者回覆後（在檔案填寫 `answers`，或在對話中回覆），把**使用者明確給的答案**逐字填入 `answers`（代號照審查包所列，多個 Module 時為 `T-011_DEC-001`；使用者只說 `DEC-001` 而有多個符合時先問是哪一個），執行 `autopilot apply-review`，回報結果；使用者要由前面的 Stage 修正時，填 `RETURN <Stage>[, <Stage>]: <指示>`；回傳 `state: DONE` 時跳到第 8 步，否則從第 2 步續跑。
 8. **結束**：全部任務完成時，工具已刪除執行暫存，依回傳的 `progress_text` 回報各 Module 的狀態（`cleaned: false` 時請使用者手動刪除該 run 資料夾），建議使用者執行 `adf-acceptance-checklist`（Human 簽核驗收）後再執行 `adf-development-complete`；兩者不由本 Skill 執行。
 9. **開不了子代理**：依 `core/runtime-compat.md`「子代理」執行 `autopilot undispatch`，提醒使用者並等候選擇；沒有得到選擇就停止。`next` 回傳 `execution_hint` 時先確認現在能不能開子代理，能就執行 `execution agent` 恢復派工。使用者同意在同一個 session 執行時（`execution inline`），自己依交接檔執行一個任務、填寫回報區塊後 `record`，再停下來請使用者選擇清空對話後輸入 `/adf-autopilot` 續跑，或直接繼續；省略第 6 步的獨立審查，並在摘要說明哪些任務未隔離執行。
 
 ## 輸出
-- `.adf/autopilot/runs/<run>/`（暫存，不提交；全部完成後由工具刪除）：`plan.json`（任務狀態，只由工具寫入）、`progress.md`、`journal.jsonl`（調度與 D0 紀錄）、`handoff/T-*.md`（登記成功後刪除）、`review-packet.md`（套用後改名為 `review-packet-<時間>.applied.md`）。
+- `.adf/autopilot/runs/<run>/`（暫存，不提交；全部完成後由工具刪除）：`plan.json`（任務狀態，只由工具寫入）、`progress.md`、`journal.jsonl`（調度與 D0 紀錄）、`handoff/T-*.md`（登記成功後刪除）、`review-packet.md`（列出核准後會改為 `APPROVED` 的列；套用後改名為 `review-packet-<時間>.applied.md`）。
 - Module 的 `decisions/<work_item.id>.md`（`DEC-*`，範本 `template/autopilot/decisions.md`）。
 - Module manifest 的 Stage 狀態：Human Gate 與上游未核准的 Stage 為 `provisional`，核准後為 `done`；退回或推翻時改回 `pending`。
 - 子代理依各 Stage Skill 產生的正式 Artifact。

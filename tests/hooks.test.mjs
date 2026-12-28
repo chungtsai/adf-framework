@@ -7,8 +7,8 @@ import path from 'node:path';
 import os from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath, pathToFileURL} from 'node:url';
-import {parseHooks, loadHooks, runHooks, recordHook, readRecords, commandFor, launcher, samplePlan, sampleInstall, samples, POSITIONS, stageState} from '../skills/adf-project-install/scripts/hooks.mjs';
-import {checkModule} from '../skills/adf-project-install/scripts/module-check.mjs';
+import {parseHooks, loadHooks, runHooks, recordHook, readRecords, commandFor, launcher, samplePlan, sampleInstall, samples, POSITIONS, stageState, missingHooks, validFlowHooks} from '../skills/adf-project-install/scripts/hooks.mjs';
+import {checkModule, parseYaml} from '../skills/adf-project-install/scripts/module-check.mjs';
 import {skillHash} from '../skills/adf-project-install/scripts/project.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -379,4 +379,59 @@ test('module-check CLI --gate --no-rerun-hooks：唯讀預檢不執行 Hook、�
   // 不加 --no-rerun-hooks 時照常重新執行
   const full = JSON.parse(spawnSync(process.execPath, [cli, path.join(root, 'modules/a'), '--project', root, '--gate', '--json'], {encoding: 'utf8', windowsHide: true}).stdout);
   assert.ok(full.gate.gates.find(x => x.id === 'G-13').reasons.some(x => /HK-CMD-01 已重新執行：FAIL/.test(x)));
+});
+
+test('流程型 Hook 通過後程式又變更：run 要求重做、H-05 提示、G-13 交 Human；只提交、換行或改文件不算', {skip: skipGit}, t => {
+  const root = project(t, {rows: [row('HK-REVIEW-01', 'before:test_generation', {flow: 'hooks/flow.md'}), row('HK-DBA-01', 'before:design', {flow: 'hooks/flow.md'}),
+    row('HK-BE-01', 'after:development.backend', {flow: 'hooks/flow.md'})]});
+  write(root, 'src/old.java', 'old\n');
+  gitRun(root, 'init', '-q'); gitRun(root, 'add', '-A'); gitRun(root, 'commit', '-q', '-m', 'base');
+  const base = gitRun(root, 'rev-parse', 'HEAD');
+  write(root, 'modules/a/manifest.yaml', manifest({base, status: {design: 'done', 'development.backend': 'done', 'development.frontend': 'done', test_generation: 'done'}}));
+  write(root, 'src/問卷.java', 'a < b\n');
+  gitRun(root, 'mv', 'src/old.java', 'src/renamed.java');
+  const rec = id => recordHook({project: root, module: 'modules/a', hook: id, result: 'PASS', evidence: '審查通過'});
+  ['HK-REVIEW-01', 'HK-DBA-01', 'HK-BE-01'].forEach(rec);
+  const h05 = () => checkModule(path.join(root, 'modules/a'), {project: root}).findings.filter(f => f.code === 'H-05');
+  const again = () => run(root, {at: 'before:test_generation'});
+  assert.deepEqual([h05().length, again().exit], [0, 0]);
+  // 提交、改文件、改 Module Artifact、CRLF 都不是程式變更
+  gitRun(root, 'add', '-A'); gitRun(root, 'commit', '-q', '-m', 'work');
+  write(root, 'modules/a/verification/test-cases.md', '# TC\n'); write(root, 'docs/x.md', '# x\n'); write(root, 'src/問卷.java', 'a < b\r\n');
+  assert.deepEqual([h05().length, again().exit], [0, 0]);
+  // 新增檔案：審查過期；after:development.backend 不計另一端之後新增的檔案；before:design 與程式無關
+  write(root, 'src/new.jsx', 'x\n');
+  assert.deepEqual(h05().map(f => f.id), ['HK-REVIEW-01']);
+  // 修改審查過的檔案，提交後仍偵測得到
+  fs.rmSync(path.join(root, 'src/new.jsx')); write(root, 'src/問卷.java', 'a <= b\n');
+  gitRun(root, 'add', '-A'); gitRun(root, 'commit', '-q', '-m', 'late');
+  assert.deepEqual(h05().map(f => f.id).sort(), ['HK-BE-01', 'HK-REVIEW-01']);
+  assert.match(h05()[0].message, /REVIEW_REQUIRED.*src\/問卷\.java/);
+  const r = again();
+  assert.deepEqual([r.exit, r.results[0].result], [3, 'NOT_RUN']);
+  assert.match(r.results[0].message, /後又變更 src\/問卷\.java/);
+  const g = g13(gate(root));
+  assert.equal(g.state, 'HUMAN');
+  assert.ok(g.reasons.some(x => /HK-REVIEW-01 通過後又變更 src\/問卷\.java/.test(x)));
+  // 重新審查後恢復
+  rec('HK-REVIEW-01');
+  assert.deepEqual([h05().map(f => f.id), again().exit], [['HK-BE-01'], 0]);
+  // 舊版紀錄沒有程式狀態：不誤報，結案時說明無法判斷
+  fs.rmSync(path.join(root, '.adf/hook-logs'), {recursive: true});
+  assert.deepEqual([h05().length, again().exit], [0, 0]);
+  assert.ok(g13(gate(root)).reasons.some(x => /HK-REVIEW-01.*無法判斷之後是否又修改程式/.test(x)));
+});
+
+test('派工當下仍有效的流程型 Hook 不必重做；程式變更後要重做', {skip: skipGit}, t => {
+  const root = project(t, {rows: [row('HK-REVIEW-01', 'before:test_generation', {flow: 'hooks/flow.md'})]});
+  gitRun(root, 'init', '-q'); gitRun(root, 'add', '-A'); gitRun(root, 'commit', '-q', '-m', 'base');
+  const text = manifest({base: gitRun(root, 'rev-parse', 'HEAD'), status: {test_generation: 'done'}});
+  write(root, 'modules/a/manifest.yaml', text);
+  write(root, 'src/a.java', '1\n');
+  recordHook({project: root, module: 'modules/a', hook: 'HK-REVIEW-01', result: 'PASS', evidence: 'x'});
+  const dir = path.join(root, 'modules/a'), m = parseYaml(text), since = '9999-01-01T00:00:00.000Z';
+  const miss = () => missingHooks({root, moduleDir: dir, manifest: m, stage: 'verification.test_generation', since, valid: validFlowHooks(root, dir, m)}).map(x => x.hook);
+  assert.deepEqual(miss(), []);
+  write(root, 'src/a.java', '2\n');
+  assert.deepEqual(miss(), ['HK-REVIEW-01']);
 });

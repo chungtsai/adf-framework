@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {nextInteractive, questions, answer as reply, undispatch, setExecution, start, next, handoff, decide, record, packet, applyReview, status, setYamlScalar, loadPolicy, parseReport, REPORT_MARKER, AP_DIR, POLICY_TEMPLATE, PIPELINE}
   from '../skills/adf-project-install/scripts/autopilot.mjs';
 import {decisionChecks, parseDecisions, appendDecision, nextDecisionId, P_CODES, DEC_FIELDS} from '../skills/adf-project-install/scripts/decisions.mjs';
-import {POSITIONS} from '../skills/adf-project-install/scripts/hooks.mjs';
+import {POSITIONS, runHooks, recordHook} from '../skills/adf-project-install/scripts/hooks.mjs';
 import {withFileLock} from '../skills/adf-project-install/scripts/file-lock.mjs';
 import {checkModule, parseYaml} from '../skills/adf-project-install/scripts/module-check.mjs';
 
@@ -600,4 +600,145 @@ test('交接檔 Preflight：每個 Stage 都列出 8.2 對應插入點的 Hook �
     assert.match(h, /無適用 Hook/, stage);
     assert.match(g, /無適用導引/, stage);
   }
+});
+
+// ---------- 核准寫回、退回前面的 Stage、必要 Hook（v5.19.0-beta.4） ----------
+const RULES = '# Rules\r\n\r\n## Business Rules\r\n\r\n| ID | Source Requirement | Rule | Status |\r\n|---|---|---|---|\r\n| BR-001 | REQ-001 | 狀態 A\\|B，說明寫 DRAFT | DRAFT |\r\n| BR-002 | REQ-001 | 待查 | REVIEW_REQUIRED |\r\n| BR-003 | REQ-001 | 已核准 | APPROVED |\r\n';
+const TCS = '# TC\n\n| ID | 名稱 | Status |\n|---|---|---|\n| TC-001 | 查詢 | DRAFT |\n';
+const DEV = [['backend: not_applicable', 'backend: pending'], ['test_generation: not_applicable', 'test_generation: pending']];
+/** 一路核准到指定任務之前 */
+function advance(root, until) {
+  for (const x of plan(root).tasks) {
+    if (x.id === until) return;
+    handoff(root, x.id);
+    if (finish(root, x.id, LIVE).status === 'PROVISIONAL') reply(root, [x.id], 'APPROVE');
+  }
+}
+
+test('核准 Gate：先列出會核准的列，再把 DRAFT 改為 APPROVED；其他狀態、說明文字與換行不變', t => {
+  const root = project(t);
+  write(root, 'modules/alpha/spec/rules.md', RULES);
+  start(root, {goal: 'g', modules: ['alpha']});
+  handoff(root, 'T-001'); finish(root, 'T-001', LIVE);
+  assert.equal(questions(root).question.approves.count, 0);          // analysis 不核准 Rules
+  reply(root, ['T-001'], 'APPROVE');
+  assert.equal(read(root, 'modules/alpha/spec/rules.md'), RULES);
+  handoff(root, 'T-002');
+  const mf = path.join(root, 'modules/alpha/manifest.yaml');
+  fs.writeFileSync(mf, setYamlScalar(fs.readFileSync(mf, 'utf8'), 'review.status', 'READY_FOR_REVIEW'));
+  finish(root, 'T-002', LIVE);
+  assert.deepEqual(questions(root).question.approves, {count: 1, files: [{file: 'spec/rules.md', ids: ['BR-001']}]});
+  assert.equal(read(root, 'modules/alpha/spec/rules.md'), RULES);    // 只詢問，不寫入
+  assert.match(reply(root, ['T-002'], 'APPROVE').applied[0], /1 列由 DRAFT 改為 APPROVED/);
+  assert.equal(read(root, 'modules/alpha/spec/rules.md'), RULES.replace('DRAFT |\r\n', 'APPROVED |\r\n'));
+  assert.equal(parseYaml(fs.readFileSync(mf, 'utf8')).review.status, 'APPROVED');
+});
+
+test('核准 Gate：CHANGES 不改 Status；審查包列出並在套用時寫回', t => {
+  const root = project(t);
+  write(root, 'modules/alpha/spec/rules.md', RULES);
+  start(root, {goal: 'g', modules: ['alpha']});
+  for (const id of ['T-001', 'T-002']) { handoff(root, id); finish(root, id); }
+  packet(root);
+  assert.match(read(root, `${AP_DIR}/runs/${plan(root).run}/review-packet.md`), /T-002：`modules\/alpha\/spec\/rules\.md`（BR-001）/);
+  answer(root, {'T-001': 'APPROVE', 'T-002': 'CHANGES: 補 BR-004'});
+  assert.equal(read(root, 'modules/alpha/spec/rules.md'), RULES);
+  handoff(root, 'T-002'); finish(root, 'T-002'); packet(root);
+  answer(root, {'T-002': 'APPROVE'});
+  assert.match(read(root, 'modules/alpha/spec/rules.md'), /DRAFT \| APPROVED \|\r\n\| BR-002 .* REVIEW_REQUIRED/);
+});
+
+test('測試案例仍為 DRAFT 時，test_generation 成為 Gate；已核准時不多問', t => {
+  for (const [text, expected] of [[TCS, 'PROVISIONAL'], [TCS.replace('DRAFT', 'APPROVED'), 'DONE']]) {
+    const root = project(t, {alpha: {edits: DEV}});
+    write(root, 'modules/alpha/verification/test-cases.md', text);
+    start(root, {goal: 'g', modules: ['alpha']});
+    advance(root, 'T-006');
+    assert.equal(read(root, 'modules/alpha/verification/test-cases.md'), text); // 較早的 Gate 不核准測試案例
+    handoff(root, 'T-006');
+    assert.equal(finish(root, 'T-006', LIVE).status, expected);
+    if (expected === 'PROVISIONAL') reply(root, ['T-006'], 'APPROVE');
+    assert.match(read(root, 'modules/alpha/verification/test-cases.md'), /TC-001 \| 查詢 \| APPROVED/);
+    assert.equal(stageOf(root, 'alpha', 'verification.test_generation'), 'done');
+  }
+});
+
+test('RETURN：高風險問題、阻擋與 Gate 都能退回前面的 Stage，指示帶到被點名的任務，之後的任務一併重做', t => {
+  const root = project(t, {alpha: {edits: DEV}});
+  start(root, {goal: 'g', modules: ['alpha']});
+  advance(root, 'T-006');
+  handoff(root, 'T-006');
+  decide(root, {task: 'T-006', level: 'D3', question: '審查不通過', evidence: 'x', stages: 'development.backend', category: '程式碼審查'});
+  finish(root, 'T-006', {result: 'BLOCKED', ...LIVE});
+  const q = questions(root).question;
+  assert.deepEqual(q.returnable, ['analysis', 'specification', 'standards', 'design', 'development.backend']);
+  assert.match(q.answer, /RETURN <Stage>/);
+  // 格式錯誤、不存在或不是更早的 Stage：不套用，問題仍在
+  for (const v of ['RETURN', 'RETURN development.backend', 'RETURN development.frontend: x', 'RETURN verification.test_generation: x']) {
+    const r = reply(root, q.keys, v);
+    assert.deepEqual([r.applied.length, r.problems.length], [0, 1], v);
+  }
+  assert.equal(questions(root).question.kind, 'DECISION');
+  const r = reply(root, q.keys, 'RETURN design, development.backend: 修正 CR-1：迄日當天要列出');
+  assert.match(r.applied[0], /T-004（design）起重做/);
+  const by = Object.fromEntries(plan(root).tasks.map(x => [x.id, x]));
+  assert.deepEqual(['T-003', 'T-004', 'T-005', 'T-006'].map(id => by[id].status), ['DONE', 'TODO', 'TODO', 'TODO']);
+  assert.match(by['T-004'].note, /修正 CR-1：迄日當天要列出/);
+  assert.match(by['T-005'].note, /修正 CR-1：迄日當天要列出/);
+  assert.deepEqual(['design', 'development.backend', 'verification.test_generation'].map(s => stageOf(root, 'alpha', s)), ['pending', 'pending', 'pending']);
+  assert.match(read(root, 'modules/alpha/decisions/alpha.md'), /退回 design、development\.backend：修正 CR-1/);
+  assert.deepEqual(loadPolicy(root).policy.learned_overrides, []);   // 退回不是推翻，不影響之後的分級
+  assert.deepEqual(nextInteractive(root).tasks.map(x => x.id), ['T-004']);
+  // Gate
+  handoff(root, 'T-004'); finish(root, 'T-004', LIVE);
+  assert.match(reply(root, ['T-004'], 'RETURN specification：規則要補').applied[0], /T-002（specification）起重做/);
+  assert.equal(nextInteractive(root).tasks[0].id, 'T-002');
+  // 阻擋（沒有登記決策）
+  handoff(root, 'T-002'); finish(root, 'T-002', {result: 'BLOCKED', ...LIVE});
+  assert.equal(questions(root).question.kind, 'STUCK');
+  reply(root, ['T-002'], 'RETURN analysis: 重新分析');
+  assert.equal(nextInteractive(root).tasks[0].id, 'T-001');
+});
+
+test('RETURN：自動駕駛的審查包也能使用；第一個 Stage 沒有可退回的對象', t => {
+  const root = project(t);
+  start(root, {goal: 'g', modules: ['alpha']});
+  for (const id of ['T-001', 'T-002']) { handoff(root, id); finish(root, id); }
+  packet(root);
+  assert.match(read(root, `${AP_DIR}/runs/${plan(root).run}/review-packet.md`), /T-001: {3}# APPROVE \| CHANGES: <要修改的地方>\n {2}T-002: .*RETURN <Stage>/);
+  const r = answer(root, {'T-001': 'RETURN design: x', 'T-002': 'RETURN analysis: 重新分析'});
+  assert.match(r.problems[0], /沒有更早的 Stage/);
+  assert.match(r.applied[0], /T-001（analysis）起重做/);
+});
+
+const HOOK_FILE = rows => `---\nstatus: APPROVED\n---\n\n## Hook 清單\n\n| Hook | 位置 | 啟用 | 必要 | 適用 | 說明 | 流程 | 指令 |\n|---|---|---|---|---|---|---|---|\n${rows.map(([id, pos, cmd, req = 'Y']) => `| ${id} | ${pos} | Y | ${req} | 全部 | t | ${cmd ? '—' : 'hooks/t.md'} | ${cmd || '—'} |`).join('\n')}\n`;
+
+test('record：必要 Hook 沒有這次有效的通過紀錄時判失敗；等待 Human 決定時不檢查', t => {
+  const root = project(t, {alpha: {edits: [...DEV, ['frontend: not_applicable', 'frontend: pending']]}});
+  write(root, 'standards/hooks/t.md', '# t\n');
+  write(root, 'tools/ok.mjs', 'process.exit(0)\n');
+  write(root, 'standards/hooks.md', HOOK_FILE([['HK-CMD-01', 'after:development.backend', 'tools/ok.mjs'], ['HK-ALL-01', 'after:development'],
+    ['HK-REVIEW-01', 'before:test_generation'], ['HK-OPT-01', 'after:test_generation', null, 'N']]));
+  const hook = at => runHooks({project: root, module: 'modules/alpha', at});
+  const rec = (id, result) => recordHook({project: root, module: 'modules/alpha', hook: id, result, evidence: 'e'});
+  start(root, {goal: 'g', modules: ['alpha']});
+  advance(root, 'T-005');
+  handoff(root, 'T-005');
+  assert.match(finish(root, 'T-005', LIVE).failure, /HK-CMD-01（after:development\.backend，沒有執行紀錄）$/); // 前端還沒完成，不要求 after:development
+  handoff(root, 'T-005'); hook('after:development.backend');
+  assert.equal(finish(root, 'T-005', LIVE).status, 'DONE');
+  handoff(root, 'T-006');
+  assert.match(finish(root, 'T-006', LIVE).failure, /HK-ALL-01/);
+  handoff(root, 'T-006'); rec('HK-ALL-01', 'PASS');
+  assert.equal(finish(root, 'T-006', LIVE).status, 'DONE');
+  // 流程型：FAIL 不能回報完成；登記 D3 等待決定時不算失敗
+  handoff(root, 'T-007'); rec('HK-REVIEW-01', 'FAIL');
+  assert.match(finish(root, 'T-007', LIVE).failure, /HK-REVIEW-01.*最後結果是 FAIL|ERROR 由/);
+  handoff(root, 'T-007');
+  decide(root, {task: 'T-007', level: 'D3', question: '審查不通過', evidence: 'x', stages: 'development.backend'});
+  assert.equal(finish(root, 'T-007', {result: 'BLOCKED', ...LIVE}).status, 'BLOCKED');
+  reply(root, ['DEC-001'], 'RETURN development.backend: 修正');
+  // 退回後指令型 Hook 要重新執行，不能沿用前一次的 PASS
+  handoff(root, 'T-005');
+  assert.match(finish(root, 'T-005', LIVE).failure, /HK-CMD-01（after:development\.backend，這次派工後沒有重新執行）/);
 });

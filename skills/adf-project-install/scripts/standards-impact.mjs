@@ -94,6 +94,9 @@ export function parseStandard(text) {
   return {fm: true, id, guess, status: get('status') || '', version: normVersion(get('version')), policyRaw: get('change_policy') || '', appliesRaw: get('applies'), subs};
 }
 
+// Hook 與導引的登記檔放在 standards/ 但不是規範，即使 frontmatter 有 id 也不列入（舊版範例帶有 id: HOOKS）
+const REGISTRIES = ['standards/hooks.md', 'standards/guidance.md'];
+
 /** 專案 standards/ 的規範：{map: id → 規範, problems: S-01／S-02}；沒有 standards/ 時為 null */
 export function readStandards(root) {
   const dir = root && path.join(root, 'standards');
@@ -101,6 +104,7 @@ export function readStandards(root) {
   const map = new Map(), problems = [];
   for (const f of walk(dir)) {
     const rel = toPosix(path.relative(root, f));
+    if (REGISTRIES.includes(rel)) continue;
     const p = parseStandard(fs.readFileSync(f, 'utf8'));
     if (!p.id) {
       if (p.guess && !rel.startsWith(`${IMPACT_DIR}/`) && !rel.startsWith('standards/hooks/'))
@@ -137,7 +141,7 @@ function standardsAtUncached(root, base, cache) {
   if (git(top, ['cat-file', '-e', `${base}^{commit}`], cache) === null) return undefined;
   const rel = toPosix(path.relative(realpath(top, cache), path.join(realpath(root, cache), 'standards')));
   const map = new Map();
-  const files = (git(top, ['ls-tree', '-r', '--name-only', base, '--', rel], cache) || '').split('\n').filter(x => x.endsWith('.md'));
+  const files = (git(top, ['ls-tree', '-r', '--name-only', base, '--', rel], cache) || '').split('\n').filter(x => x.endsWith('.md') && !REGISTRIES.some(r => x === `${rel}${r.slice('standards'.length)}`));
   prefetchShow(top, files.map(f => `${base}:${f}`), cache);
   for (const f of files) {
     const p = parseStandard(git(top, ['show', `${base}:${f}`], cache) || '');

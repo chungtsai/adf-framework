@@ -66,6 +66,7 @@
 ### 3.2 Artifact 列的 `Status`
 允許值（大寫英文）：`DRAFT`、`APPROVED`、`VERIFIED`（僅 `FS`/`TC`）、`REVIEW_REQUIRED`、`UNKNOWN`、`CONFLICT`、`REMOVED`。
 - 僅 `APPROVED`、`VERIFIED` 計入覆蓋率分子；除 `REMOVED` 外一律計入分母。
+- 以自動駕駛或統籌執行時，Human 核准 Gate 後由工具把 `DRAFT` 改為 `APPROVED`（14.6「核准寫回」）。
 
 ### 3.3 執行結果與 manifest 狀態
 - `traceability.md` 的 `Result`：`PASS`、`FAIL`、`NOT_RUN`、`BLOCKED`。
@@ -154,7 +155,7 @@ node <skill-root>/scripts/standards-impact.mjs <project> [--standard <ID>]   # �
 | Hook 流程檔 | 專案 `standards/hooks/<名稱>.md` | Human | 給 AI 的執行說明：要讀什麼、失敗怎麼修正、要記錄什麼 |
 | Hook 腳本 | 專案內（建議 `tools/adf/hooks/`） | Human | 機械判定，以結束代碼回報 |
 | 執行紀錄 | Module `verification/hooks.md` | `hooks.mjs` | 第一次記錄時自動建立；只新增、不修改既有列 |
-| 執行 log | 專案 `.adf/hook-logs/<work_item>/` | `hooks.mjs` | 輸出最後 200 行、結果 JSON、異動檔案清單 |
+| 執行 log | 專案 `.adf/hook-logs/<work_item>/` | `hooks.mjs` | 輸出最後 200 行、結果 JSON、異動檔案清單、流程型 Hook 記錄當時的程式狀態（`<HK-*>.code.json`） |
 
 「Hook 清單」欄位（粗體為必要）：**Hook**（`HK-<名稱>-<nn>`）、**位置**（8.2）、**啟用**（`Y`／`N`）、**必要**（`Y`：未通過即阻擋；`N`：只產生 `WARN`）、**適用**（`NEW`、`CHANGE`、`MIGRATION` 的組合或 `全部`）、**說明**、流程（相對於 `standards/`）、指令（跨平台）、Windows 指令、Unix 指令、逾時（秒，預設 600）、Standard。三個指令欄都空白的是**流程型** Hook，`流程` 必填；其餘是**指令型**。
 
@@ -203,6 +204,7 @@ node <skill-root>/scripts/hooks.mjs list   <project> [--module modules/<id>]
 - `run` 的 exit code：`0` 必要 Hook 都通過；`1` 有必要 Hook `FAIL`／`ERROR`（不得進入或標為完成）；`3` 有流程型 Hook 待執行或記錄；`2` 工具無法執行。
 - 指令型 Hook 的結果只能由 `run` 寫入；`record` 只用於流程型 Hook，以及經 Human 核准的豁免（`WAIVED`，`--approval` 必填）。
 - 執行紀錄欄位：**Work Item**、**Hook**、**位置**、**Result**（`PASS`、`FAIL`、`ERROR`、`WAIVED`、`NOT_RUN`、`NOT_APPLICABLE`）、**Commit**（HEAD；有未提交修改時加 `+dirty`）、時間、**執行者**（`hooks.mjs` 或 `AI`）、Evidence、核准。同一 Work Item、同一 Hook 以最後一列為準。
+- **流程型 Hook 的有效範圍**（v5.19.0 起）：`record` 同時保存 `base_ref` 起異動程式檔的內容雜湊。`PASS` 之後程式又變更時，`run` 回傳 `NOT_RUN`（exit 3）並列出檔案，要求重新執行。不計 `modules/`、`standards/`、`.adf/`、Skill 目錄與 `.md`；單純提交或換行差異不算變更。`before:development*` 與更早的插入點與程式無關，不檢查；`after:development.backend`／`frontend` 只看記錄當時已有的檔案。舊版紀錄或沒有 `base_ref` 時無法判斷，由結案預檢交 Human。其他 Module 在同一個專案修改程式也會列出，由 Human 判斷是否相關。
 
 ### 8.5 檢查代碼與結案預檢
 
@@ -212,7 +214,7 @@ node <skill-root>/scripts/hooks.mjs list   <project> [--module modules/<id>]
 | `H-02` | 流程型 Hook 沒有流程檔，或流程檔不存在 | `ERROR` |
 | `H-03` | 腳本不存在、在專案外或經過 symlink | `ERROR` |
 | `H-04` | 跳步：階段已完成但必要 Hook 沒有通過紀錄。Hook 在 `base_ref` 時已登記、或位置是 `before:completion` 時為 `ERROR`；本 Work Item 期間才登記時為 `WARN`（交 Human） | `ERROR`／`WARN` |
-| `H-05` | 指令型 Hook 的紀錄不是 `hooks.mjs` 寫入（`ERROR`）；紀錄的 Commit 不是目前 HEAD（`WARN`，結案時會重跑） | 依情況 |
+| `H-05` | 指令型 Hook 的紀錄不是 `hooks.mjs` 寫入（`ERROR`）；紀錄的 Commit 不是目前 HEAD（`WARN`，結案時會重跑）；流程型 Hook 通過後程式又變更（`WARN`，交 Human） | 依情況 |
 | `H-06` | `WAIVED` 沒有核准人與理由（`ERROR`）；有寫明時交 Human 確認（`WARN`） | 依情況 |
 | `H-07` | 本次範圍（`base_ref` → 工作目錄）內修改了 `hooks.md`、流程檔或 Hook 腳本 | `WARN`（交 Human） |
 | `H-08` | 本次範圍內 Hook 被刪除、啟用或必要改為 `N`、適用範圍縮小、位置或指令變更，或 `hooks.md` 被刪除、不再是 `APPROVED` | `WARN`（交 Human） |
@@ -221,7 +223,7 @@ node <skill-root>/scripts/hooks.mjs list   <project> [--module modules/<id>]
 | `H-11` | 紀錄中有未登記的 Hook | `WARN` |
 | `H-12` | `--gate` 時 `adf-project-install` 的檔案與 `skills-lock.json` 的 `computedHash` 不同（`ERROR`）；本次範圍內修改了 `skills-lock.json`（`WARN`） | 依情況 |
 
-`G-13 專案自訂 Hook`：`--gate` 先重新執行所有已到達插入點（含 `before:completion`）的必要指令型 Hook，不採用既有紀錄；已核准豁免（`WAIVED`）的除外。有任何 `H-*` 的 `ERROR` 為 `BLOCKED`；有 `H-04`／`H-06`／`H-07`／`H-08`／`H-12` 的 `WARN`、必要流程型 Hook 的 `PASS` 或 `NOT_APPLICABLE`（工具無法判斷內容）時為 `HUMAN`；其餘為 `PASS`。
+`G-13 專案自訂 Hook`：`--gate` 先重新執行所有已到達插入點（含 `before:completion`）的必要指令型 Hook，不採用既有紀錄；已核准豁免（`WAIVED`）的除外。有任何 `H-*` 的 `ERROR` 為 `BLOCKED`；有 `H-04`／`H-06`／`H-07`／`H-08`／`H-12` 的 `WARN`、必要流程型 Hook 的 `PASS`（通過後程式又變更時列出檔案）或 `NOT_APPLICABLE`（工具無法判斷內容）時為 `HUMAN`；其餘為 `PASS`。
 
 只在本機執行只能偵測、無法保證：AI 與工具在同一個環境。需要強制時，在 CI 以 `skills-lock.json` 的 `ref` 對應的正式版工具執行 `--gate`，並把 `standards/hooks.md`、`standards/hooks/`、Hook 腳本目錄與 `skills-lock.json` 列入 CODEOWNERS。
 
@@ -268,7 +270,7 @@ node <skill-root>/scripts/rule-inventory.mjs <project> [--module <id>[,<id>...]]
 | `change_policy` | 是 | `REQUIRED`、`RECOMMENDED`、`NEW_WORK_ONLY`；空白或其他值視為 `REQUIRED` |
 | `applies` | 否 | `[NEW, CHANGE, MIGRATION]` 的子集或 `全部`；未寫時 `DEV-*` 適用全部、`MIG-*` 只適用 `MIGRATION` |
 
-缺少 `version`、`change_policy` 不合法、`applies` 有不允許的值，或檔案標題是規範 ID 卻沒有 frontmatter，回報 `S-02`。`standards/impact/` 與 `standards/hooks/` 不是規範。
+缺少 `version`、`change_policy` 不合法、`applies` 有不允許的值，或檔案標題是規範 ID 卻沒有 frontmatter，回報 `S-02`。`standards/impact/` 與 `standards/hooks/` 不是規範；`standards/hooks.md` 與 `standards/guidance.md` 是登記檔，即使有 `id` 也不當成規範。
 
 ### 9.2 判定
 
@@ -890,15 +892,21 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 | `next` | 可執行的任務：相依都已 `DONE`／`PROVISIONAL`、上游先行任務數不超過 `provisional_depth`、同一個 Module 沒有執行中的任務，最多 `parallel` 個。沒有可執行任務、有 `D4`／`BLOCKED`、`policy.yaml` 被修改或等待審查時 `stop: true`（exit 3）。 |
 | `handoff <T-id>` | 產生交接檔 `handoff/<T-id>.md`（目標、Preflight、輸入檔、決策規則、限制、完成標準、回報區塊），記錄開始時 `module-check` 的 ERROR 數，任務改 `RUNNING`。Preflight 依 8.2 的階段對照列出本 Stage 適用的 Hook 與導引插入點，沒有時才標示可略過。不符合 `next` 的條件時拒絕。 |
 | `decide --task --level --question --decision --evidence --stages [--options --ids --category --conflict --changes-behavior]` | 依 14.2 分級與升級後寫入一列 `DEC-*`，回傳 `AUTO` 或 `DEFERRED` 與給子代理的指示；`D4` 時 exit 3。 |
-| `record <T-id>` | 解析交接檔尾端的回報（`result: DONE|BLOCKED|FAILED`、`needs_approval`、`changed`、`blocked_reason`、`note`）。回報格式錯誤、`DONE` 但 manifest 未完成、或 `module-check` 的 ERROR 比開始時多都算失敗一次，達 `retry` 次後 `FAILED`。成功時：有 `DEFERRED` 決策 → `DEFERRED`；Human Gate（或回報 `needs_approval: true`）或上游先行 → `PROVISIONAL`（manifest 改 `provisional`）；其他 → `DONE`。 |
+| `record <T-id>` | 解析交接檔尾端的回報（`result: DONE|BLOCKED|FAILED`、`needs_approval`、`changed`、`blocked_reason`、`note`）。回報格式錯誤、`DONE` 但 manifest 未完成、`module-check` 的 ERROR 比開始時多，或本 Stage 的必要 Hook 沒有有效通過紀錄（見下方「必要 Hook」）都算失敗一次，達 `retry` 次後 `FAILED`。成功時：有 `DEFERRED` 決策 → `DEFERRED`；Human Gate（或回報 `needs_approval: true`，或本 Stage 產出的列仍為 `DRAFT`，例如測試案例）或上游先行 → `PROVISIONAL`（manifest 改 `provisional`）；其他 → `DONE`。 |
 | `packet` | 產生 `review-packet.md`：1 必須先處理（`BLOCKED`、`FAILED`、`D4`）、2 等待決定的問題（`DEFERRED`）、3 待核准 Gate（依 Stage 順序）、4 `D2` 決策、5 `D1` 決策，文末 `answers` YAML 區塊。run 改為 `WAITING_REVIEW`。 |
-| `apply-review` | 套用 `answers`：Gate `APPROVE`（上游需已核准，依順序處理，非 Gate 的先行任務隨上游一併完成）或 `CHANGES: <說明>`（該任務與下游改回待辦，manifest 改 `pending`）；決策 `ACCEPT`、`OVERRIDE: <新決定>`（從決策任務與影響 Stage 中最早者起重做，類別加入 `learned_overrides`）；`DEFERRED` 決策填答案即由 Human 決定；`D1_ALL: ACCEPT`；`BLOCKED`／`FAILED` 任務 `RETRY[: 指示]`。套用後審查包改名為 `review-packet-<時間>.applied.md`。 |
+| `apply-review` | 套用 `answers`：Gate `APPROVE`（上游需已核准，依順序處理，非 Gate 的先行任務隨上游一併完成）或 `CHANGES: <說明>`（該任務與下游改回待辦，manifest 改 `pending`）；決策 `ACCEPT`、`OVERRIDE: <新決定>`（從決策任務與影響 Stage 中最早者起重做，類別加入 `learned_overrides`）；`DEFERRED` 決策填答案即由 Human 決定；`D1_ALL: ACCEPT`；`BLOCKED`／`FAILED` 任務 `RETRY[: 指示]`；要由前面 Stage 修正時用 `RETURN`（見下方「退回前面的 Stage」）。套用後審查包改名為 `review-packet-<時間>.applied.md`。 |
 
 `answers` 的決策代號：run 只有一個 Module 時為 `DEC-001`；有多個 Module 時加上任務編號，寫成 `T-011_DEC-001`，因為 `DEC-*` 只在 Module 內唯一。只寫 `DEC-001` 而有多個 Module 符合時不套用，並列出可用的代號。
 
 會寫入狀態的子指令以 `.adf/autopilot/.lock` 依序執行，多個子代理可以同時 `decide`。持有鎖的程序已結束時自動接手；等待超過 30 秒時停止並說明是哪個程序（exit 2），不強制寫入。`.lock` 不提交到 git。
 
 `answers` 只能填入 Human 明確給的答案。檔案位置：`.adf/autopilot/policy.yaml`（選填，範本 `template/autopilot/policy.yaml`；執行中被修改時停止，只有 `apply-review` 會更新）、`.adf/autopilot/runs/<run>/`（`plan.json`、`progress.md`、`journal.jsonl`、`handoff/`、審查包）。
+
+**核准寫回**（v5.19.0 起）：Human 對 Gate 回覆 `APPROVE` 時，工具把該 Stage 與更早 Stage 的產出中 `Status` 為 `DRAFT` 的列改為 `APPROVED`，並把 `review.status` 由 `READY_FOR_REVIEW` 改為 `APPROVED`（仍有未解決問題時不改；`review.approval` 由 Human 另行處理）。範圍：`spec/requirements.md`（`analysis`）、`spec/rules.md`（`specification`）、`design/design.md`（`design`）、`verification/functional-scenarios.md` 與 `verification/test-cases.md`（`verification.test_generation`）。`REVIEW_REQUIRED`、`UNKNOWN`、`CONFLICT` 不改，須先處理。核准前由 `questions` 的 `approves` 或審查包列出會改的列。子代理不得自行標 `APPROVED`；唯一例外是決定者為 `HUMAN` 的 `DEC-*` 已明確核准該列。
+
+**退回前面的 Stage**（v5.19.0 起）：Human 對 `DEFERRED` 決策、`BLOCKED`／`FAILED` 任務或待核准 Gate 回覆 `RETURN <Stage>[, <Stage>]: <指示>`（例如 `RETURN development.backend, development.frontend: 修正 CR-1、CR-2`）。只能退回同一個 Module 在這次 run 中更早的 Stage；從最早的一個起全部重做，指示寫入每個被點名任務的交接檔。決策記為 `CONFIRMED`，決定寫「退回 <Stage>：<指示>」，不加入 `learned_overrides`。格式錯誤時不套用。一般文字的答案只會讓提問的任務自己重做。
+
+**必要 Hook**（v5.19.0 起）：回報 `DONE` 時，本 Stage 對應的 `before:`／`after:` 必要 Hook 都要有有效的 `PASS`、`WAIVED` 或 `NOT_APPLICABLE`。指令型必須在這次派工後執行過；流程型可沿用派工前的結果，但之後程式不得變更（8.4）。`after:development` 等前後端都完成才檢查。任務有 `DEFERRED` 決策時不檢查，重新派發後再檢查。
 
 **暫存與清理**（v5.19.0 起）：`runs/` 是本機暫存，由 `start` 建立 `.adf/autopilot/.gitignore` 排除（已有該檔時不改寫；`policy.yaml` 不排除）。
 
@@ -919,7 +927,7 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 |---|---|
 | `next --interactive` | 回傳 `action`：`DISPATCH`（可派工，可同時有待回答的問題）、`ASK`、`WAIT`、`DONE`、`NO_AGENT`、`STOP`（後兩者 exit 3）。有問題、阻擋、失敗或待核准 Gate 的 Module 不派工，其他 Module 繼續；`D4` 只停該 Module。接手尚未填寫的審查包時，將它改名為 `review-packet-<時間>.superseded.md`；已填寫的必須先 `apply-review`。 |
 | `record <T-id> --interactive` | 與 `record` 相同，但不判斷整個 run 是否停止（由 `next --interactive` 判斷）。 |
-| `questions` | 下一個要問的項目（唯讀）。順序：`DECISION`（`DEFERRED`，`D4` 先於 `D3`）、`STUCK`（`BLOCKED`／`FAILED`）、`CONFIRM`（`D2`）、`CONFIRM_BATCH`（`D1`）、`GATE`。`D1`／`D2` 等到該 Module 要核准 Gate 或沒有待辦任務時才問。`waiting` 是該 Module 仍有任務執行中、暫時不能回答的項目數。`GATE` 附 `unresolved`：該任務修改的 Module 文件中仍有 `UNKNOWN`／`REVIEW_REQUIRED`／`CONFLICT` 的位置（最多列 8 處）。 |
+| `questions` | 下一個要問的項目（唯讀）。順序：`DECISION`（`DEFERRED`，`D4` 先於 `D3`）、`STUCK`（`BLOCKED`／`FAILED`）、`CONFIRM`（`D2`）、`CONFIRM_BATCH`（`D1`）、`GATE`。`D1`／`D2` 等到該 Module 要核准 Gate 或沒有待辦任務時才問。`waiting` 是該 Module 仍有任務執行中、暫時不能回答的項目數。`GATE` 附 `unresolved`：該任務修改的 Module 文件中仍有 `UNKNOWN`／`REVIEW_REQUIRED`／`CONFLICT` 的位置（最多列 8 處），以及 `approves`：核准後會由 `DRAFT` 改為 `APPROVED` 的列。`DECISION`、`STUCK`、`GATE` 附 `returnable`：可以退回的 Stage。 |
 | `answer <代號>... --value <答案>` | 寫入 Human 的一個回答，規則與 `apply-review` 相同。一次一項，只有同一個 Module 的 `D1` 可以整批 `ACCEPT`；該 Module 有執行中的任務時拒絕，避免與子代理同時修改。 |
 | `undispatch [T-id]... --reason <原因>` | 子代理沒有開成：任務退回待辦、不算失敗，run 改為 `NO_AGENT`，在使用者選擇前不能派工。已有回報的任務拒絕退回。 |
 | `execution agent` | 恢復派工（再試一次）。 |

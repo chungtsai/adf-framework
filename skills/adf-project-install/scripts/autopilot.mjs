@@ -27,11 +27,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {checkModule, parseYaml} from './module-check.mjs';
+import {checkModule, parseYaml, tables} from './module-check.mjs';
 import {STAGES} from './report.mjs';
 import {readDecisionFiles, appendDecision, updateDecisions, decisionFile, splitList, LEVELS} from './decisions.mjs';
 import {GLOSSARY_FILE, readGlossary, termsFor} from './glossary.mjs';
-import {loadHooks, HOOKS_FILE, STAGES as HOOK_STAGES} from './hooks.mjs';
+import {loadHooks, HOOKS_FILE, STAGES as HOOK_STAGES, missingHooks, validFlowHooks} from './hooks.mjs';
 import {loadGuidance, GUIDANCE_FILE, appliesTo as guideAppliesTo, live as guideLive} from './guidance.mjs';
 import {createRunCache} from './run-cache.mjs';
 import {withFileLock, writeFileAtomic} from './file-lock.mjs';
@@ -146,6 +146,57 @@ function setStages(project, id, updates) {
   if (nextText !== text) fs.writeFileSync(file, nextText);
 }
 function setStage(project, id, stage, value) { setStages(project, id, [[stage, value]]); }
+
+// ---------- 核准寫回 Artifact ----------
+// Stage → 該階段產出、以 Status 欄表示核准的檔案
+const STATUS_FILES = [['analysis', 'spec/requirements.md'], ['specification', 'spec/requirements.md'], ['specification', 'spec/rules.md'], ['design', 'design/design.md'],
+  ['verification.test_generation', 'verification/functional-scenarios.md'], ['verification.test_generation', 'verification/test-cases.md']];
+/** 一行表格第 n 格（0 起）在字串中的範圍；`\|` 不是分隔 */
+function cellRange(line, n) {
+  const bars = [...line.matchAll(/(?<!\\)\|/g)].map(m => m.index);
+  return n + 1 < bars.length ? [bars[n] + 1, bars[n + 1]] : null;
+}
+/** Module 中 Status 為 DRAFT 的列：[{file, line, id, from, to}]；REVIEW_REQUIRED、UNKNOWN、CONFLICT 不算，須先處理 */
+function draftRows(project, moduleId, files) {
+  const out = [];
+  for (const file of files) {
+    const text = readText(path.join(moduleDir(project, moduleId), file));
+    if (text === null) continue;
+    const lines = text.split('\n');
+    for (const t of tables(text)) {
+      const col = t.head.findIndex(h => /^(status|狀態)$/i.test(h.trim()));
+      if (col < 0) continue;
+      for (const r of t.rows) {
+        const range = r.cells.length === t.head.length && r.cells[col] === 'DRAFT' ? cellRange(lines[r.line - 1], col) : null;
+        if (range) out.push({file, line: r.line, id: r.cells[0], from: range[0], to: range[1]});
+      }
+    }
+  }
+  return out;
+}
+const filesUpTo = stage => [...new Set(STATUS_FILES.filter(([s]) => PIPELINE.indexOf(s) <= PIPELINE.indexOf(stage)).map(([, f]) => f))];
+const filesOf = stage => STATUS_FILES.filter(([s]) => s === stage).map(([, f]) => f);
+/** 核准這個 Gate 時會改為 APPROVED 的列，供 Human 核准前查看 */
+function approvals(rows) {
+  const by = new Map();
+  for (const r of rows) by.set(r.file, [...(by.get(r.file) || []), r.id]);
+  return {count: rows.length, files: [...by].map(([file, ids]) => ({file, ids}))};
+}
+/** Human 核准 Gate：該階段（含）以前仍為 DRAFT 的列改為 APPROVED，review.status 由 READY_FOR_REVIEW 改為 APPROVED。回傳改了幾列 */
+function writeApproval(project, t) {
+  const rows = draftRows(project, t.module, filesUpTo(t.stage));
+  for (const file of new Set(rows.map(r => r.file))) {
+    const p = path.join(moduleDir(project, t.module), file), lines = readText(p).split('\n');
+    for (const r of rows.filter(x => x.file === file)) {
+      const l = lines[r.line - 1];
+      lines[r.line - 1] = l.slice(0, r.from) + l.slice(r.from, r.to).replace('DRAFT', 'APPROVED') + l.slice(r.to);
+    }
+    writeFileAtomic(p, lines.join('\n'));
+  }
+  const {text, manifest, file} = readManifest(project, t.module), rv = manifest?.review;
+  if (rv?.status === 'READY_FOR_REVIEW' && !(rv.questions?.unresolved > 0)) fs.writeFileSync(file, setYamlScalar(text, 'review.status', 'APPROVED'));
+  return rows.length;
+}
 
 export function skillFor(manifest, stage) {
   const intents = Array.isArray(manifest?.work_item?.intents) ? manifest.work_item.intents : [];
@@ -459,6 +510,8 @@ function handoffTask(project, taskId, ctx) {
   } catch { errs = null; }
   const preflight = preflightSummary(project, t.module, t.stage, t.skill, workType);
   t.errors_before = errs;
+  t.started_at = now();
+  try { t.valid_hooks = validFlowHooks(project, dir, readManifest(project, t.module).manifest); } catch { t.valid_hooks = []; }
   const body = `# ${t.id} ${t.module}／${t.stage}（${t.skill}）
 
 > run ${plan.run}。只依本檔工作，不假設任何對話上下文；產出寫入 Module 檔案，結果只寫在文末的回報區塊。${inline ? '\n> 未隔離執行：使用者同意由主對話直接執行本任務。不要引用先前對話的內容當作依據。' : ''}
@@ -493,8 +546,9 @@ ${cli} decide <project> --task ${t.id} --level <D1|D2|D3|D4> --question "<問題
 - 自己完成本任務，**不得再開子代理**。
 - 只修改 \`modules/${t.module}/\`（與 Skill 明確要求的程式碼範圍）；遵守 core/invariants.md 與 Skill 的禁止事項。
 - 專案 \`${GLOSSARY_FILE}\` 只新增或修改本 Module 使用的術語（一律 \`DRAFT\`）並記錄 \`${t.work_item}\` 的變更紀錄；不改其他 Module 的術語定義，有衝突時登記決策。
-- Human Gate 不得標 \`APPROVED\`；需要 Human 核准的 Stage 完成時 Review 狀態標 \`READY_FOR_REVIEW\`。
-- 依 core/invariants.md 執行專案 Hook；Hook exit 3（需要 Human）登記為 D3，exit 1 修正後重跑，仍失敗則 \`result: FAILED\`。
+- Human Gate 不得標 \`APPROVED\`；需要 Human 核准的 Stage 完成時 Review 狀態標 \`READY_FOR_REVIEW\`。Artifact 列的 \`DRAFT\` 由工具在 Human 核准 Gate 時改為 \`APPROVED\`，不要自行修改；唯一例外：決策檔中決定者為 \`HUMAN\` 的 DEC 已明確核准該列時，改為 \`APPROVED\` 並註明依該 DEC。
+- 依 core/invariants.md 執行專案 Hook；exit 1 修正後重跑，仍失敗則 \`result: FAILED\`。exit 3 是流程型 Hook 待執行：依流程檔執行後以 \`hooks.mjs record\` 記錄，流程本身需要 Human 時登記為 D3。必要 Hook 沒有這次有效的通過紀錄時，回報 \`DONE\` 會被判定失敗。
+- 審查類 Hook 不通過、要由前面 Stage 修正時：記錄 \`FAIL\`，登記 D3（\`--stages\` 填要退回的 Stage），以 \`result: BLOCKED\` 回報，不自行修改前面 Stage 的產出。
 - manifest \`${manifestKey(t.stage)}\` 完成時設為 \`done\`（工具會依核准狀態改為 \`provisional\`）。
 
 ## 完成標準
@@ -596,8 +650,15 @@ function recordTask(project, taskId, ctx) {
     if (!failure && t.errors_before !== null && t.errors_before !== undefined && errorsAfter > t.errors_before)
       failure = `module-check 的 ERROR 由 ${t.errors_before} 增加為 ${errorsAfter}`;
   }
+  // 必要 Hook 沒有這次有效的通過紀錄（等待 Human 決定時會重新派發，屆時再檢查）
+  if (!failure && report.result === 'DONE' && !decs.some(d => d.status === 'DEFERRED') && stageRaw(getManifest(), t.stage) !== 'not_applicable') {
+    const miss = missingHooks({root: project, moduleDir: moduleDir(project, t.module), manifest: getManifest(), stage: t.stage, since: t.started_at, valid: t.valid_hooks});
+    if (miss.length) failure = `必要 Hook 沒有有效的通過紀錄：${miss.map(h => `${h.hook}（${h.position}，${h.reason}）`).join('、')}`;
+  }
   if (!failure && report.result === 'FAILED') failure = report.blocked_reason || '子代理回報 FAILED';
   if (report && report.needs_approval === true) t.gate = true;
+  // 這個 Stage 的產出仍是 DRAFT（例如測試案例）：需要 Human 核准，否則之後不計入覆蓋率也不能結案
+  if (report?.result === 'DONE' && !t.gate && draftRows(project, t.module, filesOf(t.stage)).length) t.gate = true;
   t.summary = String(report?.note ?? '').slice(0, 120) || t.summary;
   t.changed = Array.isArray(report?.changed) ? report.changed.map(String) : [];
   if (failure) {
@@ -676,20 +737,27 @@ function buildPacket(project) {
   if (inlineTasks.length) out.push(`**未隔離執行**：${inlineTasks.join('、')} 由主對話直接執行，沒有獨立驗收，請特別留意這些任務的決策與產出。`, '');
   out.push('## 1. 必須先處理（不可回復的動作、阻擋與失敗）', '');
   if (!stuck.length && !d4.length) out.push('沒有。', '');
-  for (const t of stuck) { out.push(`- **${t.id}** ${t.module}／${t.stage}（${STATUS_LABEL[t.status]}）：${t.note || '—'}`); answers.push([t.id, 'RETRY | RETRY: <指示>']); }
-  for (const d of d4) { out.push(`- **${decRef(plan, d)}**（D4，${d.task}）${d.question}｜${d.options || ''}｜Evidence：${d.evidence}`); answers.push([decRef(plan, d), '你的決定（例如：同意執行／不執行，改為…）']); }
+  for (const t of stuck) { out.push(`- **${t.id}** ${t.module}／${t.stage}（${STATUS_LABEL[t.status]}）：${t.note || '—'}`); answers.push([t.id, `RETRY | RETRY: <指示>${returnHint(plan, t)}`]); }
+  for (const d of d4) { out.push(`- **${decRef(plan, d)}**（D4，${d.task}）${d.question}｜${d.options || ''}｜Evidence：${d.evidence}`); answers.push([decRef(plan, d), `你的決定（例如：同意執行／不執行，改為…）${returnHint(plan, taskOf(plan, d.task))}`]); }
   if (stuck.length || d4.length) out.push('');
   out.push('## 2. 高風險與等待決定的問題（逐題）', '');
   if (!deferred.length) out.push('沒有。', '');
   for (const d of deferred) {
     out.push(`### ${decRef(plan, d)}（${d.level}，${d.module}，${d.task}）${d.question}`, '', `- 候選：${d.options || '—'}`, `- Evidence：${d.evidence}`, `- 影響：${d.ids || '—'}（Stage：${d.stages}）`, '');
-    answers.push([decRef(plan, d), '你的決定']);
+    answers.push([decRef(plan, d), `你的決定${returnHint(plan, taskOf(plan, d.task))}`]);
   }
   out.push('## 3. 待核准的 Human Gate（依 Stage 順序；上游不核准時下游不需回覆）', '');
   if (!gates.length) out.push('沒有。', '');
   else {
     out.push('| 任務 | Module | Stage | Skill | 摘要 | 相關決策 |', '|---|---|---|---|---|---|');
-    for (const t of gates) { out.push(`| ${t.id} | ${t.module} | ${t.stage} | ${t.skill} | ${cell(t.summary)} | ${t.decisions.map(id => decRef(plan, {id, task: t.id})).join('、') || '—'} |`); answers.push([t.id, 'APPROVE | CHANGES: <要修改的地方>']); }
+    for (const t of gates) { out.push(`| ${t.id} | ${t.module} | ${t.stage} | ${t.skill} | ${cell(t.summary)} | ${t.decisions.map(id => decRef(plan, {id, task: t.id})).join('、') || '—'} |`); answers.push([t.id, `APPROVE | CHANGES: <要修改的地方>${returnHint(plan, t)}`]); }
+    const seen = new Set(), will = [];
+    for (const t of gates) {
+      const rows = draftRows(project, t.module, filesUpTo(t.stage)).filter(r => !seen.has(`${t.module}/${r.file}:${r.line}`));
+      rows.forEach(r => seen.add(`${t.module}/${r.file}:${r.line}`));
+      if (rows.length) will.push(`- ${t.id}：${approvals(rows).files.map(f => `\`modules/${t.module}/${f.file}\`（${f.ids.join('、')}）`).join('；')}`);
+    }
+    if (will.length) out.push('', '核准時，下列仍為 `DRAFT` 的列會一併改為 `APPROVED`：', '', ...will);
     out.push('', '核准前請閱讀各 Module 的 `specification.md`（或 `srs.md`）與本次修改的檔案：', '', ...gates.map(t => `- ${t.id}：${(t.changed || []).map(f => `\`${f}\``).join('、') || '（沒有回報修改的檔案）'}`), '');
   }
   out.push('## 4. AI 自動決定的中風險決策（D2，逐條確認）', '');
@@ -733,6 +801,26 @@ function reset(project, plan, t, note, stageQueue = null) {
       else setStage(project, x.module, x.stage, 'pending');
     }
   }
+}
+
+// Human 要求退回前面的 Stage：RETURN <Stage>[, <Stage>]: <指示>
+const isReturn = a => /^RETURN\b/.test(a);
+/** 可退回的 Stage：同一個 Module 在這次 run 中較早的任務，依順序 */
+const returnable = (plan, t) => plan.tasks.slice(0, plan.tasks.indexOf(t)).filter(x => x.module === t.module);
+const returnHint = (plan, t) => (returnable(plan, t).length ? ' | RETURN <Stage>[, <Stage>]: <指示>' : '');
+/** 解析並檢查 RETURN；不套用。成功回傳 {tasks, note}，否則 {error} */
+function parseReturn(plan, t, a) {
+  const m = /^RETURN\s+([\w.,、\s]+?)\s*[:：]\s*(\S[\s\S]*)$/.exec(a), can = returnable(plan, t);
+  const list = can.length ? `可退回：${can.map(x => x.stage).join('、')}` : '這次執行沒有更早的 Stage';
+  if (!m) return {error: `退回的格式是 RETURN <Stage>[, <Stage>]: <指示>（${list}）`};
+  const names = m[1].split(/[,、\s]+/).filter(Boolean), bad = names.filter(n => !can.some(x => x.stage === n));
+  if (!names.length || bad.length) return {error: `不能退回 ${bad.join('、') || '（空白）'}；${list}。不在這次執行內的 Stage，須先把 manifest 該 Stage 改為 pending 並重新 start`};
+  return {tasks: can.filter(x => names.includes(x.stage)), note: m[2].trim()};
+}
+/** 從最早的 Stage 起重做；每個被點名的 Stage 都帶上 Human 的指示 */
+function applyReturn(project, plan, r, stageQueue) {
+  reset(project, plan, r.tasks[0], `Human 要求退回修改：${r.note}`, stageQueue);
+  for (const x of r.tasks) x.note = `Human 要求退回修改：${r.note}`;
 }
 
 export function applyReview(project) { return locked(project, () => applyAnswers(project)); }
@@ -779,11 +867,16 @@ function applyMap(project, plan, ans) {
   for (const t of [...plan.tasks]) {
     const a = ans[t.id];
     if (!a) continue;
-    if (t.status === 'PROVISIONAL' && t.gate) {
+    if (isReturn(a) && ((t.status === 'PROVISIONAL' && t.gate) || ['FAILED', 'BLOCKED'].includes(t.status))) {
+      const r = parseReturn(plan, t, a);
+      if (r.error) { problems.push(`${t.id}：${r.error}`); continue; }
+      applyReturn(project, plan, r, stageQueue);
+      applied.push(`${t.id} 退回，${r.tasks[0].id}（${r.tasks[0].stage}）起重做`);
+    } else if (t.status === 'PROVISIONAL' && t.gate) {
       if (a === 'APPROVE') {
         const pending = depsOf(plan, t, taskMap).filter(d => d.status !== 'DONE');
         if (pending.length) { problems.push(`${t.id}：上游 ${pending.map(d => d.id).join('、')} 尚未核准，這次不核准`); continue; }
-        t.status = 'DONE'; queueStage(t.module, t.stage, 'done'); applied.push(`${t.id} 核准`);
+        t.status = 'DONE'; queueStage(t.module, t.stage, 'done'); const n = writeApproval(project, t); applied.push(`${t.id} 核准${n ? `（${n} 列由 DRAFT 改為 APPROVED）` : ''}`);
         // 依賴本任務的非 Gate 先行任務，上游都核准後一併完成
         let changed = true;
         while (changed) {
@@ -815,6 +908,15 @@ function applyMap(project, plan, ans) {
       const first = cands.sort((a1, b1) => order(a1.id) - order(b1.id))[0];
       if (first) reset(project, plan, first, `${id} 被 Human 推翻，改為：${nd}`, stageQueue);
       applied.push(`${ref} 推翻${first ? `，${first.id} 起重做` : ''}`);
+      return;
+    }
+    if (d.status === 'DEFERRED' && isReturn(a) && t) {
+      const r = parseReturn(plan, t, a);
+      if (r.error) { problems.push(`${ref}：${r.error}`); return; }
+      const patch = {status: 'CONFIRMED', decision: `退回 ${r.tasks.map(x => x.stage).join('、')}：${r.note}`, decider: 'HUMAN'};
+      Object.assign(d, patch); queueDec(d.module, id, patch);
+      applyReturn(project, plan, r, stageQueue);
+      applied.push(`${ref} 由 Human 決定退回，${r.tasks[0].id}（${r.tasks[0].stage}）起重做`);
       return;
     }
     if (d.status === 'DEFERRED') {
@@ -865,10 +967,11 @@ function openItems(plan, decs) {
   const ref = d => decRef(plan, d);
   const push = (kind, module, keys, data) => items.push({kind, module, keys, waiting: running.has(module), ...data});
   const decData = d => ({task: d.task, level: d.level, question: d.question, decision: d.decision === '—' ? '' : d.decision, options: d.options, evidence: d.evidence, ids: d.ids, stages: d.stages});
+  const back = id => { const t = map.get(id); return {hint: returnHint(plan, t), returnable: returnable(plan, t).map(x => x.stage)}; };
   const deferred = all.filter(d => d.status === 'DEFERRED').sort((a, b) => b.level.localeCompare(a.level));
-  for (const d of deferred) push('DECISION', d.module, [ref(d)], {...decData(d), answer: '決定的內容'});
+  for (const d of deferred) { const b = back(d.task); push('DECISION', d.module, [ref(d)], {...decData(d), returnable: b.returnable, answer: `決定的內容${b.hint}`}); }
   for (const t of plan.tasks) if (['BLOCKED', 'FAILED'].includes(t.status) && !deferred.some(d => d.task === t.id))
-    push('STUCK', t.module, [t.id], {task: t.id, stage: t.stage, status: t.status, question: t.note, answer: 'RETRY | RETRY: <指示>'});
+    push('STUCK', t.module, [t.id], {task: t.id, stage: t.stage, status: t.status, question: t.note, returnable: back(t.id).returnable, answer: `RETRY | RETRY: <指示>${back(t.id).hint}`});
   const gates = plan.tasks.filter(t => t.status === 'PROVISIONAL' && t.gate);
   for (const m of plan.modules) {
     if (!gates.some(t => t.module === m) && plan.tasks.some(t => t.module === m && ['TODO', 'RUNNING'].includes(t.status))) continue;
@@ -878,7 +981,7 @@ function openItems(plan, decs) {
     if (d1.length) push('CONFIRM_BATCH', m, d1.map(ref), {decisions: d1.map(d => ({key: ref(d), ...decData(d)})), answer: 'ACCEPT（全部 keys）；要推翻的另以 OVERRIDE: <新決定> 回答'});
   }
   for (const t of gates) if (depsOf(plan, t, map).every(d => d.status === 'DONE'))
-    push('GATE', t.module, [t.id], {task: t.id, stage: t.stage, skill: t.skill, summary: t.summary, changed: t.changed || [], isolated: t.executed !== 'INLINE', answer: 'APPROVE | CHANGES: <要修改的地方>'});
+    push('GATE', t.module, [t.id], {task: t.id, stage: t.stage, skill: t.skill, summary: t.summary, changed: t.changed || [], isolated: t.executed !== 'INLINE', returnable: back(t.id).returnable, answer: `APPROVE | CHANGES: <要修改的地方>${back(t.id).hint}`});
   return items;
 }
 /** 還有問題或 Gate 沒有回答的 Module：統籌不再往下派工 */
@@ -914,7 +1017,11 @@ function unresolvedIn(project, t) {
 export function questions(project) {
   const plan = requireRun(project);
   const items = openItems(plan, runDecisions(project, plan)), now1 = items.filter(x => !x.waiting);
-  if (now1[0]?.kind === 'GATE') now1[0].unresolved = unresolvedIn(project, taskOf(plan, now1[0].task));
+  if (now1[0]?.kind === 'GATE') {
+    const t = taskOf(plan, now1[0].task);
+    now1[0].unresolved = unresolvedIn(project, t);
+    now1[0].approves = approvals(draftRows(project, t.module, filesUpTo(t.stage)));
+  }
   return {run: plan.run, question: now1[0] || null, remaining: Math.max(0, now1.length - 1), waiting: items.length - now1.length};
 }
 

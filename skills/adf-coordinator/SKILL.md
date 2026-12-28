@@ -40,13 +40,13 @@ disable-model-invocation: true
 3. **派工**：執行 `ap handoff <T-id>...`，為每個任務各開一個**全新**的子代理（不繼承本對話），提示只寫：「讀取 `<handoff 路徑>` 並依其完成；回覆只寫『已完成』，結果寫在交接檔尾端的回報區塊。」可背景執行時以背景執行。告訴使用者一行：派了什麼。沒開成時到第 6 步。`execution` 為 `INLINE`（之前開不了子代理）時，先看現在有沒有開子代理的工具：有就執行 `ap execution agent`、告知使用者已恢復派工，再照常派工；沒有才自己依交接檔完成該任務。
 4. **收回**：子代理結束後執行 `ap record <T-id>... --interactive`，用一行回報結果，回到第 2 步。結果有 `checkpoint` 時（同一個 session 執行），先停下來請使用者選擇「清空對話後輸入 `/adf-coordinator` 續跑」或「直接繼續」。
 5. **逐題詢問**：執行 `ap questions`，一次只問 `question` 這一題，問完再取下一題。已經問出、還沒得到回答的題目不要換掉；期間有任務完成只回報結果，再重提同一題。風險照 `level` 說明（`D1` 低、`D2` 中、`D3` 高、`D4` 不可回復）：
-   - `DECISION`：附 Evidence 與候選選項，說明影響範圍。
+   - `DECISION`：附 Evidence 與候選選項，說明影響範圍；影響 Stage 在 `returnable` 內（例如程式碼審查不通過）時，把「退回哪些 Stage 修正」列為選項。
    - `STUCK`：說明失敗或阻擋原因，問是否重試與要補充的指示。
    - `CONFIRM`：說明 AI 已採用的決定與其他選項，問接受或改成什麼。
    - `CONFIRM_BATCH`：列出全部低風險決定，問是否全部接受。
-   - `GATE`：列出摘要與要閱讀的檔案（`specification.md` 或 `srs.md`，以及 `changed`），問核准或要修改什麼；`unresolved.count` 不是 0 時，先列出這些仍未確認的內容與位置，讓使用者決定先補充或仍要核准；`isolated: false` 時註明「未隔離執行」。
+   - `GATE`：列出摘要與要閱讀的檔案（`specification.md` 或 `srs.md`，以及 `changed`），問核准或要修改什麼；`approves.count` 不是 0 時，說明核准後會把哪些檔案的幾列由 `DRAFT` 改為 `APPROVED`；`unresolved.count` 不是 0 時，先列出這些仍未確認的內容與位置，讓使用者決定先補充或仍要核准；`isolated: false` 時註明「未隔離執行」。
 
-   使用者回答後執行 `ap answer <代號> --value "<答案>"`（格式依 `question.answer`），回到第 2 步。使用者想晚點回答時不寫入，該 Module 保持等待，其他 Module 繼續。
+   使用者回答後執行 `ap answer <代號> --value "<答案>"`（格式依 `question.answer`），回到第 2 步。使用者要由前面的 Stage 修正時，以 `RETURN <Stage>[, <Stage>]: <指示>` 寫入，Stage 只能取自 `returnable`；只寫「退回開發」這類一般文字，工具只會重做提問的任務。使用者想晚點回答時不寫入，該 Module 保持等待，其他 Module 繼續。
 6. **開不了子代理**：依 `core/runtime-compat.md`「子代理」執行 `ap undispatch`，提醒使用者並等候選擇；沒有得到選擇就停止。
 7. **結束**：工具已刪除執行暫存，依回傳的 `progress_text` 說明各 Module 的結果（`cleaned: false` 時請使用者手動刪除該 run 資料夾），建議使用者執行 `adf-acceptance-checklist`，再執行 `adf-development-complete`。
 

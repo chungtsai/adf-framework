@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {buildReport, createSnapshot, startServer} from '../skills/adf-project-install/scripts/report.mjs';
 import {CACHE_DIR, dirSig} from '../skills/adf-project-install/scripts/report-cache.mjs';
 
+import {recordHook} from '../skills/adf-project-install/scripts/hooks.mjs';
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(repo, 'skills/adf-project-install/scripts/report.mjs');
 const template = fs.readFileSync(path.join(repo, 'skills/adf-feature-init/assets/manifest.yaml'), 'utf8');
@@ -162,6 +163,24 @@ test('專案 Hook 生效時：沒有版控不沿用；有版控時 git status �
   write(root, 'docs/new.md', '# 新檔\n'); // Module 外新增檔案：Hook 檢查依 git status 判斷，全部重算
   assert.equal(same(root, o).computed, 3);
   assert.equal(same(root, o).reused, 3);
+});
+
+test('流程型 Hook 生效時：同一個未提交的程式檔再次修改也會重算（H-05 依內容判斷）', {skip: !hasGit}, t => {
+  const root = project(t, {withGit: true});
+  write(root, 'standards/hooks/f.md', '# f\n');
+  write(root, 'standards/hooks.md', '---\nstatus: APPROVED\n---\n\n## Hook 清單\n\n| Hook | 位置 | 啟用 | 必要 | 適用 | 說明 | 流程 |\n|---|---|---|---|---|---|---|\n| HK-REVIEW-01 | before:test_generation | Y | Y | 全部 | t | hooks/f.md |\n');
+  sh(root, 'add', '-A'); sh(root, 'commit', '-qm', 'hooks');
+  const mf = path.join(root, 'modules/m1/manifest.yaml');
+  fs.writeFileSync(mf, fs.readFileSync(mf, 'utf8').replace(/base_ref: .*/, `base_ref: ${sh(root, 'rev-parse', 'HEAD').trim()}`).replace('test_generation: pending', 'test_generation: done'));
+  write(root, 'src/a.java', '1\n');
+  recordHook({project: root, module: 'modules/m1', hook: 'HK-REVIEW-01', result: 'PASS', evidence: 'x'});
+  const o = {now: new Date(0)};
+  same(root, o);
+  assert.equal(same(root, o).reused, 3);
+  write(root, 'src/a.java', '2\n');
+  assert.ok(same(root, o).computed >= 1);
+  write(root, 'src/a.java', '1\n');
+  assert.ok(same(root, o).computed >= 1);
 });
 
 test('網頁「完整重算」（POST /api/refresh {full: true}）不沿用但寫回快取，之後的「更新資料」可沿用', async t => {
