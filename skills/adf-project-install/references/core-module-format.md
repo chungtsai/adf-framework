@@ -888,7 +888,7 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 | `start --goal <目標> --module <id>...` | 依各 Module manifest 未完成的 Stage（`done`、`passed`、`not_applicable` 以外）建立任務，一個任務＝一個 Module 的一個 Stage＝一支 Skill；同 Module 的任務依 Stage 順序相依。驗收（`verification.acceptance`）與結案由 Human 執行，不建任務。同時只能有一個進行中的 run。 |
 | `status` | 進行中 run 的狀態與 `progress.md` 內容；沒有時 `run: null`（舊版留下已完成的 run 時顯示最近一次）。 |
 | `next` | 可執行的任務：相依都已 `DONE`／`PROVISIONAL`、上游先行任務數不超過 `provisional_depth`、同一個 Module 沒有執行中的任務，最多 `parallel` 個。沒有可執行任務、有 `D4`／`BLOCKED`、`policy.yaml` 被修改或等待審查時 `stop: true`（exit 3）。 |
-| `handoff <T-id>` | 產生交接檔 `handoff/<T-id>.md`（目標、輸入檔、決策規則、限制、完成標準、回報區塊），記錄開始時 `module-check` 的 ERROR 數，任務改 `RUNNING`。不符合 `next` 的條件時拒絕。 |
+| `handoff <T-id>` | 產生交接檔 `handoff/<T-id>.md`（目標、Preflight、輸入檔、決策規則、限制、完成標準、回報區塊），記錄開始時 `module-check` 的 ERROR 數，任務改 `RUNNING`。Preflight 依 8.2 的階段對照列出本 Stage 適用的 Hook 與導引插入點，沒有時才標示可略過。不符合 `next` 的條件時拒絕。 |
 | `decide --task --level --question --decision --evidence --stages [--options --ids --category --conflict --changes-behavior]` | 依 14.2 分級與升級後寫入一列 `DEC-*`，回傳 `AUTO` 或 `DEFERRED` 與給子代理的指示；`D4` 時 exit 3。 |
 | `record <T-id>` | 解析交接檔尾端的回報（`result: DONE|BLOCKED|FAILED`、`needs_approval`、`changed`、`blocked_reason`、`note`）。回報格式錯誤、`DONE` 但 manifest 未完成、或 `module-check` 的 ERROR 比開始時多都算失敗一次，達 `retry` 次後 `FAILED`。成功時：有 `DEFERRED` 決策 → `DEFERRED`；Human Gate（或回報 `needs_approval: true`）或上游先行 → `PROVISIONAL`（manifest 改 `provisional`）；其他 → `DONE`。 |
 | `packet` | 產生 `review-packet.md`：1 必須先處理（`BLOCKED`、`FAILED`、`D4`）、2 等待決定的問題（`DEFERRED`）、3 待核准 Gate（依 Stage 順序）、4 `D2` 決策、5 `D1` 決策，文末 `answers` YAML 區塊。run 改為 `WAITING_REVIEW`。 |

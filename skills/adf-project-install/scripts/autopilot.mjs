@@ -31,7 +31,7 @@ import {checkModule, parseYaml} from './module-check.mjs';
 import {STAGES} from './report.mjs';
 import {readDecisionFiles, appendDecision, updateDecisions, decisionFile, splitList, LEVELS} from './decisions.mjs';
 import {GLOSSARY_FILE, readGlossary, termsFor} from './glossary.mjs';
-import {loadHooks, HOOKS_FILE} from './hooks.mjs';
+import {loadHooks, HOOKS_FILE, STAGES as HOOK_STAGES} from './hooks.mjs';
 import {loadGuidance, GUIDANCE_FILE, appliesTo as guideAppliesTo, live as guideLive} from './guidance.mjs';
 import {createRunCache} from './run-cache.mjs';
 import {withFileLock, writeFileAtomic} from './file-lock.mjs';
@@ -388,23 +388,27 @@ function resolveSkillRoot(project) {
   return '<Skill 目錄>';
 }
 
+/** manifest 的 Stage 對應的插入點階段（core/module-format.md 8.2），例如 verification.execution → execution；development.backend 另含 development */
+const hookStagesOf = stage => Object.keys(HOOK_STAGES).filter(k => HOOK_STAGES[k].includes(stage));
+const positionList = list => [...new Set(list.map(x => x.position))].map(p => `\`${p}\``).join('、');
+
 function preflightSummary(project, moduleId, stage, skill, workType) {
   const lines = [];
-  const hookStage = stage.split('.')[0];
+  const before = hookStagesOf(stage).map(s => `before:${s}`), around = [...before, ...hookStagesOf(stage).map(s => `after:${s}`)];
   try {
     const h = loadHooks(project);
     if (!h.exists || !h.active) lines.push('- Hook：無（未啟用 `standards/hooks.md`），可略過 `hooks.mjs`');
     else {
-      const n = h.hooks.filter(x => x.enabled && (!workType || x.applies.has(workType)) && (x.position === `before:${hookStage}` || x.position === `after:${hookStage}`)).length;
-      lines.push(n ? `- Hook：本階段有 ${n} 個適用 Hook，進入／完成前依規範執行 \`hooks.mjs run\`` : '- Hook：本階段無適用 Hook，可略過 `hooks.mjs`');
+      const hit = h.hooks.filter(x => x.enabled && (!workType || x.applies.has(workType)) && around.includes(x.position));
+      lines.push(hit.length ? `- Hook：本階段有 ${hit.length} 個適用 Hook（${positionList(hit)}），進入／完成前依規範執行 \`hooks.mjs run\`` : '- Hook：本階段無適用 Hook，可略過 `hooks.mjs`');
     }
   } catch { lines.push('- Hook：請自行確認 `standards/hooks.md`'); }
   try {
     const g = loadGuidance(project);
     if (!g.exists || !g.active) lines.push('- 導引：無（未啟用 `standards/guidance.md`），可略過 `guidance.mjs`');
     else {
-      const n = g.guides.filter(x => guideLive(x) && x.position === `before:${hookStage}` && guideAppliesTo(x, workType, skill)).length;
-      lines.push(n ? `- 導引：本階段有 ${n} 條適用導引，開始前執行 \`guidance.mjs list\`` : '- 導引：本階段無適用導引，可略過 `guidance.mjs`');
+      const hit = g.guides.filter(x => guideLive(x) && before.includes(x.position) && guideAppliesTo(x, workType, skill));
+      lines.push(hit.length ? `- 導引：本階段有 ${hit.length} 條適用導引（${positionList(hit)}），開始前執行 \`guidance.mjs list\`` : '- 導引：本階段無適用導引，可略過 `guidance.mjs`');
     }
   } catch { lines.push('- 導引：請自行確認 `standards/guidance.md`'); }
   try {

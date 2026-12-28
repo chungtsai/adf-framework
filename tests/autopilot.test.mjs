@@ -6,9 +6,10 @@ import path from 'node:path';
 import os from 'node:os';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {nextInteractive, questions, answer as reply, undispatch, setExecution, start, next, handoff, decide, record, packet, applyReview, status, setYamlScalar, loadPolicy, parseReport, REPORT_MARKER, AP_DIR, POLICY_TEMPLATE}
+import {nextInteractive, questions, answer as reply, undispatch, setExecution, start, next, handoff, decide, record, packet, applyReview, status, setYamlScalar, loadPolicy, parseReport, REPORT_MARKER, AP_DIR, POLICY_TEMPLATE, PIPELINE}
   from '../skills/adf-project-install/scripts/autopilot.mjs';
 import {decisionChecks, parseDecisions, appendDecision, nextDecisionId, P_CODES, DEC_FIELDS} from '../skills/adf-project-install/scripts/decisions.mjs';
+import {POSITIONS} from '../skills/adf-project-install/scripts/hooks.mjs';
 import {withFileLock} from '../skills/adf-project-install/scripts/file-lock.mjs';
 import {checkModule, parseYaml} from '../skills/adf-project-install/scripts/module-check.mjs';
 
@@ -563,4 +564,40 @@ test('統籌：核准前列出該任務文件中仍未確認的位置', t => {
   write(root, 'outside.md', 'UNKNOWN');
   finish(root, 'T-001', {changed: 'modules/alpha/spec/requirements.md, modules/alpha/../../outside.md', ...LIVE});
   assert.deepEqual(questions(root).question.unresolved, {count: 1, items: [{at: 'modules/alpha/spec/requirements.md:3', text: '- 狀態欄位：UNKNOWN'}]});
+});
+
+test('交接檔 Preflight：每個 Stage 都列出 8.2 對應插入點的 Hook 與導引，沒有對應的才標示可略過', t => {
+  // 期望值直接寫出，不由程式的對照表推導
+  const expected = {analysis: ['analysis'], specification: ['specification'], standards: ['standards'], prototype: ['prototype'], design: ['design'],
+    'development.backend': ['development', 'development.backend'], 'development.frontend': ['development', 'development.frontend'],
+    'verification.test_generation': ['test_generation'], 'verification.execution': ['execution'], 'verification.security': ['security'],
+    'verification.legacy_baseline': ['legacy_baseline'], 'verification.normalization': ['normalization'], 'verification.comparison': ['comparison'],
+    'verification.traceability': ['traceability']};
+  assert.deepEqual(Object.keys(expected).sort(), [...PIPELINE].sort());
+  const hooksFile = positions => `---\nstatus: APPROVED\n---\n\n## Hook 清單\n\n| Hook | 位置 | 啟用 | 必要 | 適用 | 說明 | 流程 | 指令 |\n|---|---|---|---|---|---|---|---|\n${positions.map((p, i) => `| HK-T-${i} | ${p} | Y | Y | 全部 | t | hooks/t.md | — |`).join('\n')}\n`;
+  const guideFile = positions => `---\nstatus: APPROVED\n---\n\n## 導引清單\n\n| 導引 | 位置 | 啟用 | 逐項回應 | 適用 Skill | 適用 | 內容 | 說明 |\n|---|---|---|---|---|---|---|---|\n${positions.map((p, i) => `| GD-T-${i} | ${p} | Y | N | — | 全部 | guidance/t.md | t |`).join('\n')}\n`;
+  const befores = POSITIONS.filter(p => p.startsWith('before:') && p !== 'before:completion');
+  for (const [stage, names] of Object.entries(expected)) {
+    const root = project(t, {alpha: {type: 'MIGRATION', short: false}});
+    const f = path.join(root, 'modules/alpha/manifest.yaml');
+    let m = fs.readFileSync(f, 'utf8');
+    for (const s of PIPELINE) m = setYamlScalar(m, s === 'prototype' ? 'status.prototype.status' : `status.${s}`, s === stage ? 'pending' : 'done');
+    fs.writeFileSync(f, m);
+    write(root, 'standards/hooks/t.md', '# t\n');
+    write(root, 'standards/guidance/t.md', '# t\n');
+    const own = names.flatMap(n => [`before:${n}`, `after:${n}`]);
+    const lines = () => { const text = read(root, handoff(root, 'T-001').handoff).split('\n'); return ['- Hook：', '- 導引：'].map(k => text.find(l => l.startsWith(k))); };
+    const listed = l => [...l.matchAll(/`((?:before|after):[\w.]+)`/g)].map(x => x[1]).sort();
+    write(root, 'standards/hooks.md', hooksFile(POSITIONS));
+    write(root, 'standards/guidance.md', guideFile(befores));
+    start(root, {goal: 'g', modules: ['alpha']});
+    let [h, g] = lines();
+    assert.deepEqual(listed(h), [...own].sort(), stage);
+    assert.deepEqual(listed(g), names.map(n => `before:${n}`).sort(), stage);
+    write(root, 'standards/hooks.md', hooksFile(POSITIONS.filter(p => !own.includes(p))));
+    write(root, 'standards/guidance.md', guideFile(befores.filter(p => !own.includes(p))));
+    [h, g] = lines();
+    assert.match(h, /無適用 Hook/, stage);
+    assert.match(g, /無適用導引/, stage);
+  }
 });
