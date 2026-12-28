@@ -816,6 +816,7 @@ Module 上傳到外部測試管理系統（HP ALM 等）時，由上傳工具（
 ### 14.1 原則
 
 - **AI 不能自行核准**：Human Gate 的 Stage 與上游尚未核准的 Stage 標 `provisional`（先行），只有 Human 在審查包核准後才改為 `done`；`provisional` 不算完成（`G-04`、`G-15` 阻擋結案，報表顯示為等待簽核）。
+- **執行紀錄是暫存**（v5.19.0 起）：run 只供續跑，完成後自動刪除；需要保存的結果都在 manifest、`decisions/` 與正式 Artifact（14.6「暫存與清理」）。
 - **每個 AI 決定都有紀錄且可推翻**：寫在 Module 的 `decisions/<work_item.id>.md`（`DEC-*`，Module 內連續編號），記錄 Evidence、影響 ID 與影響 Stage；受影響的 Artifact 列在說明中寫「依 DEC-xxx」。Human 推翻時從最早受影響的 Stage 重做。
 - **狀態在檔案，不在對話**：調度者只讀 `progress.md` 與工具 JSON；子代理依交接檔工作、產出寫入正式 Artifact，回報寫在交接檔尾端。中斷後以同一指令續跑。
 
@@ -823,7 +824,7 @@ Module 上傳到外部測試管理系統（HP ALM 等）時，由上傳工具（
 
 | 等級 | 定義 | 處理 | 紀錄 |
 |---|---|---|---|
-| `D0` | 機械判定：工具輸出就是答案（下一個 Stage、`module-check` 指出的格式錯誤） | AI 直接處理 | `journal.jsonl` |
+| `D0` | 機械判定：工具輸出就是答案（下一個 Stage、`module-check` 指出的格式錯誤） | AI 直接處理 | `journal.jsonl`（暫存） |
 | `D1` | `LOW` Risk，Evidence 指向唯一合理答案 | AI 採推薦答案（`AUTO`），審查包整批確認 | `DEC-*` |
 | `D2` | `MEDIUM` Risk，有推薦答案但有其他合理選項 | AI 採推薦答案（`AUTO`），審查包逐條確認 | `DEC-*` |
 | `D3` | `HIGH` Risk（Security、Permission、金額、交易、刪除資料、關鍵 Business Rule、Migration Semantic Mismatch） | 不決定（`DEFERRED`），受影響列標 `REVIEW_REQUIRED`，只暫停該任務與其下游 | `DEC-*` |
@@ -885,7 +886,7 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 | 子指令 | 作用 |
 |---|---|
 | `start --goal <目標> --module <id>...` | 依各 Module manifest 未完成的 Stage（`done`、`passed`、`not_applicable` 以外）建立任務，一個任務＝一個 Module 的一個 Stage＝一支 Skill；同 Module 的任務依 Stage 順序相依。驗收（`verification.acceptance`）與結案由 Human 執行，不建任務。同時只能有一個進行中的 run。 |
-| `status` | 進行中（或最近一次）run 的狀態與 `progress.md` 內容。 |
+| `status` | 進行中 run 的狀態與 `progress.md` 內容；沒有時 `run: null`（舊版留下已完成的 run 時顯示最近一次）。 |
 | `next` | 可執行的任務：相依都已 `DONE`／`PROVISIONAL`、上游先行任務數不超過 `provisional_depth`、同一個 Module 沒有執行中的任務，最多 `parallel` 個。沒有可執行任務、有 `D4`／`BLOCKED`、`policy.yaml` 被修改或等待審查時 `stop: true`（exit 3）。 |
 | `handoff <T-id>` | 產生交接檔 `handoff/<T-id>.md`（目標、輸入檔、決策規則、限制、完成標準、回報區塊），記錄開始時 `module-check` 的 ERROR 數，任務改 `RUNNING`。不符合 `next` 的條件時拒絕。 |
 | `decide --task --level --question --decision --evidence --stages [--options --ids --category --conflict --changes-behavior]` | 依 14.2 分級與升級後寫入一列 `DEC-*`，回傳 `AUTO` 或 `DEFERRED` 與給子代理的指示；`D4` 時 exit 3。 |
@@ -895,9 +896,20 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 
 `answers` 的決策代號：run 只有一個 Module 時為 `DEC-001`；有多個 Module 時加上任務編號，寫成 `T-011_DEC-001`，因為 `DEC-*` 只在 Module 內唯一。只寫 `DEC-001` 而有多個 Module 符合時不套用，並列出可用的代號。
 
-會寫入狀態的子指令以 `.adf/autopilot/.lock` 依序執行，多個子代理可以同時 `decide`。持有鎖的程序已結束時自動接手；等待超過 30 秒時停止並說明是哪個程序（exit 2），不強制寫入。`.lock` 不需提交到 git。
+會寫入狀態的子指令以 `.adf/autopilot/.lock` 依序執行，多個子代理可以同時 `decide`。持有鎖的程序已結束時自動接手；等待超過 30 秒時停止並說明是哪個程序（exit 2），不強制寫入。`.lock` 不提交到 git。
 
-`answers` 只能填入 Human 明確給的答案。檔案位置：`.adf/autopilot/policy.yaml`（選填，範本 `template/autopilot/policy.yaml`；執行中被修改時停止，只有 `apply-review` 會更新）、`.adf/autopilot/runs/<run>/`（`plan.json`、`progress.md`、`journal.jsonl`、`handoff/`、審查包）。`runs/` 建議提交到 git，供續跑與稽核。
+`answers` 只能填入 Human 明確給的答案。檔案位置：`.adf/autopilot/policy.yaml`（選填，範本 `template/autopilot/policy.yaml`；執行中被修改時停止，只有 `apply-review` 會更新）、`.adf/autopilot/runs/<run>/`（`plan.json`、`progress.md`、`journal.jsonl`、`handoff/`、審查包）。
+
+**暫存與清理**（v5.19.0 起）：`runs/` 是本機暫存，由 `start` 建立 `.adf/autopilot/.gitignore` 排除（已有該檔時不改寫；`policy.yaml` 不排除）。
+
+| 時機 | 處理 |
+|---|---|
+| `record` 登記成功（`DONE`、`PROVISIONAL`、`DEFERRED`、`BLOCKED`） | 刪除該任務的交接檔；摘要、修改的檔案與決策代號已寫入 `plan.json` |
+| `record` 登記失敗 | 保留交接檔供查原因，重新派發時覆寫 |
+| 執行中、等待審查、停止或開不了子代理 | 保留 run，供續跑 |
+| 全部任務 `DONE`（`next`、`next --interactive` 或 `apply-review`） | 刪除整個 `runs/<run>/`，回傳 `cleaned` 與最後的 `progress_text`；沒刪成時 `cleaned: false`，可手動刪除 |
+
+刪除後不再保留：調度過程、`D0` 紀錄、審查包原文與 `APPROVE`／`CHANGES` 的回覆時間。Gate 核准的結果在 manifest 的 Stage 狀態，決策與決定者在 `decisions/<work_item.id>.md`。舊版留下的已完成 run 不會自動刪除。因為不提交到 git，換一台電腦不能接續同一個 run。
 
 ### 14.7 統籌：即時問答與開不了子代理
 

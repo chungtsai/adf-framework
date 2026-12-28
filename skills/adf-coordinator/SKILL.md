@@ -29,7 +29,7 @@ disable-model-invocation: true
 ## 步驟
 工具一律以 `node <skill-root>/adf-project-install/scripts/autopilot.mjs <子指令> <project> --json` 執行（下稱 `ap`）。
 
-1. **開場**：執行 `ap status`。有進行中的 run 就用三行內說明進度並續跑；`counts.RUNNING` 不是 0 時，先確認那些子代理是否仍在執行：仍在執行就等它，已不存在就 `ap record <T-id> --interactive`。沒有 run 時，向使用者複述目標與 Module，同意後執行 `ap start --goal "<目標>" --module <id>...`；需求文件只把路徑寫進目標，由子代理閱讀，Work Item 是否建好由 `start` 檢查，不必自己讀 manifest。
+1. **開場**：執行 `ap status`。有進行中的 run 就用三行內說明進度並續跑；`counts.RUNNING` 不是 0 時，先確認那些子代理是否仍在執行：仍在執行就等它，已不存在就 `ap record <T-id> --interactive`。沒有 run 時，向使用者複述目標與 Module，同意後執行 `ap start --goal "<目標>" --module <id>...`；需求文件只把路徑寫進目標，由子代理閱讀，Work Item 是否建好由 `start` 檢查，不必自己讀 manifest；`start` 回傳 `state: DONE`（沒有待辦 Stage）時到第 7 步。
 2. **判斷下一步**：執行 `ap next --interactive`，依 `action` 處理：
    - `DISPATCH`：到第 3 步；同時有 `questions` 時，派工後接著到第 5 步。
    - `ASK`：到第 5 步。
@@ -48,12 +48,12 @@ disable-model-invocation: true
 
    使用者回答後執行 `ap answer <代號> --value "<答案>"`（格式依 `question.answer`），回到第 2 步。使用者想晚點回答時不寫入，該 Module 保持等待，其他 Module 繼續。
 6. **開不了子代理**：依 `core/runtime-compat.md`「子代理」執行 `ap undispatch`，提醒使用者並等候選擇；沒有得到選擇就停止。
-7. **結束**：說明各 Module 的結果，建議使用者執行 `adf-acceptance-checklist`，再執行 `adf-development-complete`。
+7. **結束**：工具已刪除執行暫存，依回傳的 `progress_text` 說明各 Module 的結果（`cleaned: false` 時請使用者手動刪除該 run 資料夾），建議使用者執行 `adf-acceptance-checklist`，再執行 `adf-development-complete`。
 
 **使用者隨時插話時**：問進度就讀 `ap status`；問 Artifact 或程式的細節時，派一個唯讀子代理查詢，提示中寫明問題、範圍、不得修改檔案、回覆 10 行以內並附檔案位置（不建立任務；Module 有任務執行中時註明內容可能變動）。使用者想改成放著跑時，改用 `/adf-autopilot` 接續同一個 run。
 
 ## 輸出
-- `.adf/autopilot/runs/<run>/`：任務狀態、進度、調度紀錄與交接檔，只由工具寫入（交接檔的回報區塊由執行任務者填寫）。
+- `.adf/autopilot/runs/<run>/`（暫存，不提交；交接檔登記成功後刪除，全部完成後刪除整個資料夾）：任務狀態、進度、調度紀錄與交接檔，只由工具寫入與刪除（交接檔的回報區塊由執行任務者填寫）。
 - Module 的 `decisions/<work_item.id>.md` 與 manifest 的 Stage 狀態，由 `answer`／`record` 寫入。
 - 子代理依各 Stage Skill 產生的正式 Artifact。
 

@@ -206,13 +206,14 @@ test('apply-review：CHANGES 退回 Gate 並重做下游；D3 由 Human 決定�
   answer(root, {'DEC-001': '四捨五入'});
   assert.equal(plan(root).tasks[0].status, 'TODO');
   assert.match(plan(root).tasks[0].note, /DEC-001＝四捨五入/);
-  handoff(root, 'T-001'); finish(root, 'T-001');
+  handoff(root, 'T-001');
+  assert.match(read(root, `${AP_DIR}/runs/${plan(root).run}/handoff/T-001.md`), /DEC-001/);
+  finish(root, 'T-001');
   handoff(root, 'T-002'); finish(root, 'T-002');
   packet(root);
   answer(root, {'T-001': 'CHANGES: 補上退款情境'});
   assert.deepEqual(plan(root).tasks.map(x => x.status).slice(0, 2), ['TODO', 'TODO']);
   assert.equal(plan(root).tasks[0].note, 'Human 要求修改：補上退款情境');
-  assert.match(read(root, `${AP_DIR}/runs/${plan(root).run}/handoff/T-001.md`), /DEC-001/);
   handoff(root, 'T-001');
   assert.match(read(root, `${AP_DIR}/runs/${plan(root).run}/handoff/T-001.md`), /本次重做原因（Human 回覆）\*\*：Human 要求修改：補上退款情境/);
 });
@@ -233,7 +234,11 @@ test('全部任務完成時 run 結束，下一步交 Human 驗收與結案', t 
   const n = next(root);
   assert.ok(n.done);
   assert.match(n.reason, /adf-acceptance-checklist/);
-  assert.equal(status(root).state, 'DONE');
+  assert.match(n.progress_text, /狀態：DONE/);
+  assert.ok(n.cleaned);
+  assert.deepEqual([status(root).run, fs.readdirSync(path.join(root, AP_DIR, 'runs'))], [null, []]);
+  assert.throws(() => next(root), /全部完成的 run 會自動刪除/);
+  assert.deepEqual([start(root, {goal: '沒有待辦', modules: ['alpha']}).state, status(root).run], ['DONE', null]);
   assert.doesNotThrow(() => start(root, {goal: '下一輪', modules: ['alpha']}));
 });
 
@@ -357,7 +362,7 @@ test('並行：多個子代理同時 decide，決策檔與 plan.json 都不遺�
     assert.deepEqual([...plan(root).tasks.find(y => y.id === x.id).decisions].sort(), expected);
     assert.deepEqual(parseDecisions(read(root, `modules/${x.module}/decisions/${x.module}.md`)).rows.map(r => r.v.id), expected);
   }
-  assert.deepEqual(fs.readdirSync(path.join(root, AP_DIR)), ['runs']);   // 沒有留下鎖定檔
+  assert.deepEqual(fs.readdirSync(path.join(root, AP_DIR)).sort(), ['.gitignore', 'runs']);   // 沒有留下鎖定檔
 });
 
 test('檔案鎖：可重入、出錯也釋放、接手已結束程序的鎖、對方仍在執行時逾時且不刪除', t => {
@@ -441,8 +446,28 @@ test('統籌：最後一個任務完成後先確認剩下的決策，再結束',
   assert.equal(finish(root, 'T-001', LIVE).status, 'DONE');
   assert.equal(nextInteractive(root).action, 'ASK');
   reply(root, ['DEC-001'], 'ACCEPT');
-  assert.equal(nextInteractive(root).action, 'DONE');
-  assert.equal(status(root).state, 'DONE');
+  const n = nextInteractive(root);
+  assert.deepEqual([n.action, n.cleaned, status(root).run], ['DONE', true, null]);
+  assert.equal(parseDecisions(read(root, 'modules/alpha/decisions/alpha.md')).rows[0].v.status, 'CONFIRMED');  // 正式紀錄不受影響
+});
+
+test('暫存清理：交接檔登記成功後刪除、失敗保留；apply-review 完成全部任務時刪除 run，保留 policy.yaml', t => {
+  const root = project(t, {alpha: {edits: [['analysis: pending', 'analysis: done'], ['specification: pending', 'specification: done'], ['standards: pending', 'standards: done']]}});
+  write(root, `${AP_DIR}/policy.yaml`, POLICY_TEMPLATE);
+  start(root, {goal: 'g', modules: ['alpha']});
+  const dir = path.join(root, AP_DIR, 'runs', plan(root).run), h = path.join(dir, 'handoff/T-001.md');
+  handoff(root, 'T-001');
+  assert.equal(finish(root, 'T-001', {result: 'FAILED'}).status, 'TODO');
+  assert.ok(fs.existsSync(h));                                       // 失敗：保留供查原因
+  handoff(root, 'T-001');
+  assert.equal(finish(root, 'T-001', {changed: 'modules/alpha/design/design.md'}).status, 'PROVISIONAL');
+  assert.ok(!fs.existsSync(h));
+  assert.match(read(root, packet(root).packet), /T-001：`modules\/alpha\/design\/design\.md`/);
+  const a = answer(root, {'T-001': 'APPROVE'});
+  assert.deepEqual([a.state, a.cleaned, fs.existsSync(dir)], ['DONE', true, false]);
+  assert.equal(stageOf(root, 'alpha', 'design'), 'done');
+  assert.equal(read(root, `${AP_DIR}/policy.yaml`), POLICY_TEMPLATE);
+  assert.match(read(root, `${AP_DIR}/.gitignore`), /^\/runs\/$/m);
 });
 
 test('統籌與自動駕駛共用 run：接手未填寫的審查包，已填寫的必須先套用', t => {

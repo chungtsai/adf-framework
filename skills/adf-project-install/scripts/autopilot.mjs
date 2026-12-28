@@ -21,7 +21,7 @@
 //   node autopilot.mjs undispatch <project> [T-id...] --reason <原因> [--json]
 //   node autopilot.mjs execution  <project> agent | inline --by <同意的使用者> [--json]
 // exit code：0 完成；3 需要 Human（停止條件成立、沒有可執行任務、D4）；2 工具無法執行（參數、找不到專案或 run、格式錯誤）
-// 寫入範圍：.adf/autopilot/（plan.json、progress.md、journal.jsonl、handoff/、review-packet.md）、
+// 寫入範圍：.adf/autopilot/（plan.json、progress.md、journal.jsonl、handoff/、review-packet.md；都是暫存：交接檔登記成功後刪除，全部任務完成時刪除整個 run）、
 //           Module 的 decisions/<work_item.id>.md 與 manifest.yaml 的 status.*（provisional／done／pending）。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -176,7 +176,31 @@ export function activeRun(project) {
   for (const r of listRuns(project).reverse()) { const plan = loadPlan(project, r); if (plan.state !== 'DONE') return plan; }
   return null;
 }
-function requireRun(project) { return activeRun(project) || fail('沒有進行中的自動駕駛（先執行 start）'); }
+function requireRun(project) { return activeRun(project) || fail('沒有進行中的自動駕駛（全部完成的 run 會自動刪除；要開始新的先執行 start）'); }
+
+// 執行紀錄是本機暫存，不提交；policy.yaml 由 Human 維護，仍可提交
+function ignoreTemp(project) {
+  const p = path.join(project, AP_DIR, '.gitignore');
+  if (!fs.existsSync(p)) fs.writeFileSync(p, '# ADF 自動駕駛與統籌的暫存（完成後自動刪除），不提交\n/runs/\n/.lock*\n/.gitignore\n');
+}
+const handoffPath = (project, plan, id) => path.join(runDir(project, plan.run), 'handoff', `${id}.md`);
+/** 刪除暫存；刪不掉（例如 Windows 上檔案被開啟）不影響流程，也不影響已寫入的狀態 */
+function removeTemp(p) {
+  try { fs.rmSync(p, {recursive: true, force: true, maxRetries: 5, retryDelay: 20}); } catch { /* 留給使用者手動刪除 */ }
+  return !fs.existsSync(p);
+}
+/** 登記成功的任務不再需要交接檔（回報已寫入 plan.json）；失敗的保留到重新派發，供查原因。須在 savePlan 之後呼叫 */
+function dropHandoffs(project, plan, ids) {
+  for (const id of ids) if (!['TODO', 'RUNNING', 'FAILED'].includes(taskOf(plan, id).status)) removeTemp(handoffPath(project, plan, id));
+}
+/** 全部任務完成：正式結果已在 manifest、decisions/ 與 Artifact，刪除整個 run。先存 DONE，沒刪成時也不會被當成進行中 */
+function finishRun(project, plan, ctx = {}) {
+  plan.state = 'DONE';
+  plan.stop_reason = null;
+  const progress_text = savePlan(project, plan, ctx);
+  journal(project, plan, 'done');
+  return {cleaned: removeTemp(runDir(project, plan.run)), progress_text};
+}
 
 function journal(project, plan, event, data = {}) {
   fs.appendFileSync(path.join(runDir(project, plan.run), 'journal.jsonl'), JSON.stringify({at: now(), event, ...data}) + '\n');
@@ -247,6 +271,8 @@ function startRun(project, {goal, modules, date} = {}) {
   let run = runId(date);
   while (fs.existsSync(runDir(project, run))) run = `${run}-${crypto.randomBytes(2).toString('hex')}`;
   const plan = {tool: 'adf-autopilot', format: FORMAT, run, goal, created: now(), policy_hash: hash, state: tasks.length ? 'ACTIVE' : 'DONE', stop_reason: null, modules, tasks};
+  if (!tasks.length) return plan; // 沒有待辦任務，不留下空的 run
+  ignoreTemp(project);
   savePlan(project, plan);
   journal(project, plan, 'start', {goal, modules, tasks: tasks.length});
   return plan;
@@ -323,8 +349,7 @@ function nextTasks(project) {
   if (stop) return {run: plan.run, tasks: [], stop: true, reason: stop};
   if (plan.state === 'WAITING_REVIEW') return {run: plan.run, tasks: [], stop: true, reason: '審查包等待 Human 回覆（review-packet.md），回覆後執行 apply-review'};
   if (plan.tasks.length && plan.tasks.every(t => t.status === 'DONE')) {
-    if (plan.state !== 'DONE') { plan.state = 'DONE'; savePlan(project, plan); journal(project, plan, 'done'); }
-    return {run: plan.run, tasks: [], stop: false, done: true, reason: '全部任務完成；接著由 Human 執行 adf-acceptance-checklist 與 adf-development-complete'};
+    return {run: plan.run, tasks: [], stop: false, done: true, reason: '全部任務完成；接著由 Human 執行 adf-acceptance-checklist 與 adf-development-complete', ...finishRun(project, plan, {policy})};
   }
   if (plan.state === 'NO_AGENT') return {run: plan.run, tasks: [], stop: true, reason: NO_AGENT_REASON(plan)};
   const reason = stopState(project, plan, policy);
@@ -482,7 +507,7 @@ blocked_reason:    # BLOCKED／FAILED 時的原因與需要的決定
 note:              # 一句話摘要（≤ 80 字）
 \`\`\`
 `;
-  const p = path.join(runDir(project, plan.run), 'handoff', `${t.id}.md`);
+  const p = handoffPath(project, plan, t.id);
   fs.mkdirSync(path.dirname(p), {recursive: true});
   fs.writeFileSync(p, body);
   t.status = 'RUNNING';
@@ -546,7 +571,7 @@ function recordTask(project, taskId, ctx) {
   const t = taskOf(plan, taskId);
   if (t.status !== 'RUNNING') fail(`${t.id} 的狀態是 ${t.status}，只能登記 RUNNING 的任務（先執行 handoff）`);
   const policy = ctx?.policy || loadPolicy(project).policy;
-  const p = path.join(runDir(project, plan.run), 'handoff', `${t.id}.md`);
+  const p = handoffPath(project, plan, t.id);
   const {report, error} = parseReport(readText(p));
   const allDecs = ctx?.allDecs || runDecisions(project, plan);
   const decs = [...allDecs.values()].filter(d => d.task === t.id);
@@ -589,7 +614,7 @@ function recordTask(project, taskId, ctx) {
   }
   const stop = ctx?.interactive ? null : stopState(project, plan, policy, allDecs);
   if (stop && plan.state === 'ACTIVE' && !plan.tasks.some(x => x.status === 'RUNNING')) { plan.state = 'STOPPED'; plan.stop_reason = stop; }
-  if (!ctx?.deferSave) savePlan(project, plan, {policy, decs: allDecs});
+  if (!ctx?.deferSave) { savePlan(project, plan, {policy, decs: allDecs}); dropHandoffs(project, plan, [t.id]); }
   journal(project, plan, 'record', {task: t.id, status: t.status, attempts: t.attempts, failure, errors_after: errorsAfter, decisions: t.decisions});
   return {run: plan.run, task: t.id, status: t.status, failure, decisions: t.decisions, stop: !!stop, reason: stop,
     ...(isInline(plan) ? {checkpoint: '未隔離執行：先停下來，請使用者選擇清空對話後續跑，或直接繼續下一個任務'} : {})};
@@ -609,7 +634,7 @@ export function renderProgress(project, plan, ctx = {}) {
   const done = plan.tasks.filter(t => t.status === 'DONE');
   const rows = plan.tasks.filter(t => !(done.length > compact && t.status === 'DONE'));
   lines.push('| 任務 | Module | Stage | 狀態 | 摘要 |', '|---|---|---|---|---|');
-  if (done.length > compact) lines.push(`| ${done[0].id}～${done.at(-1).id} | — | — | 完成 ${done.length} 個 | 細節見 plan.json 與 handoff/ |`);
+  if (done.length > compact) lines.push(`| ${done[0].id}～${done.at(-1).id} | — | — | 完成 ${done.length} 個 | 細節見 plan.json |`);
   const max = 25;
   for (const t of rows.slice(0, max)) lines.push(`| ${t.id} | ${t.module} | ${t.stage} | ${STATUS_LABEL[t.status]}${t.attempts ? `（失敗 ${t.attempts} 次）` : ''} | ${String(t.note || t.summary || '').replace(/\|/g, '\\|').slice(0, 60)} |`);
   if (rows.length > max) lines.push(`| … | | | 另有 ${rows.length - max} 個 | |`);
@@ -661,7 +686,7 @@ function buildPacket(project) {
   else {
     out.push('| 任務 | Module | Stage | Skill | 摘要 | 相關決策 |', '|---|---|---|---|---|---|');
     for (const t of gates) { out.push(`| ${t.id} | ${t.module} | ${t.stage} | ${t.skill} | ${cell(t.summary)} | ${t.decisions.map(id => decRef(plan, {id, task: t.id})).join('、') || '—'} |`); answers.push([t.id, 'APPROVE | CHANGES: <要修改的地方>']); }
-    out.push('', '核准前請閱讀各 Module 的 `specification.md`（或 `srs.md`）與本次修改的檔案（`handoff/<任務>.md` 的回報列出 changed）。', '');
+    out.push('', '核准前請閱讀各 Module 的 `specification.md`（或 `srs.md`）與本次修改的檔案：', '', ...gates.map(t => `- ${t.id}：${(t.changed || []).map(f => `\`${f}\``).join('、') || '（沒有回報修改的檔案）'}`), '');
   }
   out.push('## 4. AI 自動決定的中風險決策（D2，逐條確認）', '');
   if (!d2.length) out.push('沒有。', '');
@@ -722,11 +747,13 @@ function applyAnswers(project) {
   const {applied, problems, policy, decs} = applyMap(project, plan, ans);
   fs.renameSync(p, path.join(runDir(project, plan.run), `review-packet-${runId()}.applied.md`));
   plan.stop_reason = null;
-  plan.state = plan.tasks.every(t => t.status === 'DONE') ? 'DONE' : 'ACTIVE';
-  savePlan(project, plan, {policy, decs});
+  plan.state = 'ACTIVE';
   journal(project, plan, 'apply-review', {answers: ans, applied, problems});
+  let finished = {};
+  if (plan.tasks.every(t => t.status === 'DONE')) finished = finishRun(project, plan, {policy, decs});
+  else savePlan(project, plan, {policy, decs});
   const todo = plan.tasks.filter(t => t.status === 'TODO').length;
-  return {run: plan.run, state: plan.state, applied, problems,
+  return {run: plan.run, state: plan.state, applied, problems, ...finished,
     next: plan.state === 'DONE' ? '全部任務完成；由 Human 執行 adf-acceptance-checklist，再執行 adf-development-complete'
       : todo ? `有 ${todo} 個任務可以繼續，請再執行 /adf-autopilot 續跑` : '仍有待 Human 處理的項目，請執行 packet 產生新的審查包'};
 }
@@ -902,8 +929,7 @@ export function nextInteractive(project) {
     if (ask) return out('ASK', {questions: ask});
     if (plan.tasks.some(t => t.status === 'RUNNING')) return out('WAIT');
     if (plan.tasks.every(t => t.status === 'DONE')) {
-      plan.state = 'DONE'; plan.stop_reason = null; savePlan(project, plan, {policy, decs}); journal(project, plan, 'done');
-      return out('DONE', {reason: '全部任務完成；接著由 Human 執行 adf-acceptance-checklist 與 adf-development-complete'});
+      return out('DONE', {reason: '全部任務完成；接著由 Human 執行 adf-acceptance-checklist 與 adf-development-complete', ...finishRun(project, plan, {policy, decs})});
     }
     return out('STOP', {reason: '沒有可執行的任務，也沒有待回答的問題；請以 status 檢查'});
   });
@@ -945,7 +971,7 @@ export function undispatch(project, ids, reason) {
     const tasks = ids.map(id => taskOf(plan, id));
     for (const t of tasks) {
       if (t.status !== 'RUNNING') fail(`${t.id} 的狀態是 ${t.status}，只能退回 RUNNING 的任務`);
-      if (parseReport(readText(path.join(runDir(project, plan.run), 'handoff', `${t.id}.md`))).report) fail(`${t.id} 已有回報，請執行 record`);
+      if (parseReport(readText(handoffPath(project, plan, t.id))).report) fail(`${t.id} 已有回報，請執行 record`);
     }
     for (const t of tasks) { t.status = 'TODO'; t.attempts_started = Math.max(0, (t.attempts_started || 1) - 1); delete t.executed; }
     plan.state = 'NO_AGENT';
@@ -1004,7 +1030,7 @@ export function main(argv) {
   const project = path.resolve(projectArg);
   if (!fs.existsSync(path.join(project, 'modules'))) fail(`找不到 ${projectArg}/modules`);
   switch (cmd) {
-    case 'start': { const plan = start(project, {goal: a.goal, modules: a.module}); print(plan, a.json, r => `已建立 ${r.run}：${r.tasks.length} 個任務\n${readText(path.join(runDir(project, r.run), 'progress.md')) ?? ''}`); return 0; }
+    case 'start': { const plan = start(project, {goal: a.goal, modules: a.module}); print(plan, a.json, r => (r.tasks.length ? `已建立 ${r.run}：${r.tasks.length} 個任務\n${readText(path.join(runDir(project, r.run), 'progress.md')) ?? ''}` : '沒有待辦的 Stage，未建立 run')); return 0; }
     case 'status': { const s = status(project); print(s, a.json, r => (r.run ? r.progress_text : '沒有自動駕駛紀錄')); return 0; }
     case 'next': if (a.interactive) {
       const n = nextInteractive(project);
@@ -1031,6 +1057,7 @@ export function main(argv) {
         const plan = requireRun(project), {policy} = loadPolicy(project), allDecs = runDecisions(project, plan), runCache = createRunCache();
         const list = a._.map(id => record(project, id, {plan, policy, allDecs, runCache, interactive: a.interactive, deferSave: true}));
         savePlan(project, plan, {policy, decs: allDecs});
+        dropHandoffs(project, plan, a._);
         return {run: plan.run, list};
       });
       const anyStop = list.some(x => x.stop);
