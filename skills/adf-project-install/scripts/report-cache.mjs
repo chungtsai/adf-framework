@@ -8,14 +8,14 @@
 // - 關聯：Module Links 目標 Module 的資料夾、其他 Module 指向自己的 Module Links
 // - 測試報告引用的專案內證據檔（module-check 檢查時實際查看的路徑）
 // - 版控（有檢查版控時）：HEAD 時 Module 資料夾的 tree、base_ref 是否存在；
-//   專案 Hook 生效時另加 HEAD、git status 與 base_ref 起的異動檔案（Hook 檢查依這些判斷）
+//   專案 Hook 生效時另加 HEAD、git status、Hook log 與 base_ref 起的異動檔案；有流程型 Hook 時含程式內容雜湊（H-05）
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {parseYaml} from './module-check.mjs';
 import {readModuleLinks} from './module-links.mjs';
-import {loadHooks, changedFiles} from './hooks.mjs';
+import {loadHooks, changedFiles, codeState} from './hooks.mjs';
 import {git, memo, prefetchExists, realpath} from './run-cache.mjs';
 
 export const CACHE_FORMAT = 1;
@@ -79,6 +79,7 @@ export function openReportCache(project, {codeId, git: gitEnabled = true, allIds
     hookGit = {
       head: git(top, ['rev-parse', 'HEAD'], runCache)?.trim() || null,
       status: sha(git(top, ['status', '--porcelain', '--untracked-files=all'], runCache) || ''),
+      logs: dirSig(path.join(root, '.adf/hook-logs')),
     };
   }
   const global = sha({
@@ -141,6 +142,7 @@ export function openReportCache(project, {codeId, git: gitEnabled = true, allIds
         tree: trees.get(id) ?? null, base,
         baseExists: base ? git(top, ['cat-file', '-e', `${base}^{commit}`], runCache) !== null : null,
         changed: hookGit && base ? memo(runCache, 'changedFiles', base, () => sha(changedFiles(root, base, runCache) || [])) : null,
+        code: hookGit && base && hooks.hooks.some(h => h.enabled && h.type === 'flow') ? codeState(root, base, runCache) : null,
       };
     }
     return sha({global, own: dirSigs.get(id) ?? null, targets, incoming, vcs});

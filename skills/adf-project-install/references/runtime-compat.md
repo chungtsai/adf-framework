@@ -8,6 +8,24 @@
 - 兩處版本或內容衝突時停止，不回退到全域 Skill。
 - 來源 Skill 未安裝或版本不相容時，提示透過 `npx skills` 在專案層級安裝適用正式版本；需要 Review 的 Stage 不可跳過，直接停止。
 
+## 子代理
+`adf-autopilot` 與 `adf-coordinator` 以子代理執行任務。能不能開由執行環境決定，工具程式無法得知，由調度者判斷；**開不了時一定提醒並由使用者選擇，不可直接改成自己執行**。
+
+| 情況 | 處理 |
+|---|---|
+| 沒有開子代理的工具（環境不支援或被設定停用） | 派工前執行 `autopilot.mjs undispatch <project> --reason "<原因>"`，再提醒 |
+| 開子代理時被拒絕或回傳錯誤 | `undispatch <project> <T-id>... --reason "<原因>"` 退回沒開成的任務，再提醒；不自行重試 |
+| 已達同時執行上限 | 先 `undispatch` 沒開成的任務再執行 `execution agent`，等執行中的任務結束後重新派工；沒有任何執行中的任務時才提醒 |
+| 子代理開始後中途結束、沒有回報 | 照常 `record`，算任務失敗一次 |
+
+提醒內容：無法開啟的原因、哪些任務還沒開始、進度已保存，以及三個選項：
+
+1. **停止（建議）**：處理好設定後，再輸入同一個指令接續（接續時先執行 `execution agent`）。可提示檢查位置：Claude Code 的 `permissions.deny` 是否有 `Agent`；Codex 的 `agents.enabled` 是否為 `false`。不代為修改設定。
+2. **在同一個 session 繼續**：說明內容會留在這個對話、任務越多越可能互相影響，且沒有獨立驗收。使用者同意後執行 `execution inline --by <使用者>`，只對這次 run 有效；一次一個任務，每完成一個就停下來，請使用者選擇清空對話或直接繼續。
+3. **再試一次**：執行 `execution agent` 後重新派工。
+
+沒有得到回答（包含無人值守）就停止。在同一個 session 執行期間發現可以開子代理時，告知使用者並以 `execution agent` 恢復派工。
+
 ## 執行前讀取順序
 1. 本 Skill 引用的 `core/*` 共用規範（`review/*` 僅在遇到 `UNKNOWN`、`REVIEW_REQUIRED`、`CONFLICT` 或進入 Human Review 時按需讀取，不必預先全部讀入）。
 2. 專案 `standards/` 與已核准 Evidence。

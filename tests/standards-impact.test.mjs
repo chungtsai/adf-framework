@@ -7,7 +7,7 @@ import os from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {checkModule} from '../skills/adf-project-install/scripts/module-check.mjs';
-import {cmpVersion, parseApplies, defaultApplies, readStandards, analyzeImpact, moduleState, impactMarkdown, S_CODES} from '../skills/adf-project-install/scripts/standards-impact.mjs';
+import {standardsAt, cmpVersion, parseApplies, defaultApplies, readStandards, analyzeImpact, moduleState, impactMarkdown, S_CODES} from '../skills/adf-project-install/scripts/standards-impact.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(repo, 'skills/adf-project-install/scripts/standards-impact.mjs');
@@ -407,4 +407,19 @@ test('module-check --json includes the standards items', t => {
   const j = JSON.parse(out.stdout);
   assert.ok(j.standards.some(x => x.code === 'S-03' && x.standard === 'DEV-A-001'));
   assert.ok(j.findings.some(f => f.code === 'S-04' && f.id === 'DEV-R-001') === false, 'DEV-R-001 1.0 is current');
+});
+
+test('Hook 與導引登記檔不是規範：frontmatter 有 id 也不產生 S-*，不影響 G-12（舊版範例帶有 id: HOOKS）', {skip: !hasGit}, t => {
+  const registry = id => `---\nid: ${id}\nstatus: APPROVED\n---\n# 登記檔\n`;
+  const root = project(t, {standards: {'development/a.md': std('DEV-A-001'), 'hooks.md': registry('HOOKS'), 'guidance.md': registry('GUIDANCE')},
+    modules: {m1: {'manifest.yaml': manifest(), 'spec/standards.md': stdTable([['DEV-A-001', '1.0', '適用', 'x']])}}});
+  assert.deepEqual([...readStandards(root).map.keys()], ['DEV-A-001']);
+  const r = run(root, 'm1', {gate: true});
+  assert.equal(r.findings.filter(f => f.code.startsWith('S-')).length, 0);
+  assert.equal(g(r, 'G-12').state, 'PASS');
+  git(root, 'init', '-q'); git(root, 'add', '-A');
+  git(root, '-c', 'user.email=t@example.invalid', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'x');
+  assert.deepEqual([...standardsAt(root, 'HEAD').keys()], ['DEV-A-001']);
+  // 官方範例本身也不再帶 id
+  assert.doesNotMatch(fs.readFileSync(path.join(repo, 'skills/adf-project-install/assets/hooks/standards/hooks.md'), 'utf8'), /^id:/m);
 });

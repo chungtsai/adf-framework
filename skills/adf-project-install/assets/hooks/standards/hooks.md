@@ -1,5 +1,4 @@
 ---
-id: HOOKS
 status: DRAFT
 source: adf-framework/template/hooks/standards/hooks.md
 ---

@@ -10,8 +10,9 @@
 // 安全：只執行 hooks.md 登記、位於專案內的腳本；不經過 shell 字串，參數只允許安全字元。
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import {spawnSync} from 'node:child_process';
-import {git, memo} from './run-cache.mjs';
+import {git, memo, createRunCache} from './run-cache.mjs';
 import {fileURLToPath} from 'node:url';
 import {tables, parseYaml} from './module-check.mjs';
 import {skillHash} from './project.mjs';
@@ -241,7 +242,7 @@ export function changedFiles(root, base, cache) {
   const top = git(root, ['rev-parse', '--show-toplevel'], cache)?.trim();
   if (!top || git(top, ['cat-file', '-e', `${base}^{commit}`], cache) === null) return null;
   const realTop = fs.realpathSync(top), realRoot = fs.realpathSync(root);
-  const list = [...(git(top, ['diff', '--name-only', base], cache) || '').split('\n'), ...(git(top, ['ls-files', '--others', '--exclude-standard'], cache) || '').split('\n')].filter(Boolean);
+  const list = [...(git(top, ['-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', base], cache) || '').split('\n'), ...(git(top, ['-c', 'core.quotepath=off', 'ls-files', '--others', '--exclude-standard'], cache) || '').split('\n')].filter(Boolean);
   const out = new Set();
   for (const f of list) {
     const rel = path.relative(realRoot, path.join(realTop, f));
@@ -257,6 +258,86 @@ export function fileAtBase(root, base, rel, cache) {
   const p = toPosix(path.relative(fs.realpathSync(top), path.join(fs.realpathSync(root), rel)));
   if (git(top, ['cat-file', '-e', `${base}^{commit}`], cache) === null) return undefined;
   return git(top, ['show', `${base}:${p}`], cache);
+}
+
+// ---------- 流程型 Hook 通過後，程式是否又變更 ----------
+const NOT_CODE = /^(?:modules|standards|\.adf|\.claude|\.agents)\/|\.md$|^skills-lock\.json$/i;
+/** base_ref 起異動的程式檔 → 內容雜湊（換行統一為 LF，換作業系統取出仍相同）；沒有版控或 base_ref 時為 null */
+export function codeState(root, base, cache) {
+  if (!base) return null;
+  return memo(cache, 'codeState', `${root}\0${base}`, () => {
+    const list = changedFiles(root, base, cache);
+    if (!list) return null;
+    const out = {};
+    for (const f of list) {
+      if (NOT_CODE.test(f)) continue;
+      const p = path.join(root, f);
+      try {
+        if (!fs.lstatSync(p).isFile()) { out[f] = 'other'; continue; }
+        out[f] = crypto.createHash('sha256').update(fs.readFileSync(p).toString('latin1').replace(/\r\n/g, '\n'), 'latin1').digest('hex').slice(0, 16);
+      } catch { out[f] = 'deleted'; }
+    }
+    return out;
+  });
+}
+const codeFile = (root, wi, hook) => path.join(root, LOG_DIR, safeName(wi), `${safeName(hook)}.code.json`);
+function saveCodeState(root, base, rec) {
+  const p = codeFile(root, rec.wi, rec.hook), files = codeState(root, base);
+  if (!files) { fs.rmSync(p, {force: true}); return; }
+  fs.mkdirSync(path.dirname(p), {recursive: true});
+  fs.writeFileSync(p, JSON.stringify({format: 1, time: rec.time, base, files}, null, 1) + '\n');
+}
+const FROM_CODE = Object.keys(STAGES).slice(Object.keys(STAGES).indexOf('development'));
+/**
+ * 流程型 Hook 最後一次記錄後又變更的程式檔。開始開發以前的插入點與程式無關，固定為 []；
+ * 只完成一端的 after:development.backend／frontend 不計之後新增的檔案（另一端還在開發）。
+ * 沒有當時的程式狀態（舊版紀錄、沒有版控）時為 null，表示無法判斷。
+ */
+export function changedAfter(root, base, hook, last, cache) {
+  const [when, stage] = hook.position.split(':');
+  if (!(stage === 'completion' || (FROM_CODE.includes(stage) && !(when === 'before' && stage.startsWith('development'))))) return [];
+  let old;
+  try { old = JSON.parse(fs.readFileSync(codeFile(root, last.wi, hook.id), 'utf8')); } catch { return null; }
+  const cur = codeState(root, base, cache);
+  if (!cur || old?.format !== 1 || old.time !== last.time || old.base !== base || !isObj(old.files)) return null;
+  const partial = when === 'after' && /^development\./.test(stage);
+  return [...new Set([...Object.keys(old.files), ...(partial ? [] : Object.keys(cur))])].filter(f => old.files[f] !== cur[f]).sort();
+}
+const fileList = (files, n = 5) => `${files.slice(0, n).join('、')}${files.length > n ? ` 等 ${files.length} 個檔案` : ''}`;
+
+/** 派工當下仍有效的流程型 Hook（已通過，之後程式沒有變更；無法判斷時視為有效，由結案預檢交 Human） */
+export function validFlowHooks(root, moduleDir, manifest) {
+  const cfg = loadHooks(root), records = readRecords(moduleDir), wi = manifest?.work_item?.id ?? null, base = manifest?.work_item?.base_ref ?? null;
+  const cache = createRunCache();
+  return cfg.hooks.filter(h => {
+    const last = h.type === 'flow' && lastRecord(records, wi, h.id);
+    return last && OK_RESULTS.includes(last.result) && !changedAfter(root, base, h, last, cache)?.length;
+  }).map(h => h.id);
+}
+/**
+ * 一個 Stage 回報完成時，缺少有效通過紀錄的必要 Hook（供 autopilot.mjs record）。
+ * since：派工時間，指令型 Hook 要在這次派工後執行過；valid：派工當下仍有效的流程型 Hook。沒有 since 時只看最後結果。
+ */
+export function missingHooks({root, moduleDir, manifest, stage, since = null, valid = []}) {
+  const cfg = loadHooks(root);
+  if (!cfg.active || cfg.problems.length) return [];
+  const names = Object.keys(STAGES).filter(k => STAGES[k].includes(stage)), records = readRecords(moduleDir), out = [];
+  const wi = manifest?.work_item?.id ?? null, type = manifest?.work_item?.type ?? null;
+  const finished = name => STAGES[name].every(p => {
+    const v = p.split('.').reduce((o, k) => (isObj(o) ? o[k] : undefined), manifest?.status);
+    return ['done', 'passed', 'not_applicable', 'provisional'].includes(isObj(v) ? v.status : v);
+  });
+  for (const h of cfg.hooks) {
+    const [when, name] = h.position.split(':');
+    if (!h.required || !applies(h, type) || !names.includes(name)) continue;
+    const both = STAGES[name].length > 1;
+    if (when === 'after' && both && !finished(name)) continue;
+    const last = lastRecord(records, wi, h.id);
+    if (!last || !OK_RESULTS.includes(last.result)) out.push({hook: h.id, position: h.position, reason: last ? `最後結果是 ${last.result}` : '沒有執行紀錄'});
+    else if (since && last.result !== 'WAIVED' && !(when === 'before' && both) && !(last.time >= since) && !valid.includes(h.id))
+      out.push({hook: h.id, position: h.position, reason: h.type === 'flow' ? '上次通過後程式又變更，要重新執行' : '這次派工後沒有重新執行'});
+  }
+  return out;
 }
 
 // ---------- 執行指令 ----------
@@ -363,9 +444,11 @@ export function runHooks({project, module, at = null, all = false, completion = 
       out.results.push({hook: h.id, type: h.type, position: h.position, required: h.required, result: r.result, message: r.message, findings: r.findings, log: r.log});
     } else if (!commandsOnly) {
       const last = lastRecord(records, wi, h.id);
-      const result = last ? last.result : 'NOT_RUN';
+      const stale = last?.result === 'PASS' ? changedAfter(root, base, h, last) || [] : [];
+      const result = last && !stale.length ? last.result : 'NOT_RUN';
       out.results.push({hook: h.id, type: h.type, position: h.position, required: h.required, result, flow: `standards/${h.flow}`,
-        message: last ? `已記錄（${last.time || '—'}）` : `請依流程檔 standards/${h.flow} 執行，再以 hooks.mjs record 記錄`});
+        message: stale.length ? `上次通過（${last.time}）後又變更 ${fileList(stale)}；請依流程檔 standards/${h.flow} 重新執行，再以 hooks.mjs record 記錄`
+          : last ? `已記錄（${last.time || '—'}）` : `請依流程檔 standards/${h.flow} 執行，再以 hooks.mjs record 記錄`});
     }
   }
   const req = out.results.filter(r => r.required);
@@ -389,6 +472,7 @@ export function recordHook({project, module, hook, result, evidence, approval, n
   const gs = gitState(root, moduleDir);
   const rec = {wi: manifest.work_item?.id ?? '—', hook, position: h.position, result, commit: gs?.commit || '—', time: now().toISOString(), by: 'AI', evidence, approval: approval || '—'};
   appendRecord(moduleDir, rec);
+  if (h.type === 'flow') saveCodeState(root, manifest.work_item?.base_ref ?? null, rec);
   return {status: 'recorded', record: rec};
 }
 
@@ -505,6 +589,8 @@ export function hookChecks({root, moduleDir, manifest, gate = false, gitEnabled 
     if (h.type === 'command' && last.by !== 'hooks.mjs' && last.result !== 'WAIVED') add(lvl, 'H-05', relRec, last.line, h.id, `${h.id} 是指令型 Hook，結果只採信 hooks.mjs 寫入的紀錄（目前：${last.by || '（空白）'}）`);
     else if (h.type === 'command' && gs?.head && last.commit && last.commit !== '—' && last.result !== 'WAIVED' && last.commit.replace(/\+dirty$/, '') !== gs.head)
       add('WARN', 'H-05', relRec, last.line, h.id, `${h.id} 的結果是在 ${last.commit.slice(0, 7)} 執行，之後程式已變更；結案預檢會重新執行`);
+    const stale = h.type === 'flow' && last.result === 'PASS' && gitEnabled ? changedAfter(root, base, h, last, cache) : [];
+    if (stale?.length) add('WARN', 'H-05', relRec, last.line, h.id, `REVIEW_REQUIRED：${h.id} 通過後又變更 ${fileList(stale)}，原結果沒有涵蓋；請依 standards/${h.flow} 重新執行並記錄`);
     // H-06：豁免
     if (last.result === 'WAIVED') {
       if (blank(last.approval)) add('ERROR', 'H-06', relRec, last.line, h.id, `${h.id} 標 WAIVED 但沒有寫明核准的 Human 與理由`);
@@ -515,7 +601,7 @@ export function hookChecks({root, moduleDir, manifest, gate = false, gitEnabled 
     if (last.result === 'FAIL') add(lvl, 'H-09', relRec, last.line, h.id, `${h.id} 未通過：${last.evidence}`);
     if (last.result === 'ERROR') add(lvl, 'H-10', relRec, last.line, h.id, `${h.id} 執行失敗：${last.evidence}`);
     // 流程型 Hook 的 PASS 工具無法判斷內容，結案時交 Human 確認
-    if (gate && h.type === 'flow' && h.required && last.result === 'PASS') human.push(`${h.id} 的流程結果（${last.evidence}）`);
+    if (gate && h.type === 'flow' && h.required && last.result === 'PASS') human.push(stale?.length ? `${h.id} 通過後又變更 ${fileList(stale)}，請重新執行後再確認` : `${h.id} 的流程結果（${last.evidence}）${stale ? '' : '；沒有當時的程式狀態，無法判斷之後是否又修改程式'}`);
   }
 
   // H-07：本次範圍內修改了登記檔、流程檔或 Hook 腳本

@@ -10,7 +10,7 @@ const allSkillEntries=fs.readdirSync(path.join(root,'skills')).sort();
 const dirs=allSkillEntries.filter(d=>fs.existsSync(path.join(root,'skills',d,'SKILL.md')));
 const errors=[];
 const skillTexts=new Map();
-if(JSON.stringify(dirs)!==JSON.stringify(expected)||dirs.length!==38) errors.push('Expected the 38 declared skills');
+if(JSON.stringify(dirs)!==JSON.stringify(expected)||dirs.length!==39) errors.push('Expected the 39 declared skills');
 for(const name of dirs) {
  const folder=path.join(root,'skills',name),text=fs.readFileSync(path.join(folder,'SKILL.md'),'utf8');
  skillTexts.set(name,text);
@@ -131,10 +131,14 @@ if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/report.mjs'
 if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/rule-inventory.mjs'))) errors.push('Missing adf-project-install/scripts/rule-inventory.mjs');
 if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/test-report.mjs'))) errors.push('Missing adf-project-install/scripts/test-report.mjs');
 if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/autopilot.mjs'))) errors.push('Missing adf-project-install/scripts/autopilot.mjs');
+if(!fs.existsSync(path.join(root,'skills/adf-project-install/scripts/file-lock.mjs'))) errors.push('Missing adf-project-install/scripts/file-lock.mjs');
 // 開啟報表網頁有副作用（本機伺服器、瀏覽器），只由使用者輸入 /adf-report 觸發；adf-ask 只用 --json
 {
  const rep=(skillTexts.get('adf-report')||'').match(/^---\s*\n([\s\S]*?)\n---/)?.[1]||'';
  if(!/^disable-model-invocation: true$/m.test(rep)) errors.push('adf-report: frontmatter 必須有 disable-model-invocation: true');
+ // 統籌會連續開啟子代理，只由使用者輸入 /adf-coordinator 觸發
+ const coo=(skillTexts.get('adf-coordinator')||'').match(/^---\s*\n([\s\S]*?)\n---/)?.[1]||'';
+ if(!/^disable-model-invocation: true$/m.test(coo)) errors.push('adf-coordinator: frontmatter 必須有 disable-model-invocation: true');
  const ask=skillTexts.get('adf-ask')||'';
  for(const m of ask.matchAll(/`node [^`]*report\.mjs[^`]*`/g)) if(!m[0].includes('--json')) errors.push(`adf-ask: report.mjs 只能以 --json 執行：${m[0]}`);
 }
