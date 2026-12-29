@@ -6,10 +6,11 @@ import path from 'node:path';
 import os from 'node:os';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {modelsFor, constraint, nextInteractive, questions, answer as reply, undispatch, setExecution, start, next, handoff, decide, record, packet, applyReview, status, setYamlScalar, loadPolicy, parseReport, REPORT_MARKER, AP_DIR, POLICY_TEMPLATE, PIPELINE}
+import {constraint, nextInteractive, questions, answer as reply, undispatch, setExecution, start, next, handoff, decide, record, packet, applyReview, status, setYamlScalar, loadPolicy, parseReport, REPORT_MARKER, AP_DIR, POLICY_TEMPLATE, PIPELINE}
   from '../skills/adf-project-install/scripts/autopilot.mjs';
 import {decisionChecks, parseDecisions, appendDecision, nextDecisionId, P_CODES, DEC_FIELDS} from '../skills/adf-project-install/scripts/decisions.mjs';
 import {POSITIONS, runHooks, recordHook} from '../skills/adf-project-install/scripts/hooks.mjs';
+import {modelsFor, sameModel, actualModel} from '../skills/adf-project-install/scripts/subagent-model.mjs';
 import {withFileLock} from '../skills/adf-project-install/scripts/file-lock.mjs';
 import {checkModule, parseYaml} from '../skills/adf-project-install/scripts/module-check.mjs';
 
@@ -977,24 +978,40 @@ test('parseYaml：區塊字串只放寬文字內容，之後的欄位照常解�
   assert.throws(() => parseYaml('a: |\n  x\nb:\n\tc: 1\n'), /Tab/);
 });
 
-test('子代理模型：依 Stage 回傳、執行中可修改、錯誤設定停止；沒有設定時不指定', t => {
+const TIERS = 'models:\n  tiers:\n    claude-code: {strong: opus, light: sonnet}\n';
+const withEnv = (vars, fn) => {
+  const old = Object.fromEntries(Object.keys(vars).map(k => [k, process.env[k]]));
+  const set = o => { for (const [k, v] of Object.entries(o)) if (v === undefined) delete process.env[k]; else process.env[k] = v; };
+  set(vars);
+  try { return fn(); } finally { set(old); }
+};
+
+test('子代理模型：依 Stage 的等級回傳、執行中可修改、錯誤設定停止；沒有設定時不指定', t => {
   const root = project(t, {alpha: {}, beta: {}}), P = `${AP_DIR}/policy.yaml`;
   start(root, {goal: 'g', modules: ['alpha', 'beta']});
   assert.deepEqual(handoff(root, 'T-001').models, {});
   assert.doesNotMatch(status(root).progress_text, /指定模型/);
   // 執行中新增只有 models 的檔案：不停止，下一次派工生效
-  write(root, P, 'version: 1\nmodels:\n  claude-code:\n    default: sonnet\n    analysis: opus\n    verification:\n      security: opus\n  codex:\n    default: inherit\n');
+  write(root, P, `version: 1\n${TIERS}  stages:\n    default: light\n    analysis: strong\n    verification:\n      security: strong\n`);
   assert.deepEqual(handoff(root, 'T-005').models, {'claude-code': 'opus'});
   assert.match(status(root).progress_text, /\| T-005 \|.*（指定模型：opus）/);
   const {policy} = loadPolicy(root), of = s => modelsFor(policy, s);
   assert.deepEqual([of('verification.security'), of('verification.execution'), of('development.backend')], [{'claude-code': 'opus'}, {'claude-code': 'sonnet'}, {'claude-code': 'sonnet'}]);
-  assert.deepEqual(modelsFor({models: {codex: {verification: {default: 'x', security: 'inherit'}, development: 'y'}}}, 'verification.execution'), {codex: 'x'});
-  assert.deepEqual(modelsFor({models: {codex: {verification: {default: 'x', security: 'inherit'}, default: 'y'}}}, 'verification.security'), {});
+  const both = stages => ({models: {tiers: {'claude-code': {a: 'opus', b: 'inherit'}, codex: {a: 'x', b: 'y'}}, stages}});
+  assert.deepEqual(modelsFor(both({design: 'a'}), 'design'), {'claude-code': 'opus', codex: 'x'});
+  assert.deepEqual(modelsFor(both({design: 'b'}), 'design'), {codex: 'y'});
+  assert.deepEqual(modelsFor(both({design: 'b'}), 'analysis'), {});
+  assert.deepEqual(modelsFor(both({default: 'a', verification: {default: 'b', security: 'inherit'}}), 'verification.security'), {});
+  assert.deepEqual(modelsFor(both({default: 'a', verification: {default: 'b'}}), 'verification.execution'), {codex: 'y'});
   // 其他欄位仍不可在執行中修改
-  write(root, P, 'version: 1\nparallel: 5\nmodels:\n  codex:\n    default: x\n');
+  write(root, P, `version: 1\nparallel: 5\n${TIERS}`);
   assert.match(next(root).reason, /policy\.yaml 在執行中被修改/);
-  for (const [y, re] of [['claude-code:\n    default: claude-opus-5', /只能用別名/], ['claude-code:\n    desing: opus', /沒有 Stage「desing」/], ['codex:\n    verification:\n      nope: x', /verification\.nope/], ['default: opus', /只能有 claude-code、codex/], ['codex: x', /default: <模型>/], ['codex:\n    default: 5', /名稱不正確/]]) {
-    write(root, P, `version: 1\nmodels:\n  ${y}\n`);
+  for (const [y, re] of [
+    ['  tiers:\n    claude-code: {strong: claude-opus-5}', /只能用別名/], ['  tiers:\n    gemini: {strong: x}', /只能有 claude-code、codex/], ['  tiers:\n    codex: {strong: 5}', /名稱不正確/],
+    ['  claude-code:\n    default: sonnet', /beta\.2 的寫法已改為/], ['  stages:\n    design: strong', /沒有定義任何等級/],
+    ['  tiers:\n    claude-code: {strong: opus}\n  stages:\n    design: opus', /等級「opus」沒有定義.*不寫模型名稱/], ['  tiers:\n    claude-code: {strong: opus}\n    codex: {light: x}\n  stages:\n    design: strong', /tiers\.codex/],
+    ['  tiers:\n    claude-code: {strong: opus}\n  stages:\n    desing: strong', /沒有 Stage「desing」/], ['  tiers:\n    claude-code: {strong: opus}\n  stages:\n    verification:\n      nope: strong', /verification\.nope/]]) {
+    write(root, P, `version: 1\nmodels:\n${y}\n`);
     assert.throws(() => loadPolicy(root), re);
   }
 });
@@ -1002,12 +1019,45 @@ test('子代理模型：依 Stage 回傳、執行中可修改、錯誤設定停�
 test('子代理模型：範本檔改 models 不影響雜湊，與沒有 models 的舊檔相同', t => {
   const root = project(t), P = `${AP_DIR}/policy.yaml`, old = 'version: 1\nparallel: 2\n';
   const hash = x => { write(root, P, x); return loadPolicy(root).hash; };
-  assert.equal(hash(old + 'models:\n  codex:\n    default: x\n'), hash(old));
-  assert.equal(hash(POLICY_TEMPLATE.replace('models: {}', 'models:\n  claude-code:\n    default: sonnet')), hash(POLICY_TEMPLATE.replace('models: {}', 'models:\n  codex:\n    design: y')));
+  assert.equal(hash(old + TIERS), hash(old));
+  assert.equal(hash(POLICY_TEMPLATE.replace('models: {}', TIERS.trimEnd())), hash(POLICY_TEMPLATE.replace('models: {}', TIERS + '  stages:\n    design: strong')));
   assert.notEqual(hash(POLICY_TEMPLATE), hash(POLICY_TEMPLATE.replace('parallel: 3', 'parallel: 4')));
+  // 範本註解中的範例可以直接取消註解使用
+  const sample = POLICY_TEMPLATE.slice(POLICY_TEMPLATE.indexOf('# models:'), POLICY_TEMPLATE.indexOf('models: {}')).replace(/^# /gm, '');
+  write(root, P, POLICY_TEMPLATE.replace('models: {}\n', sample));
+  assert.deepEqual([modelsFor(loadPolicy(root).policy, 'verification.security'), modelsFor(loadPolicy(root).policy, 'standards')], [{'claude-code': 'opus'}, {'claude-code': 'sonnet'}]);
   write(root, P, old); start(root, {goal: 'g', modules: ['alpha']});
   undispatch(root, [], '沒有工具');
   setExecution(root, 'inline', '王');
-  write(root, P, old + 'models:\n  claude-code:\n    default: opus\n');
+  write(root, P, old + TIERS + '  stages:\n    default: strong\n');
   assert.deepEqual(handoff(root, 'T-001').models, {});   // 同一個 session 執行時沒有子代理可指定
+});
+
+test('子代理模型：record 核對實際模型，只提醒不影響結果；讀不到時為 UNKNOWN', t => {
+  const root = project(t, {alpha: {}, beta: {}}), home = fs.mkdtempSync(path.join(os.tmpdir(), 'adf-claude-'));
+  t.after(() => fs.rmSync(home, {recursive: true, force: true}));
+  write(root, `${AP_DIR}/policy.yaml`, `version: 1\n${TIERS}  stages:\n    default: strong\n`);
+  start(root, {goal: 'g', modules: ['alpha', 'beta']});
+  const log = (file, id, at, models) => write(home, `projects/p/s1/subagents/${file}.jsonl`, [
+    {type: 'user', timestamp: at, message: {content: `讀取 C:\\proj\\runs\\${plan(root).run}\\handoff\\${id}.md`}}, ...models.map(m => ({type: 'assistant', message: {model: m}}))].map(x => JSON.stringify(x)).join('\n') + '\n{壞掉的一行');
+  const env = {CLAUDE_CODE_SESSION_ID: 's1', CLAUDE_CONFIG_DIR: home, ANTHROPIC_DEFAULT_OPUS_MODEL: undefined}, later = new Date(Date.now() + 60000).toISOString();
+  withEnv(env, () => {
+    handoff(root, 'T-001'); handoff(root, 'T-005');
+    log('old', 'T-001', '2020-01-01T00:00:00Z', ['claude-opus-5-6']);       // 之前的派工不採用
+    log('a', 'T-001', later, ['claude-haiku-5-5', '<synthetic>']);
+    const r = finish(root, 'T-001', LIVE);
+    assert.deepEqual([r.failure, r.model_check], [null, {requested: 'opus', actual: ['claude-haiku-5-5'], state: 'MISMATCH'}]);
+    assert.match(r.notice, /T-001 指定模型 opus，實際使用 claude-haiku-5-5/);
+    assert.match(status(root).progress_text, /\| T-001 \|.*指定模型：opus；實際 claude-haiku-5-5，不一致/);
+    log('b', 'T-005', later, ['claude-opus-5-6']);
+    const ok = finish(root, 'T-005', LIVE);
+    assert.deepEqual([ok.model_check.state, ok.notice], ['MATCH', undefined]);
+  });
+  const q = {requested: 'opus', run: plan(root).run, task: 'T-005', since: '2020-01-01T00:00:00Z'};
+  assert.equal(actualModel({...q, env: {...env, CLAUDE_CODE_SESSION_ID: undefined}}).state, 'UNKNOWN');
+  assert.equal(actualModel({...q, env: {...env, CLAUDE_CODE_SESSION_ID: '../s1'}}).state, 'UNKNOWN');
+  assert.equal(actualModel({...q, task: 'T-009', env}).state, 'UNKNOWN');
+  assert.equal(actualModel({...q, env: {...env, CLAUDE_CONFIG_DIR: path.join(home, 'none')}}).state, 'UNKNOWN');
+  assert.deepEqual([sameModel('opus', 'claude-opus-5-6', {}), sameModel('sonnet[1m]', 'claude-sonnet-5', {}), sameModel('opus', 'qwen3:30b', {}), sameModel('opus', 'qwen3:30b', {ANTHROPIC_DEFAULT_OPUS_MODEL: 'qwen3:30b'}), sameModel('best', 'claude-opus-5-6', {})],
+    [true, true, false, true, null]);
 });

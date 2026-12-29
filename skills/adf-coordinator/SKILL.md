@@ -40,7 +40,7 @@ disable-model-invocation: true
 
    回傳有 `checkpoint` 時，處理 `action` 前先到「交接」。
 3. **派工**：執行 `ap handoff <T-id>...`，為每個任務各開一個**全新**的子代理（不繼承本對話），提示只寫：「讀取 `<handoff 路徑>` 並依其完成；回覆只寫『已完成』，結果寫在交接檔尾端的回報區塊。」可背景執行時以背景執行。`handoff` 回傳的 `models` 有目前環境（`claude-code` 或 `codex`）的值時，開子代理時指定該模型，否則不指定（`core/runtime-compat.md`「子代理的模型」）。告訴使用者一行：派了什麼。沒開成時到第 6 步。`execution` 為 `INLINE`（之前開不了子代理）時，先看現在有沒有開子代理的工具：有就執行 `ap execution agent`、告知使用者已恢復派工，再照常派工；沒有才自己依交接檔完成該任務。
-4. **收回**：子代理結束後執行 `ap record <T-id>... --interactive`，用一行回報結果，回到第 2 步。結果有 `checkpoint` 時（同一個 session 執行）先到「交接」。
+4. **收回**：子代理結束後執行 `ap record <T-id>... --interactive`，用一行回報結果（有 `notice` 時一併轉達），回到第 2 步。結果有 `checkpoint` 時（同一個 session 執行）先到「交接」。
 5. **詢問**：執行 `ap questions`，一次只問 `question` 這一組，問完再取下一組；`items` 有多題時編號一起列出，不自行再合併或拆開。已經問出、還沒得到回答的題目不要換掉；期間有任務完成只回報結果，再重提同一組。風險照 `level` 說明（`D1` 低、`D2` 中、`D3` 高、`D4` 不可回復）：
    - `DECISION`：每題都附 Evidence 與候選選項，說明影響範圍，請使用者逐題回答（例如「1A、2B、3 晚點再說」），不提供「全部接受」；影響 Stage 在 `returnable` 內（例如程式碼審查不通過）時，把「退回哪些 Stage 修正」列為選項。
    - `STUCK`：說明失敗或阻擋原因，問是否重試與要補充的指示。

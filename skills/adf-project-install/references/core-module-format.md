@@ -924,16 +924,39 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 | 統籌 `next --interactive` | 累積派工達 `policy.yaml` 的 `checkpoint_every`（預設 6，`0` 不提醒）且沒有執行中的任務時回傳一次，之後重新累計。多個 Module 並行而一直沒有空檔時，達兩倍次數後先不派新任務，等執行中的任務結束 |
 | 同一個 session 執行（`INLINE`） | 每次 `record` 都回傳（14.7） |
 
-**子代理模型**（v5.20.0 起，選用）：`policy.yaml` 的 `models` 依 `claude-code`、`codex` 分開設定，`handoff` 回傳該任務的模型，由調度者在開子代理時指定。
+**子代理模型**（v5.20.0 起，選用）：`policy.yaml` 的 `models` 決定每個 Stage 的子代理用哪個模型，`handoff` 回傳該任務的模型（`models`），由調度者在開子代理時指定。
 
-| 寫法 | 意思 |
+```yaml
+models:
+  tiers:                 # 等級 → 模型名稱；等級名稱自訂，Claude Code 與 Codex 分開對應
+    claude-code: {strong: opus, light: sonnet}
+    codex: {strong: <模型名稱>, light: <模型名稱>}
+  stages:                # Stage → 等級，兩種 Agent 共用
+    default: light
+    design: strong
+    development: strong
+    verification:
+      security: strong
+```
+
+| 規則 | 說明 |
 |---|---|
-| `default: sonnet` | 沒有另外列出的 Stage |
-| `design: opus`、`development: opus` | 該 Stage；有子階段時套用到全部子階段 |
-| `verification: {security: opus}` | 只指定子階段，其他子階段用 `default`；可用 `default` 指定該組的預設 |
-| `inherit` 或沒有設定 | 不指定，沿用執行環境的預設 |
+| `stages` 只寫等級 | 模型換名時只改 `tiers`。等級必須定義在每個有設定的 Agent，否則停止並說明 |
+| 有子階段的 Stage | 寫一個等級時套用到全部子階段；也可以逐一列出，其中的 `default` 是該組的預設 |
+| `inherit` 或沒有設定 | 不指定，沿用執行環境的預設；只使用一種 Agent 時，另一種不必列 |
+| Claude Code 只接受別名 | 需要固定版本或接到其他模型時，在 Claude Code 的設定調整別名對應，這裡不變 |
 
-Claude Code 只接受別名（`opus`、`sonnet`、`haiku`、`fable`）。名稱不存在的 Stage 或格式錯誤時工具停止並說明。`models` 不影響決策分級與核准，因此執行中可以修改，下一次派工生效；其他欄位仍不可在執行中修改。`progress.md` 列出的是**指定**的模型，工具無法得知子代理實際使用的模型。唯讀查詢與獨立審查的子代理不套用此設定；在同一個 session 執行（`INLINE`）時也不適用。
+`models` 不影響決策分級與核准，因此執行中可以修改，下一次派工生效；其他欄位仍不可在執行中修改。唯讀查詢與獨立審查的子代理不套用此設定；在同一個 session 執行（`INLINE`）時也不適用。
+
+有指定模型時，`record` 回傳 `model_check` 並顯示在 `progress.md`，**只供提醒，不影響任務成敗**：
+
+| `state` | 意思 |
+|---|---|
+| `MATCH` | 子代理實際使用的模型與指定相符 |
+| `MISMATCH` | 不相符，`actual` 列出實際的模型（例如執行環境強制使用其他模型）；另回傳 `notice`，由調度者轉達使用者 |
+| `UNKNOWN` | 無法確認：不是 Claude Code、派工與登記不在同一個 session、紀錄格式改變，或別名無法對應 |
+
+核對只讀目前 Claude Code session 的子代理紀錄（`<Claude 設定目錄>/projects/*/<session>/subagents/`），只取模型名稱。實作在 `subagent-model.mjs`。
 
 **必要 Hook**（v5.19.0 起）：回報 `DONE` 時，本 Stage 對應的 `before:`／`after:` 必要 Hook 都要有有效的 `PASS`、`WAIVED` 或 `NOT_APPLICABLE`。指令型必須在這次派工後執行過；流程型可沿用派工前的結果，但之後程式不得變更（8.4）。`after:development` 等前後端都完成才檢查。任務有 `DEFERRED` 決策時不檢查，重新派發後再檢查。
 
