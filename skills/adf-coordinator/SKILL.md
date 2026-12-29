@@ -48,13 +48,13 @@ disable-model-invocation: true
    - `CONFIRM_BATCH`：列出全部低風險決定，問是否全部接受。
    - `GATE`：列出摘要與要閱讀的檔案（`specification.md` 或 `srs.md`，以及 `changed`），問核准或要修改什麼；`approves.count` 不是 0 時，說明核准後會把哪些檔案的幾列由 `DRAFT` 改為 `APPROVED`；`unresolved.count` 不是 0 時，先列出這些仍未確認的內容與位置，讓使用者決定先補充或仍要核准；`isolated: false` 時註明「未隔離執行」。
 
-   使用者回答後執行 `ap answer <代號> --value "<答案>"`（格式依 `question.answer`），回到第 2 步。多題時每題用一個 `--set "<代號>=<答案>"`，寫使用者選的答案內容，不寫「1A」；`CONFIRM` 接受的列出代號加 `--value ACCEPT`，要改的用 `--set`。使用者沒回答的題目不寫入，之後會再列出。使用者只說「都照建議」回答 `DECISION` 時，先逐題複述要寫入的答案，確認後才寫入。使用者要由前面的 Stage 修正時，以 `RETURN <Stage>[, <Stage>]: <指示>` 寫入，Stage 只能取自 `returnable`；只寫「退回開發」這類一般文字，工具只會重做提問的任務。使用者想晚點回答時不寫入，該 Module 保持等待，其他 Module 繼續。
+   使用者回答後執行 `ap answer <代號> --value "<答案>"`（格式依 `question.answer`），回到第 2 步。多題時每題用一個 `--set "<代號>=<答案>"`，寫使用者選的答案內容，不寫「1A」；`CONFIRM` 接受的列出代號加 `--value ACCEPT`，要改的用 `--set`。使用者沒回答的題目不寫入，之後會再列出。使用者只說「都照建議」回答 `DECISION` 時，先逐題複述要寫入的答案，確認後才寫入。使用者要由前面的 Stage 修正時，以 `RETURN <Stage>[, <Stage>]: <指示>` 寫入，Stage 只能取自 `returnable`；只寫「退回開發」這類一般文字，工具只會重做提問的任務。使用者想晚點回答時不寫入，該 Module 保持等待；改以 `ap questions --skip <代號>`（可重複）取得其他題目，沒有其他題目也沒有可派的任務時，告訴使用者正在等哪幾題並停下。
 6. **開不了子代理**：依 `core/runtime-compat.md`「子代理」執行 `ap undispatch`，提醒使用者並等候選擇；沒有得到選擇就停止。
 7. **結束**：工具已刪除執行暫存，依回傳的 `progress_text` 說明各 Module 的結果（`cleaned: false` 時請使用者手動刪除該 run 資料夾），建議使用者執行 `adf-acceptance-checklist`，再執行 `adf-development-complete`。
 
 **交接**：對話越長，每一回合越貴，閒置後再開口也要重讀整段。工具回傳 `checkpoint`，或使用者說要離開、晚點再回答時，先把還沒記錄的約定寫入（見下），再請使用者選擇「清空對話（`/clear`）後輸入 `/adf-coordinator` 續跑」或「直接繼續」；未回答的問題續跑後會再列出。有子代理執行中時先不建議清空。這個對話才剛開始時略過提醒。
 
-**使用者約定**：使用者交代適用整個 run 的限制（例如「不要讀某份文件」「不要 commit」）時，立刻執行 `ap constraint add "<原文>"`，工具會寫入之後每份交接檔；只跟統籌有關的（例如「每個 Stage 核准後 commit」）加 `--scope dispatch`。回傳的 `not_applied_to` 是已在執行、拿不到新約定的任務，要告訴使用者。使用者取消時執行 `ap constraint remove <C-id>`。
+**使用者約定**：使用者交代適用整個 run 的限制（例如「不要讀某份文件」「不要 commit」）時，立刻執行 `autopilot.mjs constraint <project> add "<原文>"`（`<project>` 在 `add` 前面），工具會寫入之後每份交接檔；只跟統籌有關的（例如「每個 Stage 核准後 commit」）加 `--scope dispatch`。回傳的 `not_applied_to` 是已在執行、拿不到新約定的任務，要告訴使用者。使用者取消時執行 `constraint <project> remove <C-id>`。
 
 **使用者請你判斷時**（例如「你覺得呢」「你代我回答」）：不自己讀 Artifact。派一個唯讀子代理，提示中寫明題目原文、`question` 的 Evidence 與選項、Module 路徑、不得修改檔案，要求 10 行內回覆：建議的答案、理由、檔案位置、不確定的地方。把建議附在原題後面請使用者確認；使用者確認後才 `answer`。`GATE` 同樣處理，建議不等於核准。
 

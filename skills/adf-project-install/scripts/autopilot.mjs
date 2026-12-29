@@ -17,7 +17,7 @@
 //   統籌（即時問答）：
 //   node autopilot.mjs next      <project> --interactive [--json]
 //   node autopilot.mjs record    <project> <T-id> --interactive [--json]
-//   node autopilot.mjs questions <project> [--json]
+//   node autopilot.mjs questions <project> [--skip <代號>]... [--json]
 //   node autopilot.mjs answer    <project> [<T-id|DEC-id>... --value <答案>] [--set <DEC-id>=<答案>]... [--json]
 //   開不了子代理：
 //   node autopilot.mjs undispatch <project> [T-id...] --reason <原因> [--json]
@@ -90,7 +90,7 @@ export function loadPolicy(project) {
 }
 
 function addLearnedOverrides(project, categories) {
-  const uniq = [...new Set(categories.filter(Boolean))];
+  const uniq = [...new Set(categories.filter(c => c && !['—', '-'].includes(c)))]; // 決策檔以「—」表示沒有填類別
   if (!uniq.length) return;
   const p = path.join(project, AP_DIR, 'policy.yaml');
   fs.mkdirSync(path.dirname(p), {recursive: true});
@@ -1085,15 +1085,17 @@ function groupItems(list) {
     g.answer = g.kind === 'DECISION' ? `每題各自回答，可以只答一部分：--set "<代號>=<${g.answer}>"` : '接受的列出代號並用 --value ACCEPT；要推翻的用 --set "<代號>=OVERRIDE: <新決定>"';
   return groups;
 }
-export function questions(project) {
+/** skip：使用者說晚點再回答的代號，這次先跳過以取得下一組；唯讀，不改變它們的狀態，也不會讓該 Module 往下派工 */
+export function questions(project, skip = []) {
   const plan = requireRun(project);
-  const items = openItems(plan, runDecisions(project, plan)), open = items.filter(x => !x.waiting), now1 = groupItems(open);
+  const items = openItems(plan, runDecisions(project, plan)), ready1 = items.filter(x => !x.waiting);
+  const open = ready1.filter(x => !x.keys.some(k => skip.includes(k))), now1 = groupItems(open);
   if (now1[0]?.kind === 'GATE') {
     const t = taskOf(plan, now1[0].task);
     now1[0].unresolved = unresolvedIn(project, t);
     now1[0].approves = approvals(draftRows(project, t.module, filesUpTo(t.stage)));
   }
-  return {run: plan.run, question: now1[0] || null, remaining: Math.max(0, now1.length - 1), waiting: items.length - open.length};
+  return {run: plan.run, question: now1[0] || null, remaining: Math.max(0, now1.length - 1), waiting: items.length - ready1.length, ...(skip.length ? {skipped: ready1.length - open.length} : {})};
 }
 
 /** 統籌的下一步：action 為 DISPATCH、ASK、WAIT、DONE、NO_AGENT 或 STOP */
@@ -1215,7 +1217,7 @@ export function setExecution(project, mode, by) {
 
 // ---------- CLI ----------
 function parseArgs(argv) {
-  const out = {_: [], module: [], constraint: [], set: []};
+  const out = {_: [], module: [], constraint: [], set: [], skip: []};
   const flags = new Set(['json', 'conflict', 'changes-behavior', 'interactive']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -1224,7 +1226,7 @@ function parseArgs(argv) {
     if (flags.has(k)) { out[k.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = true; continue; }
     const v = argv[++i];
     if (v === undefined) fail(`${a} 需要值`);
-    if (['module', 'constraint', 'set'].includes(k)) out[k].push(v); else out[k] = v;
+    if (['module', 'constraint', 'set', 'skip'].includes(k)) out[k].push(v); else out[k] = v;
   }
   return out;
 }
@@ -1278,7 +1280,7 @@ export function main(argv) {
     }
     case 'packet': { const r = packet(project); print(r, a.json, x => `${x.packet}\n${x.checkpoint}`); return 3; }
     case 'apply-review': { const r = applyReview(project); print(r, a.json, x => [...x.applied, ...x.problems.map(p => `未套用：${p}`), x.next].join('\n')); return 0; }
-    case 'questions': { const q = questions(project); print(q, a.json, x => (x.question ? `${x.question.kind} ${x.question.items ? x.question.items.map(i => `\n- ${i.key}（${i.level}）${i.question}`).join('') : `${x.question.keys.join('、')}：${x.question.question || x.question.summary || ''}`}\n回答：${x.question.answer}\n之後還有 ${x.remaining} 組` : '目前沒有待回答的問題') + (x.waiting ? `（另有 ${x.waiting} 項等執行中的任務結束）` : '')); return 0; }
+    case 'questions': { const q = questions(project, a.skip); print(q, a.json, x => (x.question ? `${x.question.kind} ${x.question.items ? x.question.items.map(i => `\n- ${i.key}（${i.level}）${i.question}`).join('') : `${x.question.keys.join('、')}：${x.question.question || x.question.summary || ''}`}\n回答：${x.question.answer}\n之後還有 ${x.remaining} 組` : `目前沒有${x.skipped ? '其他' : ''}待回答的問題`) + (x.waiting ? `（另有 ${x.waiting} 項等執行中的任務結束）` : '')); return 0; }
     case 'answer': { const r = answer(project, a._, a.value, a.set.map(s => { const i = s.indexOf('='); return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 1)]; })); print(r, a.json, x => [...x.applied, ...x.problems.map(p => `未套用：${p}`)].join('\n')); return r.problems.length ? 3 : 0; }
     case 'constraint': { const r = constraint(project, {action: a._[0], value: a._[1], scope: a.scope}); print(r, a.json, x => x.constraints.map(c => `${c.id}（${c.scope}）${c.text}`).join('\n') || '沒有使用者約定'); return 0; }
     case 'undispatch': { const r = undispatch(project, a._, a.reason); print(r, a.json, x => x.reason); return 3; }

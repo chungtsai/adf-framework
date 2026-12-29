@@ -888,7 +888,7 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 | 子指令 | 作用 |
 |---|---|
 | `start --goal <目標> --module <id>... [--constraint <約定>]...` | 依各 Module manifest 未完成的 Stage（`done`、`passed`、`not_applicable` 以外）建立任務，一個任務＝一個 Module 的一個 Stage＝一支 Skill；同 Module 的任務依 Stage 順序相依。驗收（`verification.acceptance`）與結案由 Human 執行，不建任務。同時只能有一個進行中的 run。 |
-| `constraint [add <內容> [--scope task\|dispatch] \| remove <C-id>]` | 列出、新增或移除使用者約定（見下方「使用者約定」）。 |
+| `constraint <project> [add <內容> [--scope task\|dispatch] \| remove <C-id>]` | 列出、新增或移除使用者約定（見下方「使用者約定」）。 |
 | `status` | 進行中 run 的狀態、`progress.md` 內容與使用者約定；沒有時 `run: null`（舊版留下已完成的 run 時顯示最近一次）。 |
 | `next` | 可執行的任務：相依都已 `DONE`／`PROVISIONAL`、上游先行任務數不超過 `provisional_depth`、同一個 Module 沒有執行中的任務，最多 `parallel` 個。沒有可執行任務、有 `D4`／`BLOCKED`、`policy.yaml` 被修改或等待審查時 `stop: true`（exit 3）。 |
 | `handoff <T-id>` | 產生交接檔 `handoff/<T-id>.md`（目標、Preflight、輸入檔、決策規則、限制、完成標準、回報區塊），記錄開始時 `module-check` 的 ERROR 數，任務改 `RUNNING`。Preflight 依 8.2 的階段對照列出本 Stage 適用的 Hook 與導引插入點，沒有時才標示可略過。不符合 `next` 的條件時拒絕。 |
@@ -945,7 +945,7 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 |---|---|
 | `next --interactive` | 回傳 `action`：`DISPATCH`（可派工，可同時有待回答的問題）、`ASK`、`WAIT`、`DONE`、`NO_AGENT`、`STOP`（後兩者 exit 3）。有問題、阻擋、失敗或待核准 Gate 的 Module 不派工，其他 Module 繼續；`D4` 只停該 Module。接手尚未填寫的審查包時，將它改名為 `review-packet-<時間>.superseded.md`；已填寫的必須先 `apply-review`。達到交接點時附 `checkpoint`（14.6「交接點」）。 |
 | `record <T-id> --interactive` | 與 `record` 相同，但不判斷整個 run 是否停止（由 `next --interactive` 判斷）。 |
-| `questions` | 下一組要問的項目（唯讀），分組見下方「合併提問」；`remaining` 是之後還有幾組。順序：`DECISION`（`DEFERRED`，`D4` 先於 `D3`）、`STUCK`（`BLOCKED`／`FAILED`）、`CONFIRM`（`D2`）、`CONFIRM_BATCH`（`D1`）、`GATE`。`D1`／`D2` 等到該 Module 要核准 Gate 或沒有待辦任務時才問。`waiting` 是該 Module 仍有任務執行中、暫時不能回答的項目數。`GATE` 附 `unresolved`：該任務修改的 Module 文件中仍有 `UNKNOWN`／`REVIEW_REQUIRED`／`CONFLICT` 的位置（最多列 8 處），以及 `approves`：核准後會由 `DRAFT` 改為 `APPROVED` 的列。`DECISION`、`STUCK`、`GATE` 附 `returnable`：可以退回的 Stage。 |
+| `questions [--skip <代號>]...` | 下一組要問的項目（唯讀），分組見下方「合併提問」；`remaining` 是之後還有幾組。使用者說晚點再回答的題目以 `--skip` 先跳過，不改變狀態，該 Module 仍不派工。順序：`DECISION`（`DEFERRED`，`D4` 先於 `D3`）、`STUCK`（`BLOCKED`／`FAILED`）、`CONFIRM`（`D2`）、`CONFIRM_BATCH`（`D1`）、`GATE`。`D1`／`D2` 等到該 Module 要核准 Gate 或沒有待辦任務時才問。`waiting` 是該 Module 仍有任務執行中、暫時不能回答的項目數。`GATE` 附 `unresolved`：該任務修改的 Module 文件中仍有 `UNKNOWN`／`REVIEW_REQUIRED`／`CONFLICT` 的位置（最多列 8 處），以及 `approves`：核准後會由 `DRAFT` 改為 `APPROVED` 的列。`DECISION`、`STUCK`、`GATE` 附 `returnable`：可以退回的 Stage。 |
 | `answer [<代號>... --value <答案>] [--set <代號>=<答案>]...` | 寫入 Human 的回答，規則與 `apply-review` 相同。共用 `--value` 的多個代號只限 `D1`、`D2` 的 `ACCEPT`；`--set` 各自回答，兩者可並用。一次多項只限同一個 Module 的決策，寫入前先檢查全部，任一項有錯就全部不套用；該 Module 有執行中的任務時拒絕，避免與子代理同時修改。 |
 | `undispatch [T-id]... --reason <原因>` | 子代理沒有開成：任務退回待辦、不算失敗，run 改為 `NO_AGENT`，在使用者選擇前不能派工。已有回報的任務拒絕退回。 |
 | `execution agent` | 恢復派工（再試一次）。 |

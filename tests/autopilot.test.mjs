@@ -905,6 +905,7 @@ test('合併確認：D2 可全部接受但改其中幾項，與 D1 分開列；G
   reply(root, ['DEC-001', 'DEC-003'], 'ACCEPT', [['DEC-002', 'OVERRIDE: b']]);
   assert.deepEqual([decRows(root)['DEC-001'][0], decRows(root)['DEC-002'], decRows(root)['DEC-003'][0], decRows(root)['DEC-004'][0]], ['CONFIRMED', ['OVERRIDDEN', 'b'], 'CONFIRMED', 'AUTO']);
   assert.match(plan(root).tasks[0].note, /改為：b/);
+  assert.equal(fs.existsSync(path.join(root, AP_DIR, 'policy.yaml')), false);                    // 沒有填類別，不寫入 learned_overrides
 });
 
 test('合併回答：兩題退回同一個 Stage 時指示都保留，派工後不帶到下一次', t => {
@@ -936,4 +937,20 @@ test('CLI：answer --set 只以第一個等號分隔', t => {
   assert.equal(run('answer', root, '--set', 'DEC-001').status, 2);
   assert.equal(run('answer', root, '--set', 'DEC-001=A=1', '--set', 'DEC-002=乙').status, 0);
   assert.equal(decRows(root)['DEC-001'][1], 'A=1');
+});
+
+test('晚點再回答：--skip 取得其他 Module 的題目，不改變狀態也不讓該 Module 派工', t => {
+  const root = project(t, {alpha: {}, beta: {}});
+  start(root, {goal: 'g', modules: ['alpha', 'beta']});
+  for (const id of ['T-001', 'T-005']) { handoff(root, id); D3(root, id, `${id} q1`); D3(root, id, `${id} q2`); finish(root, id, LIVE); }
+  const before = JSON.stringify(plan(root));
+  let q = questions(root, ['T-001_DEC-001']);
+  assert.deepEqual([q.question.keys, q.remaining, q.skipped], [['T-001_DEC-002'], 1, 1]);
+  q = questions(root, ['T-001_DEC-001', 'T-001_DEC-002']);
+  assert.deepEqual([q.question.keys, q.remaining, q.waiting, q.skipped], [['T-005_DEC-001', 'T-005_DEC-002'], 0, 0, 2]);
+  assert.equal(JSON.stringify(plan(root)), before);
+  reply(root, [], undefined, [['T-005_DEC-001', '甲'], ['T-005_DEC-002', '乙']]);
+  assert.deepEqual(nextInteractive(root).tasks.map(x => x.id), ['T-005']);
+  const r = spawnSync(process.execPath, [cli, 'questions', root, '--skip', 'T-001_DEC-001', '--skip', 'T-001_DEC-002', '--json'], {encoding: 'utf8', windowsHide: true});
+  assert.deepEqual([JSON.parse(r.stdout).question, questions(root).question.keys.length], [null, 2]);
 });

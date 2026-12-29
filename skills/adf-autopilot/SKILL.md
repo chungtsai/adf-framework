@@ -51,7 +51,7 @@ description: 連續自動執行 ADF Stage 的調度者：把 Module 的待辦 St
 
 ## 禁止事項
 - 不得自行填寫或推測審查包的 `answers`；只能填入使用者明確給的答案。使用者說「全部照建議」時，只能套用 `D1_ALL: ACCEPT` 與逐條列出的 `D2` `ACCEPT`，不得代替 Human 核准 Gate 或回答 `D3`／`D4`。
-- 不得把使用者的限制只寫在派工提示：執行中新增的限制用 `autopilot constraint add "<原文>"` 記錄（只跟調度者有關的加 `--scope dispatch`），工具會寫入之後每份交接檔。
+- 不得把使用者的限制只寫在派工提示：執行中新增的限制用 `autopilot.mjs constraint <project> add "<原文>"` 記錄（只跟調度者有關的加 `--scope dispatch`），工具會寫入之後每份交接檔。
 - 不得自行刪除 `.adf/autopilot/` 的檔案；清理只由工具執行。
 - 不得修改 `policy.yaml`、`plan.json` 或決策檔的 Status 來讓流程繼續；`learned_overrides` 只由 `apply-review` 寫入。
 - 不得把 `provisional` 改為 `done`、把 Review 標 `APPROVED`，或執行 `adf-acceptance-checklist` 的簽核與 `adf-development-complete`。
