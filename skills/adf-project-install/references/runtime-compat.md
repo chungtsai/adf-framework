@@ -26,6 +26,17 @@
 
 沒有得到回答（包含無人值守）就停止。在同一個 session 執行期間發現可以開子代理時，告知使用者並以 `execution agent` 恢復派工。
 
+### 子代理的模型
+`handoff` 的 `models` 來自專案 `.adf/autopilot/policy.yaml`（`core/module-format.md` 14.6），由 Human 維護，調度者不得自行修改或改用其他模型。
+
+| 情況 | 處理 |
+|---|---|
+| 有目前環境的值 | 以開子代理工具的模型參數指定（Claude Code 的 `Agent` 工具為 `model`；Codex 在建立子代理時指定），不寫進派工提示 |
+| 沒有值 | 不指定，由執行環境的設定決定 |
+| 使用者在對話中另外指定 | 以使用者的指示為準，並記為 `--scope dispatch` 的約定 |
+| 工具沒有模型參數 | 照常派工，並告訴使用者一次：設定的模型沒有套用 |
+| 模型無法使用而開不成 | 依上表 `undispatch`，請使用者決定改用哪個模型 |
+
 ## 執行前讀取順序
 1. 本 Skill 引用的 `core/*` 共用規範（`review/*` 僅在遇到 `UNKNOWN`、`REVIEW_REQUIRED`、`CONFLICT` 或進入 Human Review 時按需讀取，不必預先全部讀入）。
 2. 專案 `standards/` 與已核准 Evidence。

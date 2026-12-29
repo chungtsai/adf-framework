@@ -18,6 +18,17 @@ retry: 2
 compact_every: 5
 # 統籌累積派工幾次後，在沒有執行中的任務時提醒清空對話再續跑（0：不提醒）；自動駕駛在產生審查包時提醒
 checkpoint_every: 6
+# 子代理使用的模型（選用）；{} 或沒有列出的 Stage 沿用執行環境的預設。只有這一項可以在執行中修改，下一次派工生效
+# Claude Code 用別名（opus、sonnet、haiku、fable），Codex 用它的模型名稱；inherit 表示不指定。例如：
+# models:
+#   claude-code:
+#     default: sonnet
+#     specification: opus
+#     design: opus
+#     development: opus
+#     verification:
+#       security: opus
+models: {}
 # 成立時立刻停下：D4（不可回復的動作）
 stop_on:
   - D4

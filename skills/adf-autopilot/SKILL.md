@@ -30,7 +30,7 @@ description: 連續自動執行 ADF Stage 的調度者：把 Module 的待辦 St
 
 1. **續跑或建立**：執行 `autopilot status`。有進行中的 run 時從它續跑（不重做已完成或先行完成的任務，並遵守回傳的 `constraints`）；狀態為 `WAITING_REVIEW` 時，審查包已存在，不重新執行 `packet`，直接處理第 7 步的使用者回覆。沒有時執行 `autopilot start --goal "<目標>" --module <id>... [--constraint "<約定>"]...`，把使用者交代的限制（例如「不要讀某份文件」）逐條帶入；回傳 `state: DONE`（沒有待辦 Stage）時跳到第 8 步。
 2. **取得任務**：執行 `autopilot next`。`done: true` 時跳到第 8 步；`stop: true`（exit 3）時跳到第 6 步；否則取得最多 `parallel` 個可執行任務（同一個 Module 一次一個）。
-3. **派發**：對本波次所有任務一次執行 `autopilot handoff <T-1> [T-2 ...]` 批次產生交接檔，再派子代理，提示只寫：「讀取 `<handoff 路徑>` 並依其完成；回覆只寫『已完成』，結果寫在交接檔尾端的回報區塊。」互不相依的任務並行派發。開不了子代理時改到第 9 步。
+3. **派發**：對本波次所有任務一次執行 `autopilot handoff <T-1> [T-2 ...]` 批次產生交接檔，再派子代理，提示只寫：「讀取 `<handoff 路徑>` 並依其完成；回覆只寫『已完成』，結果寫在交接檔尾端的回報區塊。」互不相依的任務並行派發。`handoff` 回傳的 `models` 有目前環境（`claude-code` 或 `codex`）的值時，開子代理時指定該模型，否則不指定（`core/runtime-compat.md`「子代理的模型」）。開不了子代理時改到第 9 步。
 4. **登記**：子代理結束後執行 `autopilot record <T-1> [T-2 ...]`（可單筆或批次）。**只讀工具的 JSON 輸出**，不讀子代理的完整回覆、交接檔內容或 Artifact。
 5. **循環**：讀 `.adf/autopilot/runs/<run>/progress.md`（≤40 行），回到第 2 步。`record` 回傳 `stop: true` 時等其他執行中的任務都 `record` 後跳到第 6 步。
 6. **獨立驗收**：先以 `report.mjs <project> --json` 或 `module-check.mjs modules/<id> --gate --no-rerun-hooks --json` 取得各 Module 的唯讀預檢結果；若本次 run 有 `AUTO` 的 `D2` 決策，再派一個沒有參與執行的子代理逐一檢查那些 `D2` 決策與其 Evidence（不支持時以 `autopilot decide` 另登記 `D3`、`--conflict`），回覆 ≤10 行。沒有 `AUTO` `D2` 決策時可省去額外審查子代理。

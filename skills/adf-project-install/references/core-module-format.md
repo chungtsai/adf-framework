@@ -891,7 +891,7 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 | `constraint <project> [add <內容> [--scope task\|dispatch] \| remove <C-id>]` | 列出、新增或移除使用者約定（見下方「使用者約定」）。 |
 | `status` | 進行中 run 的狀態、`progress.md` 內容與使用者約定；沒有時 `run: null`（舊版留下已完成的 run 時顯示最近一次）。 |
 | `next` | 可執行的任務：相依都已 `DONE`／`PROVISIONAL`、上游先行任務數不超過 `provisional_depth`、同一個 Module 沒有執行中的任務，最多 `parallel` 個。沒有可執行任務、有 `D4`／`BLOCKED`、`policy.yaml` 被修改或等待審查時 `stop: true`（exit 3）。 |
-| `handoff <T-id>` | 產生交接檔 `handoff/<T-id>.md`（目標、Preflight、輸入檔、決策規則、限制、完成標準、回報區塊），記錄開始時 `module-check` 的 ERROR 數，任務改 `RUNNING`。Preflight 依 8.2 的階段對照列出本 Stage 適用的 Hook 與導引插入點，沒有時才標示可略過。不符合 `next` 的條件時拒絕。 |
+| `handoff <T-id>` | 產生交接檔 `handoff/<T-id>.md`（目標、Preflight、輸入檔、決策規則、限制、完成標準、回報區塊），記錄開始時 `module-check` 的 ERROR 數，任務改 `RUNNING`。Preflight 依 8.2 的階段對照列出本 Stage 適用的 Hook 與導引插入點，沒有時才標示可略過。回傳 `models`：派工時要指定的模型。不符合 `next` 的條件時拒絕。 |
 | `decide --task --level --question --decision --evidence --stages [--options --ids --category --conflict --changes-behavior]` | 依 14.2 分級與升級後寫入一列 `DEC-*`，回傳 `AUTO` 或 `DEFERRED` 與給子代理的指示；`D4` 時 exit 3。 |
 | `record <T-id>` | 解析交接檔尾端的回報（`result: DONE|BLOCKED|FAILED`、`needs_approval`、`changed`、`blocked_reason`、`note`）。回報格式錯誤、`DONE` 但 manifest 未完成、`module-check` 的 ERROR 比開始時多，或本 Stage 的必要 Hook 沒有有效通過紀錄（見下方「必要 Hook」）都算失敗一次，達 `retry` 次後 `FAILED`。成功時：有 `DEFERRED` 決策 → `DEFERRED`；Human Gate（或回報 `needs_approval: true`，或本 Stage 產出的列仍為 `DRAFT`，例如測試案例）或上游先行 → `PROVISIONAL`（manifest 改 `provisional`）；其他 → `DONE`。 |
 | `packet` | 產生 `review-packet.md`：1 必須先處理（`BLOCKED`、`FAILED`、`D4`）、2 等待決定的問題（`DEFERRED`）、3 待核准 Gate（依 Stage 順序）、4 `D2` 決策、5 `D1` 決策，文末 `answers` YAML 區塊。run 改為 `WAITING_REVIEW`，並回傳 `checkpoint`（見下方「交接點」）。已有填寫的回覆時拒絕重新產生，須先 `apply-review`。 |
@@ -901,7 +901,7 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 
 會寫入狀態的子指令以 `.adf/autopilot/.lock` 依序執行，多個子代理可以同時 `decide`。持有鎖的程序已結束時自動接手；等待超過 30 秒時停止並說明是哪個程序（exit 2），不強制寫入。`.lock` 不提交到 git。
 
-`answers` 只能填入 Human 明確給的答案。檔案位置：`.adf/autopilot/policy.yaml`（選填，範本 `template/autopilot/policy.yaml`；執行中被修改時停止，只有 `apply-review` 會更新）、`.adf/autopilot/runs/<run>/`（`plan.json`、`progress.md`、`journal.jsonl`、`handoff/`、審查包）。
+`answers` 只能填入 Human 明確給的答案。檔案位置：`.adf/autopilot/policy.yaml`（選填，範本 `template/autopilot/policy.yaml`；`models` 以外的欄位在執行中被修改時停止，只有 `apply-review` 會更新）、`.adf/autopilot/runs/<run>/`（`plan.json`、`progress.md`、`journal.jsonl`、`handoff/`、審查包）。
 
 **核准寫回**（v5.19.0 起）：Human 對 Gate 回覆 `APPROVE` 時，工具把該 Stage 與更早 Stage 的產出中 `Status` 為 `DRAFT` 的列改為 `APPROVED`，並把 `review.status` 由 `READY_FOR_REVIEW` 改為 `APPROVED`（仍有未解決問題時不改；`review.approval` 由 Human 另行處理）。範圍：`spec/requirements.md`（`analysis`）、`spec/rules.md`（`specification`）、`design/design.md`（`design`）、`verification/functional-scenarios.md` 與 `verification/test-cases.md`（`verification.test_generation`）。`REVIEW_REQUIRED`、`UNKNOWN`、`CONFLICT` 不改，須先處理。核准前由 `questions` 的 `approves` 或審查包列出會改的列。子代理不得自行標 `APPROVED`；唯一例外是決定者為 `HUMAN` 的 `DEC-*` 已明確核准該列。
 
@@ -923,6 +923,17 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 | 自動駕駛 `packet` | 回傳 `checkpoint`：等待審查通常會閒置很久，看完審查包再以新對話續跑 |
 | 統籌 `next --interactive` | 累積派工達 `policy.yaml` 的 `checkpoint_every`（預設 6，`0` 不提醒）且沒有執行中的任務時回傳一次，之後重新累計。多個 Module 並行而一直沒有空檔時，達兩倍次數後先不派新任務，等執行中的任務結束 |
 | 同一個 session 執行（`INLINE`） | 每次 `record` 都回傳（14.7） |
+
+**子代理模型**（v5.20.0 起，選用）：`policy.yaml` 的 `models` 依 `claude-code`、`codex` 分開設定，`handoff` 回傳該任務的模型，由調度者在開子代理時指定。
+
+| 寫法 | 意思 |
+|---|---|
+| `default: sonnet` | 沒有另外列出的 Stage |
+| `design: opus`、`development: opus` | 該 Stage；有子階段時套用到全部子階段 |
+| `verification: {security: opus}` | 只指定子階段，其他子階段用 `default`；可用 `default` 指定該組的預設 |
+| `inherit` 或沒有設定 | 不指定，沿用執行環境的預設 |
+
+Claude Code 只接受別名（`opus`、`sonnet`、`haiku`、`fable`）。名稱不存在的 Stage 或格式錯誤時工具停止並說明。`models` 不影響決策分級與核准，因此執行中可以修改，下一次派工生效；其他欄位仍不可在執行中修改。`progress.md` 列出的是**指定**的模型，工具無法得知子代理實際使用的模型。唯讀查詢與獨立審查的子代理不套用此設定；在同一個 session 執行（`INLINE`）時也不適用。
 
 **必要 Hook**（v5.19.0 起）：回報 `DONE` 時，本 Stage 對應的 `before:`／`after:` 必要 Hook 都要有有效的 `PASS`、`WAIVED` 或 `NOT_APPLICABLE`。指令型必須在這次派工後執行過；流程型可沿用派工前的結果，但之後程式不得變更（8.4）。`after:development` 等前後端都完成才檢查。任務有 `DEFERRED` 決策時不檢查，重新派發後再檢查。
 

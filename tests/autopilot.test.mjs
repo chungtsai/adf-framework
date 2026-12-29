@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {constraint, nextInteractive, questions, answer as reply, undispatch, setExecution, start, next, handoff, decide, record, packet, applyReview, status, setYamlScalar, loadPolicy, parseReport, REPORT_MARKER, AP_DIR, POLICY_TEMPLATE, PIPELINE}
+import {modelsFor, constraint, nextInteractive, questions, answer as reply, undispatch, setExecution, start, next, handoff, decide, record, packet, applyReview, status, setYamlScalar, loadPolicy, parseReport, REPORT_MARKER, AP_DIR, POLICY_TEMPLATE, PIPELINE}
   from '../skills/adf-project-install/scripts/autopilot.mjs';
 import {decisionChecks, parseDecisions, appendDecision, nextDecisionId, P_CODES, DEC_FIELDS} from '../skills/adf-project-install/scripts/decisions.mjs';
 import {POSITIONS, runHooks, recordHook} from '../skills/adf-project-install/scripts/hooks.mjs';
@@ -975,4 +975,39 @@ test('parseYaml：區塊字串只放寬文字內容，之後的欄位照常解�
   assert.deepEqual(parseYaml('a: |\nb: 1\n'), {a: '', b: 1});
   assert.throws(() => parseYaml('a: |\n  x\nb:\n   c: 1\n'), /第 4 行：縮排/);
   assert.throws(() => parseYaml('a: |\n  x\nb:\n\tc: 1\n'), /Tab/);
+});
+
+test('子代理模型：依 Stage 回傳、執行中可修改、錯誤設定停止；沒有設定時不指定', t => {
+  const root = project(t, {alpha: {}, beta: {}}), P = `${AP_DIR}/policy.yaml`;
+  start(root, {goal: 'g', modules: ['alpha', 'beta']});
+  assert.deepEqual(handoff(root, 'T-001').models, {});
+  assert.doesNotMatch(status(root).progress_text, /指定模型/);
+  // 執行中新增只有 models 的檔案：不停止，下一次派工生效
+  write(root, P, 'version: 1\nmodels:\n  claude-code:\n    default: sonnet\n    analysis: opus\n    verification:\n      security: opus\n  codex:\n    default: inherit\n');
+  assert.deepEqual(handoff(root, 'T-005').models, {'claude-code': 'opus'});
+  assert.match(status(root).progress_text, /\| T-005 \|.*（指定模型：opus）/);
+  const {policy} = loadPolicy(root), of = s => modelsFor(policy, s);
+  assert.deepEqual([of('verification.security'), of('verification.execution'), of('development.backend')], [{'claude-code': 'opus'}, {'claude-code': 'sonnet'}, {'claude-code': 'sonnet'}]);
+  assert.deepEqual(modelsFor({models: {codex: {verification: {default: 'x', security: 'inherit'}, development: 'y'}}}, 'verification.execution'), {codex: 'x'});
+  assert.deepEqual(modelsFor({models: {codex: {verification: {default: 'x', security: 'inherit'}, default: 'y'}}}, 'verification.security'), {});
+  // 其他欄位仍不可在執行中修改
+  write(root, P, 'version: 1\nparallel: 5\nmodels:\n  codex:\n    default: x\n');
+  assert.match(next(root).reason, /policy\.yaml 在執行中被修改/);
+  for (const [y, re] of [['claude-code:\n    default: claude-opus-5', /只能用別名/], ['claude-code:\n    desing: opus', /沒有 Stage「desing」/], ['codex:\n    verification:\n      nope: x', /verification\.nope/], ['default: opus', /只能有 claude-code、codex/], ['codex: x', /default: <模型>/], ['codex:\n    default: 5', /名稱不正確/]]) {
+    write(root, P, `version: 1\nmodels:\n  ${y}\n`);
+    assert.throws(() => loadPolicy(root), re);
+  }
+});
+
+test('子代理模型：範本檔改 models 不影響雜湊，與沒有 models 的舊檔相同', t => {
+  const root = project(t), P = `${AP_DIR}/policy.yaml`, old = 'version: 1\nparallel: 2\n';
+  const hash = x => { write(root, P, x); return loadPolicy(root).hash; };
+  assert.equal(hash(old + 'models:\n  codex:\n    default: x\n'), hash(old));
+  assert.equal(hash(POLICY_TEMPLATE.replace('models: {}', 'models:\n  claude-code:\n    default: sonnet')), hash(POLICY_TEMPLATE.replace('models: {}', 'models:\n  codex:\n    design: y')));
+  assert.notEqual(hash(POLICY_TEMPLATE), hash(POLICY_TEMPLATE.replace('parallel: 3', 'parallel: 4')));
+  write(root, P, old); start(root, {goal: 'g', modules: ['alpha']});
+  undispatch(root, [], '沒有工具');
+  setExecution(root, 'inline', '王');
+  write(root, P, old + 'models:\n  claude-code:\n    default: opus\n');
+  assert.deepEqual(handoff(root, 'T-001').models, {});   // 同一個 session 執行時沒有子代理可指定
 });
