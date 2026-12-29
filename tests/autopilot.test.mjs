@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {nextInteractive, questions, answer as reply, undispatch, setExecution, start, next, handoff, decide, record, packet, applyReview, status, setYamlScalar, loadPolicy, parseReport, REPORT_MARKER, AP_DIR, POLICY_TEMPLATE, PIPELINE}
+import {constraint, nextInteractive, questions, answer as reply, undispatch, setExecution, start, next, handoff, decide, record, packet, applyReview, status, setYamlScalar, loadPolicy, parseReport, REPORT_MARKER, AP_DIR, POLICY_TEMPLATE, PIPELINE}
   from '../skills/adf-project-install/scripts/autopilot.mjs';
 import {decisionChecks, parseDecisions, appendDecision, nextDecisionId, P_CODES, DEC_FIELDS} from '../skills/adf-project-install/scripts/decisions.mjs';
 import {POSITIONS, runHooks, recordHook} from '../skills/adf-project-install/scripts/hooks.mjs';
@@ -741,4 +741,104 @@ test('record：必要 Hook 沒有這次有效的通過紀錄時判失敗；等�
   // 退回後指令型 Hook 要重新執行，不能沿用前一次的 PASS
   handoff(root, 'T-005');
   assert.match(finish(root, 'T-005', LIVE).failure, /HK-CMD-01（after:development\.backend，這次派工後沒有重新執行）/);
+});
+
+test('使用者約定：存在 plan.json，寫入之後每份交接檔；DISPATCH 只給調度者；可移除', t => {
+  const root = project(t, {alpha: {}, beta: {}});
+  assert.throws(() => start(root, {goal: 'g', modules: ['alpha'], constraints: [' ']}), /不可空白/);
+  start(root, {goal: 'g', modules: ['alpha', 'beta'], constraints: ['不要讀\n docs/x.md']});
+  const doc = id => read(root, `${AP_DIR}/runs/${plan(root).run}/handoff/${id}.md`);
+  handoff(root, 'T-001');
+  assert.match(doc('T-001'), /## 使用者約定[\s\S]*- C-1：不要讀 docs\/x\.md[\s\S]*約定不等於 Human 核准/);
+  const add = constraint(root, {action: 'add', value: '不要 commit'});
+  assert.deepEqual([add.changed.id, add.not_applied_to], ['C-2', ['T-001']]);
+  assert.equal(constraint(root, {action: 'add', value: '不要 commit'}).constraints.length, 2);   // 重複不新增
+  assert.deepEqual(constraint(root, {action: 'add', value: '核准後 commit', scope: 'dispatch'}).not_applied_to, []);
+  assert.throws(() => constraint(root, {action: 'add', value: 'x', scope: 'all'}), /--scope/);
+  assert.throws(() => constraint(root, {action: 'remove', value: 'C-9'}), /沒有約定 C-9/);
+  constraint(root, {action: 'remove', value: 'C-1'});
+  handoff(root, 'T-005');
+  assert.match(doc('T-005'), /C-2：不要 commit/);
+  assert.doesNotMatch(doc('T-005'), /docs\/x\.md|核准後 commit/);
+  assert.deepEqual(status(root).constraints.map(c => c.id), ['C-2', 'C-3']);
+  assert.match(status(root).progress_text, /使用者約定：2 條/);
+  assert.equal(finish(root, 'T-005', LIVE).status, 'PROVISIONAL');                              // 回報仍可解析
+});
+
+test('使用者約定：沒有約定與舊版 plan.json 時交接檔不變、不出錯', t => {
+  const root = project(t);
+  start(root, {goal: 'g', modules: ['alpha']});
+  const f = path.join(root, AP_DIR, 'runs', plan(root).run, 'plan.json'), old = plan(root);
+  delete old.constraints;
+  fs.writeFileSync(f, JSON.stringify(old));
+  assert.deepEqual([status(root).constraints, constraint(root).constraints], [[], []]);
+  handoff(root, 'T-001');
+  assert.doesNotMatch(read(root, `${AP_DIR}/runs/${old.run}/handoff/T-001.md`), /使用者約定/);
+  assert.equal(constraint(root, {action: 'add', value: 'x'}).changed.id, 'C-1');
+});
+
+const every = (root, n) => write(root, `${AP_DIR}/policy.yaml`, POLICY_TEMPLATE.replace('checkpoint_every: 6', `checkpoint_every: ${n}`));
+const round = (root, id) => { handoff(root, id); finish(root, id, LIVE); };
+
+test('交接點：累積派工達次數且沒有執行中的任務時提醒一次，之後重新累計；0 不提醒', t => {
+  const root = project(t);
+  every(root, 2);
+  start(root, {goal: 'g', modules: ['alpha']});
+  round(root, 'T-001');
+  assert.equal(nextInteractive(root).checkpoint, undefined);
+  reply(root, ['T-001'], 'APPROVE');
+  round(root, 'T-002');
+  const n = nextInteractive(root);
+  assert.deepEqual([n.action, n.questions], ['ASK', 1]);
+  assert.match(n.checkpoint, /adf-coordinator/);
+  assert.equal(nextInteractive(root).checkpoint, undefined);
+  assert.equal(questions(root).question.task, 'T-002');                                          // 清空後題目仍在
+  const off = project(t);
+  every(off, 0);
+  start(off, {goal: 'g', modules: ['alpha']});
+  round(off, 'T-001');
+  assert.equal(nextInteractive(off).checkpoint, undefined);
+});
+
+test('交接點：有任務執行中不提醒；一直沒有空檔時先不派新任務；退回的派工不計', t => {
+  const root = project(t, {alpha: {}, beta: {}});
+  every(root, 1);
+  start(root, {goal: 'g', modules: ['alpha', 'beta']});
+  handoff(root, 'T-005');
+  handoff(root, 'T-001');
+  undispatch(root, ['T-001'], 'x');
+  setExecution(root, 'agent');
+  let n = nextInteractive(root);
+  assert.deepEqual([n.action, n.tasks.map(x => x.id), n.checkpoint], ['DISPATCH', ['T-001'], undefined]);
+  round(root, 'T-001');
+  reply(root, ['T-001'], 'APPROVE');
+  n = nextInteractive(root);
+  assert.deepEqual([n.action, n.tasks, n.checkpoint], ['WAIT', [], undefined]);
+  assert.match(n.reason, /先交接/);
+  finish(root, 'T-005', LIVE);
+  n = nextInteractive(root);
+  assert.deepEqual([n.action, n.tasks.map(x => x.id)], ['DISPATCH', ['T-002']]);
+  assert.match(n.checkpoint, /清空對話/);
+});
+
+test('交接點：審查包回傳提醒；清空後重跑 packet 不會蓋掉已填寫的回覆', t => {
+  const root = project(t);
+  start(root, {goal: 'g', modules: ['alpha']});
+  handoff(root, 'T-001'); finish(root, 'T-001');
+  const r = packet(root), p = path.join(root, r.packet);
+  assert.match(r.checkpoint, /adf-autopilot/);
+  packet(root);                                                                                  // 沒有填寫時可以重新產生
+  fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace('  T-001:', '  T-001: APPROVE'));
+  assert.throws(() => packet(root), /已有填寫的回覆/);
+  assert.equal(applyReview(root).applied.length, 1);
+});
+
+test('CLI：constraint 與 start --constraint', t => {
+  const root = project(t);
+  const run = (...a) => { const r = spawnSync(process.execPath, [cli, ...a, '--json'], {encoding: 'utf8', windowsHide: true}); return [r.status, r.stdout ? JSON.parse(r.stdout) : r.stderr]; };
+  run('start', root, '--goal', 'g', '--module', 'alpha', '--constraint', 'a', '--constraint', 'b');
+  assert.equal(run('constraint', root, 'add', 'c', '--scope', 'dispatch')[1].changed.id, 'C-3');
+  run('constraint', root, 'remove', 'C-1');
+  assert.deepEqual(run('constraint', root)[1].constraints.map(c => [c.scope, c.text]), [['TASK', 'b'], ['DISPATCH', 'c']]);
+  assert.equal(run('constraint', root, 'edit', 'x')[0], 2);
 });

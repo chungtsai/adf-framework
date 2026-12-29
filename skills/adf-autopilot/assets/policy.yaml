@@ -16,6 +16,8 @@ parallel: 3
 retry: 2
 # 已完成超過幾個任務時，progress.md 把已完成任務合併成一行
 compact_every: 5
+# 統籌累積派工幾次後，在沒有執行中的任務時提醒清空對話再續跑（0：不提醒）；自動駕駛在產生審查包時提醒
+checkpoint_every: 6
 # 成立時立刻停下：D4（不可回復的動作）
 stop_on:
   - D4

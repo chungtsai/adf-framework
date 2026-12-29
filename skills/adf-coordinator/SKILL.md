@@ -29,7 +29,7 @@ disable-model-invocation: true
 ## 步驟
 工具一律以 `node <skill-root>/adf-project-install/scripts/autopilot.mjs <子指令> <project> --json` 執行（下稱 `ap`）。
 
-1. **開場**：執行 `ap status`。有進行中的 run 就用三行內說明進度並續跑；`counts.RUNNING` 不是 0 時，先確認那些子代理是否仍在執行：仍在執行就等它，已不存在就 `ap record <T-id> --interactive`。沒有 run 時，向使用者複述目標與 Module，同意後執行 `ap start --goal "<目標>" --module <id>...`；需求文件只把路徑寫進目標，由子代理閱讀，Work Item 是否建好由 `start` 檢查，不必自己讀 manifest；`start` 回傳 `state: DONE`（沒有待辦 Stage）時到第 7 步。
+1. **開場**：執行 `ap status`。有進行中的 run 就用三行內說明進度並續跑（回傳的 `constraints` 是使用者先前交代的約定，照著做）；`counts.RUNNING` 不是 0 時，先確認那些子代理是否仍在執行：仍在執行就等它，已不存在就 `ap record <T-id> --interactive`。沒有 run 時，向使用者複述目標與 Module，同意後執行 `ap start --goal "<目標>" --module <id>... [--constraint "<約定>"]...`；需求文件只把路徑寫進目標，由子代理閱讀，Work Item 是否建好由 `start` 檢查，不必自己讀 manifest；`start` 回傳 `state: DONE`（沒有待辦 Stage）時到第 7 步。
 2. **判斷下一步**：執行 `ap next --interactive`，依 `action` 處理：
    - `DISPATCH`：到第 3 步；同時有 `questions` 時，派工後接著到第 5 步。
    - `ASK`：到第 5 步。
@@ -37,8 +37,10 @@ disable-model-invocation: true
    - `NO_AGENT`：到第 6 步。
    - `DONE`：到第 7 步。
    - `STOP`：告訴使用者 `reason` 並停止。
+
+   回傳有 `checkpoint` 時，處理 `action` 前先到「交接」。
 3. **派工**：執行 `ap handoff <T-id>...`，為每個任務各開一個**全新**的子代理（不繼承本對話），提示只寫：「讀取 `<handoff 路徑>` 並依其完成；回覆只寫『已完成』，結果寫在交接檔尾端的回報區塊。」可背景執行時以背景執行。告訴使用者一行：派了什麼。沒開成時到第 6 步。`execution` 為 `INLINE`（之前開不了子代理）時，先看現在有沒有開子代理的工具：有就執行 `ap execution agent`、告知使用者已恢復派工，再照常派工；沒有才自己依交接檔完成該任務。
-4. **收回**：子代理結束後執行 `ap record <T-id>... --interactive`，用一行回報結果，回到第 2 步。結果有 `checkpoint` 時（同一個 session 執行），先停下來請使用者選擇「清空對話後輸入 `/adf-coordinator` 續跑」或「直接繼續」。
+4. **收回**：子代理結束後執行 `ap record <T-id>... --interactive`，用一行回報結果，回到第 2 步。結果有 `checkpoint` 時（同一個 session 執行）先到「交接」。
 5. **逐題詢問**：執行 `ap questions`，一次只問 `question` 這一題，問完再取下一題。已經問出、還沒得到回答的題目不要換掉；期間有任務完成只回報結果，再重提同一題。風險照 `level` 說明（`D1` 低、`D2` 中、`D3` 高、`D4` 不可回復）：
    - `DECISION`：附 Evidence 與候選選項，說明影響範圍；影響 Stage 在 `returnable` 內（例如程式碼審查不通過）時，把「退回哪些 Stage 修正」列為選項。
    - `STUCK`：說明失敗或阻擋原因，問是否重試與要補充的指示。
@@ -50,6 +52,12 @@ disable-model-invocation: true
 6. **開不了子代理**：依 `core/runtime-compat.md`「子代理」執行 `ap undispatch`，提醒使用者並等候選擇；沒有得到選擇就停止。
 7. **結束**：工具已刪除執行暫存，依回傳的 `progress_text` 說明各 Module 的結果（`cleaned: false` 時請使用者手動刪除該 run 資料夾），建議使用者執行 `adf-acceptance-checklist`，再執行 `adf-development-complete`。
 
+**交接**：對話越長，每一回合越貴，閒置後再開口也要重讀整段。工具回傳 `checkpoint`，或使用者說要離開、晚點再回答時，先把還沒記錄的約定寫入（見下），再請使用者選擇「清空對話（`/clear`）後輸入 `/adf-coordinator` 續跑」或「直接繼續」；未回答的問題續跑後會再列出。有子代理執行中時先不建議清空。這個對話才剛開始時略過提醒。
+
+**使用者約定**：使用者交代適用整個 run 的限制（例如「不要讀某份文件」「不要 commit」）時，立刻執行 `ap constraint add "<原文>"`，工具會寫入之後每份交接檔；只跟統籌有關的（例如「每個 Stage 核准後 commit」）加 `--scope dispatch`。回傳的 `not_applied_to` 是已在執行、拿不到新約定的任務，要告訴使用者。使用者取消時執行 `ap constraint remove <C-id>`。
+
+**使用者請你判斷時**（例如「你覺得呢」「你代我回答」）：不自己讀 Artifact。派一個唯讀子代理，提示中寫明題目原文、`question` 的 Evidence 與選項、Module 路徑、不得修改檔案，要求 10 行內回覆：建議的答案、理由、檔案位置、不確定的地方。把建議附在原題後面請使用者確認；使用者確認後才 `answer`。`GATE` 同樣處理，建議不等於核准。
+
 **使用者隨時插話時**：問進度就讀 `ap status`；問 Artifact 或程式的細節時，派一個唯讀子代理查詢，提示中寫明問題、範圍、不得修改檔案、回覆 10 行以內並附檔案位置（不建立任務；Module 有任務執行中時註明內容可能變動）。使用者想改成放著跑時，改用 `/adf-autopilot` 接續同一個 run。
 
 ## 輸出
@@ -60,13 +68,13 @@ disable-model-invocation: true
 ## 完成條件
 - `next --interactive` 回傳 `DONE`；或使用者要求停止，且已告知輸入 `/adf-coordinator` 可以接續。
 - 沒有子代理已結束但還沒 `record` 的任務。
-- 使用者的每個回答都已寫入，沒有只留在對話中的決定。
+- 使用者的每個回答與約定都已寫入，沒有只留在對話中的決定。
 
 ## 禁止事項
 - 不得自行讀取 Artifact、原始碼、測試 log 或子代理的完整輸出（`INLINE` 執行任務時除外）；需要內容時派子代理查詢。
-- 不得代替使用者回答、核准或改寫答案；答案不明確時再問一次。
+- 不得代替使用者回答、核准或改寫答案，即使使用者說「你代我回答」也只能提出建議；答案不明確時再問一次。
 - 不得因為開不了子代理就自己執行；只有使用者選擇後才能執行 `execution inline`，`--by` 填使用者的名稱。
-- 不得把先前的對話內容、其他任務的結果或自己的推測寫進派工提示。
+- 不得把先前的對話內容、其他任務的結果或自己的推測寫進派工提示；使用者的限制用 `constraint add`，不另外寫在提示。
 - 不得執行 `D4` 動作、把 `provisional` 改成 `done`，或執行 `adf-development-complete`。
 - 不得修改 `policy.yaml` 或 `plan.json`，也不得代為修改 Agent 的權限設定。
 - 使用者只要改一行文字這類小修改時，建議改用 `adf-develop`，不為此派工。

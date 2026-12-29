@@ -887,13 +887,14 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 
 | 子指令 | 作用 |
 |---|---|
-| `start --goal <目標> --module <id>...` | 依各 Module manifest 未完成的 Stage（`done`、`passed`、`not_applicable` 以外）建立任務，一個任務＝一個 Module 的一個 Stage＝一支 Skill；同 Module 的任務依 Stage 順序相依。驗收（`verification.acceptance`）與結案由 Human 執行，不建任務。同時只能有一個進行中的 run。 |
-| `status` | 進行中 run 的狀態與 `progress.md` 內容；沒有時 `run: null`（舊版留下已完成的 run 時顯示最近一次）。 |
+| `start --goal <目標> --module <id>... [--constraint <約定>]...` | 依各 Module manifest 未完成的 Stage（`done`、`passed`、`not_applicable` 以外）建立任務，一個任務＝一個 Module 的一個 Stage＝一支 Skill；同 Module 的任務依 Stage 順序相依。驗收（`verification.acceptance`）與結案由 Human 執行，不建任務。同時只能有一個進行中的 run。 |
+| `constraint [add <內容> [--scope task\|dispatch] \| remove <C-id>]` | 列出、新增或移除使用者約定（見下方「使用者約定」）。 |
+| `status` | 進行中 run 的狀態、`progress.md` 內容與使用者約定；沒有時 `run: null`（舊版留下已完成的 run 時顯示最近一次）。 |
 | `next` | 可執行的任務：相依都已 `DONE`／`PROVISIONAL`、上游先行任務數不超過 `provisional_depth`、同一個 Module 沒有執行中的任務，最多 `parallel` 個。沒有可執行任務、有 `D4`／`BLOCKED`、`policy.yaml` 被修改或等待審查時 `stop: true`（exit 3）。 |
 | `handoff <T-id>` | 產生交接檔 `handoff/<T-id>.md`（目標、Preflight、輸入檔、決策規則、限制、完成標準、回報區塊），記錄開始時 `module-check` 的 ERROR 數，任務改 `RUNNING`。Preflight 依 8.2 的階段對照列出本 Stage 適用的 Hook 與導引插入點，沒有時才標示可略過。不符合 `next` 的條件時拒絕。 |
 | `decide --task --level --question --decision --evidence --stages [--options --ids --category --conflict --changes-behavior]` | 依 14.2 分級與升級後寫入一列 `DEC-*`，回傳 `AUTO` 或 `DEFERRED` 與給子代理的指示；`D4` 時 exit 3。 |
 | `record <T-id>` | 解析交接檔尾端的回報（`result: DONE|BLOCKED|FAILED`、`needs_approval`、`changed`、`blocked_reason`、`note`）。回報格式錯誤、`DONE` 但 manifest 未完成、`module-check` 的 ERROR 比開始時多，或本 Stage 的必要 Hook 沒有有效通過紀錄（見下方「必要 Hook」）都算失敗一次，達 `retry` 次後 `FAILED`。成功時：有 `DEFERRED` 決策 → `DEFERRED`；Human Gate（或回報 `needs_approval: true`，或本 Stage 產出的列仍為 `DRAFT`，例如測試案例）或上游先行 → `PROVISIONAL`（manifest 改 `provisional`）；其他 → `DONE`。 |
-| `packet` | 產生 `review-packet.md`：1 必須先處理（`BLOCKED`、`FAILED`、`D4`）、2 等待決定的問題（`DEFERRED`）、3 待核准 Gate（依 Stage 順序）、4 `D2` 決策、5 `D1` 決策，文末 `answers` YAML 區塊。run 改為 `WAITING_REVIEW`。 |
+| `packet` | 產生 `review-packet.md`：1 必須先處理（`BLOCKED`、`FAILED`、`D4`）、2 等待決定的問題（`DEFERRED`）、3 待核准 Gate（依 Stage 順序）、4 `D2` 決策、5 `D1` 決策，文末 `answers` YAML 區塊。run 改為 `WAITING_REVIEW`，並回傳 `checkpoint`（見下方「交接點」）。已有填寫的回覆時拒絕重新產生，須先 `apply-review`。 |
 | `apply-review` | 套用 `answers`：Gate `APPROVE`（上游需已核准，依順序處理，非 Gate 的先行任務隨上游一併完成）或 `CHANGES: <說明>`（該任務與下游改回待辦，manifest 改 `pending`）；決策 `ACCEPT`、`OVERRIDE: <新決定>`（從決策任務與影響 Stage 中最早者起重做，類別加入 `learned_overrides`）；`DEFERRED` 決策填答案即由 Human 決定；`D1_ALL: ACCEPT`；`BLOCKED`／`FAILED` 任務 `RETRY[: 指示]`；要由前面 Stage 修正時用 `RETURN`（見下方「退回前面的 Stage」）。套用後審查包改名為 `review-packet-<時間>.applied.md`。 |
 
 `answers` 的決策代號：run 只有一個 Module 時為 `DEC-001`；有多個 Module 時加上任務編號，寫成 `T-011_DEC-001`，因為 `DEC-*` 只在 Module 內唯一。只寫 `DEC-001` 而有多個 Module 符合時不套用，並列出可用的代號。
@@ -905,6 +906,23 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 **核准寫回**（v5.19.0 起）：Human 對 Gate 回覆 `APPROVE` 時，工具把該 Stage 與更早 Stage 的產出中 `Status` 為 `DRAFT` 的列改為 `APPROVED`，並把 `review.status` 由 `READY_FOR_REVIEW` 改為 `APPROVED`（仍有未解決問題時不改；`review.approval` 由 Human 另行處理）。範圍：`spec/requirements.md`（`analysis`）、`spec/rules.md`（`specification`）、`design/design.md`（`design`）、`verification/functional-scenarios.md` 與 `verification/test-cases.md`（`verification.test_generation`）。`REVIEW_REQUIRED`、`UNKNOWN`、`CONFLICT` 不改，須先處理。核准前由 `questions` 的 `approves` 或審查包列出會改的列。子代理不得自行標 `APPROVED`；唯一例外是決定者為 `HUMAN` 的 `DEC-*` 已明確核准該列。
 
 **退回前面的 Stage**（v5.19.0 起）：Human 對 `DEFERRED` 決策、`BLOCKED`／`FAILED` 任務或待核准 Gate 回覆 `RETURN <Stage>[, <Stage>]: <指示>`（例如 `RETURN development.backend, development.frontend: 修正 CR-1、CR-2`）。只能退回同一個 Module 在這次 run 中更早的 Stage；從最早的一個起全部重做，指示寫入每個被點名任務的交接檔。決策記為 `CONFIRMED`，決定寫「退回 <Stage>：<指示>」，不加入 `learned_overrides`。格式錯誤時不套用。一般文字的答案只會讓提問的任務自己重做。
+
+**使用者約定**：使用者在對話中交代、適用整個 run 的限制，記在 `plan.json` 的 `constraints`（`C-*`），清空對話後仍有效，隨 run 結束刪除；需要長期保留的限制應寫進 `standards/`。
+
+| 範圍 | 用途 |
+|---|---|
+| `TASK`（預設） | 寫入之後產生的每份交接檔，例如「不要讀 `docs/x.md`」。新增時正在執行的任務拿不到，列在 `not_applied_to` |
+| `DISPATCH` | 只給調度者，不寫入交接檔，例如「每個 Stage 核准後 commit」 |
+
+約定只記錄使用者原文，只能讓限制更嚴格：與 `core/invariants.md`、Skill 禁止事項或已核准規範衝突時以後者為準，也不能當作 Human 核准。
+
+**交接點**：對話越長，每一回合重讀的內容越多，因此在適當時機以 `checkpoint` 提醒使用者清空對話再續跑。只是提醒，使用者可以選擇直接繼續。
+
+| 時機 | 處理 |
+|---|---|
+| 自動駕駛 `packet` | 回傳 `checkpoint`：等待審查通常會閒置很久，看完審查包再以新對話續跑 |
+| 統籌 `next --interactive` | 累積派工達 `policy.yaml` 的 `checkpoint_every`（預設 6，`0` 不提醒）且沒有執行中的任務時回傳一次，之後重新累計。多個 Module 並行而一直沒有空檔時，達兩倍次數後先不派新任務，等執行中的任務結束 |
+| 同一個 session 執行（`INLINE`） | 每次 `record` 都回傳（14.7） |
 
 **必要 Hook**（v5.19.0 起）：回報 `DONE` 時，本 Stage 對應的 `before:`／`after:` 必要 Hook 都要有有效的 `PASS`、`WAIVED` 或 `NOT_APPLICABLE`。指令型必須在這次派工後執行過；流程型可沿用派工前的結果，但之後程式不得變更（8.4）。`after:development` 等前後端都完成才檢查。任務有 `DEFERRED` 決策時不檢查，重新派發後再檢查。
 
@@ -925,13 +943,15 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 
 | 子指令 | 作用 |
 |---|---|
-| `next --interactive` | 回傳 `action`：`DISPATCH`（可派工，可同時有待回答的問題）、`ASK`、`WAIT`、`DONE`、`NO_AGENT`、`STOP`（後兩者 exit 3）。有問題、阻擋、失敗或待核准 Gate 的 Module 不派工，其他 Module 繼續；`D4` 只停該 Module。接手尚未填寫的審查包時，將它改名為 `review-packet-<時間>.superseded.md`；已填寫的必須先 `apply-review`。 |
+| `next --interactive` | 回傳 `action`：`DISPATCH`（可派工，可同時有待回答的問題）、`ASK`、`WAIT`、`DONE`、`NO_AGENT`、`STOP`（後兩者 exit 3）。有問題、阻擋、失敗或待核准 Gate 的 Module 不派工，其他 Module 繼續；`D4` 只停該 Module。接手尚未填寫的審查包時，將它改名為 `review-packet-<時間>.superseded.md`；已填寫的必須先 `apply-review`。達到交接點時附 `checkpoint`（14.6「交接點」）。 |
 | `record <T-id> --interactive` | 與 `record` 相同，但不判斷整個 run 是否停止（由 `next --interactive` 判斷）。 |
 | `questions` | 下一個要問的項目（唯讀）。順序：`DECISION`（`DEFERRED`，`D4` 先於 `D3`）、`STUCK`（`BLOCKED`／`FAILED`）、`CONFIRM`（`D2`）、`CONFIRM_BATCH`（`D1`）、`GATE`。`D1`／`D2` 等到該 Module 要核准 Gate 或沒有待辦任務時才問。`waiting` 是該 Module 仍有任務執行中、暫時不能回答的項目數。`GATE` 附 `unresolved`：該任務修改的 Module 文件中仍有 `UNKNOWN`／`REVIEW_REQUIRED`／`CONFLICT` 的位置（最多列 8 處），以及 `approves`：核准後會由 `DRAFT` 改為 `APPROVED` 的列。`DECISION`、`STUCK`、`GATE` 附 `returnable`：可以退回的 Stage。 |
 | `answer <代號>... --value <答案>` | 寫入 Human 的一個回答，規則與 `apply-review` 相同。一次一項，只有同一個 Module 的 `D1` 可以整批 `ACCEPT`；該 Module 有執行中的任務時拒絕，避免與子代理同時修改。 |
 | `undispatch [T-id]... --reason <原因>` | 子代理沒有開成：任務退回待辦、不算失敗，run 改為 `NO_AGENT`，在使用者選擇前不能派工。已有回報的任務拒絕退回。 |
 | `execution agent` | 恢復派工（再試一次）。 |
 | `execution inline --by <使用者>` | 使用者同意在同一個 session 執行（`plan.json` 的 `execution: INLINE`），只能在 `NO_AGENT` 且沒有執行中的任務時使用。之後一次一個任務，`next` 回傳 `execution_hint` 提醒先確認能否恢復派工，`record` 回傳 `checkpoint` 要求先停下來詢問；審查包與 Gate 標示未隔離執行的任務。 |
+
+使用者請統籌判斷或代為回答時，由唯讀子代理閱讀後提出 10 行內的建議，仍由使用者確認後才 `answer`；統籌不自行讀 Artifact，建議也不等於核准。
 
 開不了子代理時的判斷、提醒內容與選項見 `core/runtime-compat.md`「子代理」。
 
