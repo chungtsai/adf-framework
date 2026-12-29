@@ -907,7 +907,7 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 
 **退回前面的 Stage**（v5.19.0 起）：Human 對 `DEFERRED` 決策、`BLOCKED`／`FAILED` 任務或待核准 Gate 回覆 `RETURN <Stage>[, <Stage>]: <指示>`（例如 `RETURN development.backend, development.frontend: 修正 CR-1、CR-2`）。只能退回同一個 Module 在這次 run 中更早的 Stage；從最早的一個起全部重做，指示寫入每個被點名任務的交接檔。決策記為 `CONFIRMED`，決定寫「退回 <Stage>：<指示>」，不加入 `learned_overrides`。格式錯誤時不套用。一般文字的答案只會讓提問的任務自己重做。
 
-**使用者約定**：使用者在對話中交代、適用整個 run 的限制，記在 `plan.json` 的 `constraints`（`C-*`），清空對話後仍有效，隨 run 結束刪除；需要長期保留的限制應寫進 `standards/`。
+**使用者約定**（v5.20.0 起）：使用者在對話中交代、適用整個 run 的限制，記在 `plan.json` 的 `constraints`（`C-*`），清空對話後仍有效，隨 run 結束刪除；需要長期保留的限制應寫進 `standards/`。
 
 | 範圍 | 用途 |
 |---|---|
@@ -916,7 +916,7 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 
 約定只記錄使用者原文，只能讓限制更嚴格：與 `core/invariants.md`、Skill 禁止事項或已核准規範衝突時以後者為準，也不能當作 Human 核准。
 
-**交接點**：對話越長，每一回合重讀的內容越多，因此在適當時機以 `checkpoint` 提醒使用者清空對話再續跑。只是提醒，使用者可以選擇直接繼續。
+**交接點**（v5.20.0 起）：對話越長，每一回合重讀的內容越多，因此在適當時機以 `checkpoint` 提醒使用者清空對話再續跑。只是提醒，使用者可以選擇直接繼續。
 
 | 時機 | 處理 |
 |---|---|
@@ -951,7 +951,7 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 | `execution agent` | 恢復派工（再試一次）。 |
 | `execution inline --by <使用者>` | 使用者同意在同一個 session 執行（`plan.json` 的 `execution: INLINE`），只能在 `NO_AGENT` 且沒有執行中的任務時使用。之後一次一個任務，`next` 回傳 `execution_hint` 提醒先確認能否恢復派工，`record` 回傳 `checkpoint` 要求先停下來詢問；審查包與 Gate 標示未隔離執行的任務。 |
 
-**合併提問**：
+**合併提問**（v5.20.0 起）：
 
 | 種類 | 分組 | 回答 |
 |---|---|---|
