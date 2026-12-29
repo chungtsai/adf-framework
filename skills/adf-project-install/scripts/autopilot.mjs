@@ -604,7 +604,7 @@ ${REPORT_MARKER}
 result:            # DONE | BLOCKED | FAILED
 needs_approval:    # true：本 Stage 需要 Human 核准（例如 Standards 有衝突、Expected 不確定）；其他留空
 changed: []        # 修改的檔案（相對專案根目錄）
-blocked_reason:    # BLOCKED／FAILED 時的原因與需要的決定
+blocked_reason:    # BLOCKED／FAILED 時的原因與需要的決定；多行時寫 |，內容從下一行起縮排 2 個空白
 note:              # 一句話摘要（≤ 80 字）
 \`\`\`
 `;
@@ -660,7 +660,7 @@ function decideTask(project, a) {
 export function parseReport(text) {
   const at = String(text ?? '').lastIndexOf(REPORT_MARKER);
   if (at < 0) return {error: '交接檔沒有回報標記'};
-  const m = text.slice(at).match(/```ya?ml\s*\n([\s\S]*?)```/);
+  const m = text.slice(at).match(/^```ya?ml\s*\n([\s\S]*?)^```/m);
   if (!m) return {error: '回報標記後沒有 YAML 區塊'};
   let y;
   try { y = parseYaml(m[1]) || {}; } catch (e) { return {error: `回報 YAML 無法解析：${e.message}`}; }
@@ -747,7 +747,7 @@ export function renderProgress(project, plan, ctx = {}) {
   lines.push('| 任務 | Module | Stage | 狀態 | 摘要 |', '|---|---|---|---|---|');
   if (done.length > compact) lines.push(`| ${done[0].id}～${done.at(-1).id} | — | — | 完成 ${done.length} 個 | 細節見 plan.json |`);
   const max = 25;
-  for (const t of rows.slice(0, max)) lines.push(`| ${t.id} | ${t.module} | ${t.stage} | ${STATUS_LABEL[t.status]}${t.attempts ? `（失敗 ${t.attempts} 次）` : ''} | ${String(t.note || t.summary || '').replace(/\|/g, '\\|').slice(0, 60)} |`);
+  for (const t of rows.slice(0, max)) lines.push(`| ${t.id} | ${t.module} | ${t.stage} | ${STATUS_LABEL[t.status]}${t.attempts ? `（失敗 ${t.attempts} 次）` : ''} | ${String(t.note || t.summary || '').replace(/\s+/g, ' ').replace(/\|/g, '\\|').slice(0, 60)} |`);
   if (rows.length > max) lines.push(`| … | | | 另有 ${rows.length - max} 個 | |`);
   lines.push('', `- 決策：AUTO ${count(d => d.status === 'AUTO')}（D1 ${count(d => d.status === 'AUTO' && d.level === 'D1')}、D2 ${count(d => d.status === 'AUTO' && d.level === 'D2')}）、DEFERRED ${count(d => d.status === 'DEFERRED')}、CONFIRMED ${count(d => d.status === 'CONFIRMED')}、OVERRIDDEN ${count(d => d.status === 'OVERRIDDEN')}`);
   lines.push(`- 待核准 Gate：${plan.tasks.filter(t => t.status === 'PROVISIONAL' && t.gate).length}`);

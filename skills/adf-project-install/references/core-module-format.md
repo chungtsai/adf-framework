@@ -92,7 +92,7 @@
 
 ## 5. `manifest.yaml` 規格
 
-- YAML 子集：縮排固定 2 空白（不用 Tab），支援巢狀 mapping、單行 `{...}`、區塊與單行清單、純量與區塊多行字串（`|`/`>`/`|-`/`>-`）、`#` 註解；不支援 anchor/alias（`&`/`*`）與多文件（`---`）。
+- YAML 子集：縮排固定 2 空白（不用 Tab），支援巢狀 mapping、單行 `{...}`、區塊與單行清單、純量與區塊多行字串（`|`/`>`/`|-`/`>-`，內容比欄位多縮排即可，不受 2 空白與 Tab 限制）、`#` 註解；不支援 anchor/alias（`&`/`*`）與多文件（`---`）。
 - 檢查項目：`M-01` 欄位完整性（比對 `template/manifest.yaml`，缺 5.5.0 欄位降為 `INFO`）、`M-02` `CHANGE_ME`、`M-03` Work Type／Intent／Origin、`M-04` `RETROFIT_VERIFY`/`BASELINE_ADOPTION` 組合、`M-05` 狀態值、`M-06` 問題數加總、`M-07` 核准狀態矛盾、`M-08` `changes` 重複 ID、`M-09` `base_ref` 建立後不得改寫（建立時為 `null` 導入 git 後補一次允許）。
 
 ## 6. 檢查代碼、覆蓋率與結案預檢

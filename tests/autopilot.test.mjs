@@ -954,3 +954,25 @@ test('晚點再回答：--skip 取得其他 Module 的題目，不改變狀態�
   const r = spawnSync(process.execPath, [cli, 'questions', root, '--skip', 'T-001_DEC-001', '--skip', 'T-001_DEC-002', '--json'], {encoding: 'utf8', windowsHide: true});
   assert.deepEqual([JSON.parse(r.stdout).question, questions(root).question.keys.length], [null, 2]);
 });
+
+test('回報：多行原因的內容不受縮排與 --- 限制，BLOCKED 不會變成失敗；進度表維持一行', t => {
+  const root = project(t);
+  start(root, {goal: 'g', modules: ['alpha']});
+  handoff(root, 'T-001');
+  const h = path.join(root, AP_DIR, 'runs', plan(root).run, 'handoff/T-001.md'), text = fs.readFileSync(h, 'utf8');
+  const reason = ['1) 指令被拒絕：', '   - BR-001（D1）# 不是註解', '', '---', '\t縮排', '  ```', '2) 待決定'];
+  fs.writeFileSync(h, text.slice(0, text.lastIndexOf(REPORT_MARKER)) + `${REPORT_MARKER}\n\`\`\`yaml\nresult: BLOCKED\nchanged:\n  - a.md\nblocked_reason: |\n${reason.map(l => (l ? `  ${l}` : l)).join('\n')}\nnote: 摘要\n\`\`\`\n`);
+  const r = record(root, 'T-001', LIVE.ctx);
+  assert.deepEqual([r.status, r.failure], ['BLOCKED', null]);
+  const t1 = plan(root).tasks[0];
+  assert.deepEqual([t1.attempts, t1.note, t1.summary, t1.changed], [0, reason.join('\n'), '摘要', ['a.md']]);
+  assert.match(status(root).progress_text, /\| T-001 \|.*1\) 指令被拒絕： - BR-001.* \|\n/);
+});
+
+test('parseYaml：區塊字串只放寬文字內容，之後的欄位照常解析，區塊外的檢查不變', () => {
+  assert.deepEqual(parseYaml('a:\n  b: |\n\n     x\n   y\n  c: 1 # 註解\nd: >\n   m\n\n   n\ne: 2\n'), {a: {b: '\nx\ny', c: 1}, d: 'm n', e: 2});
+  assert.deepEqual(parseYaml('list:\n  - k: |\n       x\n         z\n    v: 3\n  - w\n'), {list: [{k: 'x\n  z', v: 3}, 'w']});
+  assert.deepEqual(parseYaml('a: |\nb: 1\n'), {a: '', b: 1});
+  assert.throws(() => parseYaml('a: |\n  x\nb:\n   c: 1\n'), /第 4 行：縮排/);
+  assert.throws(() => parseYaml('a: |\n  x\nb:\n\tc: 1\n'), /Tab/);
+});
