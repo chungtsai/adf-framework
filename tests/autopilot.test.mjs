@@ -842,3 +842,98 @@ test('CLI：constraint 與 start --constraint', t => {
   assert.deepEqual(run('constraint', root)[1].constraints.map(c => [c.scope, c.text]), [['TASK', 'b'], ['DISPATCH', 'c']]);
   assert.equal(run('constraint', root, 'edit', 'x')[0], 2);
 });
+
+const D3 = (root, task, question, more = {}) => decide(root, {task, level: 'D3', question, evidence: 'x', stages: 'analysis', ...more});
+const D2 = (root, task, question) => decide(root, {task, level: 'D2', question, decision: 'a', options: 'b', evidence: 'x', stages: 'analysis'});
+const decRows = (root, m = 'alpha') => Object.fromEntries(parseDecisions(read(root, `modules/${m}/decisions/${m}.md`)).rows.map(r => [r.v.id, [r.v.status, r.v.decision]]));
+
+test('合併提問：同一個任務的 D3 最多 4 題一起列出，D4 單獨問，不同任務不合併', t => {
+  const root = project(t, {alpha: {}, beta: {}});
+  start(root, {goal: 'g', modules: ['alpha', 'beta']});
+  handoff(root, 'T-001'); handoff(root, 'T-005');
+  for (let i = 1; i <= 5; i++) D3(root, 'T-001', `q${i}`);
+  D3(root, 'T-001', '刪除', {level: 'D4'});
+  D3(root, 'T-005', 'b1');
+  finish(root, 'T-001', {result: 'BLOCKED', ...LIVE}); finish(root, 'T-005', LIVE);
+  let q = questions(root);
+  assert.deepEqual([q.question.level, q.question.items.length, q.remaining, q.waiting], ['D4', 1, 3, 0]);
+  reply(root, q.question.keys, '不刪除');
+  q = questions(root).question;
+  assert.deepEqual([q.kind, q.task, q.items.map(x => x.question)], ['DECISION', 'T-001', ['q1', 'q2', 'q3', 'q4']]);
+  assert.deepEqual(q.keys, q.items.map(x => x.key));
+  // 只答一部分：其他維持 DEFERRED，任務不重新派工；beta 的同號 DEC-001 不受影響
+  reply(root, [], undefined, [['T-001_DEC-001', '只限主管'], ['T-001_DEC-002', 'a=b']]);
+  assert.deepEqual([decRows(root)['DEC-001'], decRows(root)['DEC-002'], decRows(root)['DEC-003'][0]], [['CONFIRMED', '只限主管'], ['CONFIRMED', 'a=b'], 'DEFERRED']);
+  assert.equal(decRows(root, 'beta')['DEC-001'][0], 'DEFERRED');
+  assert.deepEqual(questions(root).question.items.map(x => x.question), ['q3', 'q4', 'q5']);
+  assert.throws(() => reply(root, [], undefined, [['T-001_DEC-003', 'x'], ['T-005_DEC-001', 'y']]), /同一個 Module/);
+  reply(root, [], undefined, ['003', '004', '005'].map(n => [`T-001_DEC-${n}`, `答${n}`]));
+  const t1 = plan(root).tasks[0];
+  assert.equal(t1.status, 'TODO');
+  for (const s of ['DEC-001＝只限主管', 'DEC-004＝答004', 'DEC-006＝不刪除']) assert.ok(t1.note.includes(s), s);
+});
+
+test('合併回答：任一項有錯就全部不寫入；高風險不能共用同一個答案', t => {
+  const root = project(t);
+  start(root, {goal: 'g', modules: ['alpha']});
+  handoff(root, 'T-001');
+  D3(root, 'T-001', 'q1'); D3(root, 'T-001', 'q2'); D2(root, 'T-001', 'q3');
+  D3(root, 'T-001', 'q4', {level: 'D4'});
+  finish(root, 'T-001', LIVE);
+  const files = () => ['decisions/alpha.md', 'manifest.yaml'].map(f => read(root, `modules/alpha/${f}`)).concat(JSON.stringify(plan(root)));
+  const before = files(), ok = ['DEC-001', '甲'];
+  assert.throws(() => reply(root, ['DEC-001', 'DEC-002'], 'ACCEPT'), /一次只能回答一項/);
+  assert.throws(() => reply(root, ['DEC-001', 'DEC-002'], '甲'), /一次只能回答一項/);
+  for (const [bad, why] of [[['DEC-002', 'ACCEPT'], /需要寫出決定的內容/], [['DEC-002', 'RETURN design: x'], /全部未套用.*DEC-002/], [['DEC-002', ' '], /不可空白/], [['DEC-001', '乙'], /重複回答/],
+    [['DEC-009', 'x'], /不在目前待回答/], [['DEC-004', '不執行'], /要單獨回答/]])
+    assert.throws(() => reply(root, [], undefined, [ok, bad]), why);
+  assert.throws(() => reply(root, ['DEC-001'], undefined), /--value/);
+  assert.deepEqual(files(), before);
+});
+
+test('合併確認：D2 可全部接受但改其中幾項，與 D1 分開列；Gate 不能一起回答', t => {
+  const root = project(t);
+  start(root, {goal: 'g', modules: ['alpha']});
+  handoff(root, 'T-001');
+  for (const q of ['q1', 'q2', 'q3']) D2(root, 'T-001', q);
+  decide(root, {task: 'T-001', level: 'D1', question: 'q4', decision: 'a', evidence: 'x', stages: 'analysis'});
+  finish(root, 'T-001', LIVE);
+  const q = questions(root);
+  assert.deepEqual([q.question.kind, q.question.keys, q.remaining], ['CONFIRM', ['DEC-001', 'DEC-002', 'DEC-003'], 2]);
+  assert.throws(() => reply(root, ['DEC-001'], 'ACCEPT', [['T-001', 'APPROVE']]), /T-001 要單獨回答/);
+  assert.throws(() => reply(root, ['DEC-001'], 'ACCEPT', [['DEC-002', '改成 b']]), /ACCEPT 或 OVERRIDE/);
+  reply(root, ['DEC-001', 'DEC-003'], 'ACCEPT', [['DEC-002', 'OVERRIDE: b']]);
+  assert.deepEqual([decRows(root)['DEC-001'][0], decRows(root)['DEC-002'], decRows(root)['DEC-003'][0], decRows(root)['DEC-004'][0]], ['CONFIRMED', ['OVERRIDDEN', 'b'], 'CONFIRMED', 'AUTO']);
+  assert.match(plan(root).tasks[0].note, /改為：b/);
+});
+
+test('合併回答：兩題退回同一個 Stage 時指示都保留，派工後不帶到下一次', t => {
+  const root = project(t, {alpha: {edits: DEV}});
+  start(root, {goal: 'g', modules: ['alpha']});
+  advance(root, 'T-006');
+  handoff(root, 'T-006');
+  D3(root, 'T-006', 'CR-1'); D3(root, 'T-006', 'CR-2');
+  finish(root, 'T-006', {result: 'BLOCKED', ...LIVE});
+  reply(root, [], undefined, [['DEC-001', 'RETURN development.backend: 修正甲'], ['DEC-002', 'RETURN design, development.backend: 修正乙']]);
+  const by = id => plan(root).tasks.find(x => x.id === id);
+  assert.match(by('T-005').note, /修正甲；.*修正乙/);
+  assert.match(by('T-004').note, /修正乙/);
+  assert.doesNotMatch(by('T-004').note, /修正甲/);
+  handoff(root, 'T-004'); finish(root, 'T-004', LIVE);
+  reply(root, ['T-004'], 'CHANGES: 補索引');
+  assert.equal(by('T-004').note, 'Human 要求修改：補索引');
+  handoff(root, 'T-004'); finish(root, 'T-004', LIVE); reply(root, ['T-004'], 'APPROVE');
+  handoff(root, 'T-005');
+  assert.match(read(root, `${AP_DIR}/runs/${plan(root).run}/handoff/T-005.md`), /修正甲；.*修正乙/);
+});
+
+test('CLI：answer --set 只以第一個等號分隔', t => {
+  const root = project(t);
+  start(root, {goal: 'g', modules: ['alpha']});
+  handoff(root, 'T-001'); D3(root, 'T-001', 'q1'); D3(root, 'T-001', 'q2'); finish(root, 'T-001', LIVE);
+  const run = (...a) => spawnSync(process.execPath, [cli, ...a], {encoding: 'utf8', windowsHide: true});
+  assert.match(run('questions', root).stdout, /DEC-001（D3）q1\n- DEC-002（D3）q2/);
+  assert.equal(run('answer', root, '--set', 'DEC-001').status, 2);
+  assert.equal(run('answer', root, '--set', 'DEC-001=A=1', '--set', 'DEC-002=乙').status, 0);
+  assert.equal(decRows(root)['DEC-001'][1], 'A=1');
+});

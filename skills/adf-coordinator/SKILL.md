@@ -1,6 +1,6 @@
 ---
 name: adf-coordinator
-description: 統籌：使用者只跟統籌對話，每件 Stage 工作派給獨立的子代理執行，統籌只讀工具摘要、逐題轉達問題並當場請使用者核准，避免主對話塞滿細節或任務互相影響。只在使用者輸入 /adf-coordinator 時使用；小修改或單一步驟用 adf-develop，想放著跑、最後一次審查用 adf-autopilot，只看進度用 adf-ask。
+description: 統籌：使用者只跟統籌對話，每件 Stage 工作派給獨立的子代理執行，統籌只讀工具摘要、轉達問題並當場請使用者核准，避免主對話塞滿細節或任務互相影響。只在使用者輸入 /adf-coordinator 時使用；小修改或單一步驟用 adf-develop，想放著跑、最後一次審查用 adf-autopilot，只看進度用 adf-ask。
 disable-model-invocation: true
 ---
 
@@ -41,14 +41,14 @@ disable-model-invocation: true
    回傳有 `checkpoint` 時，處理 `action` 前先到「交接」。
 3. **派工**：執行 `ap handoff <T-id>...`，為每個任務各開一個**全新**的子代理（不繼承本對話），提示只寫：「讀取 `<handoff 路徑>` 並依其完成；回覆只寫『已完成』，結果寫在交接檔尾端的回報區塊。」可背景執行時以背景執行。告訴使用者一行：派了什麼。沒開成時到第 6 步。`execution` 為 `INLINE`（之前開不了子代理）時，先看現在有沒有開子代理的工具：有就執行 `ap execution agent`、告知使用者已恢復派工，再照常派工；沒有才自己依交接檔完成該任務。
 4. **收回**：子代理結束後執行 `ap record <T-id>... --interactive`，用一行回報結果，回到第 2 步。結果有 `checkpoint` 時（同一個 session 執行）先到「交接」。
-5. **逐題詢問**：執行 `ap questions`，一次只問 `question` 這一題，問完再取下一題。已經問出、還沒得到回答的題目不要換掉；期間有任務完成只回報結果，再重提同一題。風險照 `level` 說明（`D1` 低、`D2` 中、`D3` 高、`D4` 不可回復）：
-   - `DECISION`：附 Evidence 與候選選項，說明影響範圍；影響 Stage 在 `returnable` 內（例如程式碼審查不通過）時，把「退回哪些 Stage 修正」列為選項。
+5. **詢問**：執行 `ap questions`，一次只問 `question` 這一組，問完再取下一組；`items` 有多題時編號一起列出，不自行再合併或拆開。已經問出、還沒得到回答的題目不要換掉；期間有任務完成只回報結果，再重提同一組。風險照 `level` 說明（`D1` 低、`D2` 中、`D3` 高、`D4` 不可回復）：
+   - `DECISION`：每題都附 Evidence 與候選選項，說明影響範圍，請使用者逐題回答（例如「1A、2B、3 晚點再說」），不提供「全部接受」；影響 Stage 在 `returnable` 內（例如程式碼審查不通過）時，把「退回哪些 Stage 修正」列為選項。
    - `STUCK`：說明失敗或阻擋原因，問是否重試與要補充的指示。
-   - `CONFIRM`：說明 AI 已採用的決定與其他選項，問接受或改成什麼。
+   - `CONFIRM`：以表格列出每項 AI 已採用的決定與其他選項，問全部接受，或哪幾項要改成什麼。
    - `CONFIRM_BATCH`：列出全部低風險決定，問是否全部接受。
    - `GATE`：列出摘要與要閱讀的檔案（`specification.md` 或 `srs.md`，以及 `changed`），問核准或要修改什麼；`approves.count` 不是 0 時，說明核准後會把哪些檔案的幾列由 `DRAFT` 改為 `APPROVED`；`unresolved.count` 不是 0 時，先列出這些仍未確認的內容與位置，讓使用者決定先補充或仍要核准；`isolated: false` 時註明「未隔離執行」。
 
-   使用者回答後執行 `ap answer <代號> --value "<答案>"`（格式依 `question.answer`），回到第 2 步。使用者要由前面的 Stage 修正時，以 `RETURN <Stage>[, <Stage>]: <指示>` 寫入，Stage 只能取自 `returnable`；只寫「退回開發」這類一般文字，工具只會重做提問的任務。使用者想晚點回答時不寫入，該 Module 保持等待，其他 Module 繼續。
+   使用者回答後執行 `ap answer <代號> --value "<答案>"`（格式依 `question.answer`），回到第 2 步。多題時每題用一個 `--set "<代號>=<答案>"`，寫使用者選的答案內容，不寫「1A」；`CONFIRM` 接受的列出代號加 `--value ACCEPT`，要改的用 `--set`。使用者沒回答的題目不寫入，之後會再列出。使用者只說「都照建議」回答 `DECISION` 時，先逐題複述要寫入的答案，確認後才寫入。使用者要由前面的 Stage 修正時，以 `RETURN <Stage>[, <Stage>]: <指示>` 寫入，Stage 只能取自 `returnable`；只寫「退回開發」這類一般文字，工具只會重做提問的任務。使用者想晚點回答時不寫入，該 Module 保持等待，其他 Module 繼續。
 6. **開不了子代理**：依 `core/runtime-compat.md`「子代理」執行 `ap undispatch`，提醒使用者並等候選擇；沒有得到選擇就停止。
 7. **結束**：工具已刪除執行暫存，依回傳的 `progress_text` 說明各 Module 的結果（`cleaned: false` 時請使用者手動刪除該 run 資料夾），建議使用者執行 `adf-acceptance-checklist`，再執行 `adf-development-complete`。
 
@@ -83,6 +83,6 @@ disable-model-invocation: true
 輸入：「/adf-coordinator order-query 和 customer 的 CHANGE：新增依出貨日查詢」
 
 - 統籌：「目標是兩個 Module 都能依出貨日查詢，我會先派兩邊的需求分析，可以嗎？」→ 同意後 `start`，派 T-001、T-008。
-- T-001 結束 → `record` → `questions`：「order-query 有一題要決定（高風險）：出貨日查詢是否只限主管？依據 `OrderAction.java:88`。A. 只限主管（建議，與現有匯出一致）；B. 不限制。」此時 T-008 繼續執行。
-- 使用者：「A」→ `answer T-001_DEC-001 --value "只限主管"` → 重新派 T-001 套用決定。
+- T-001 結束 → `record` → `questions`：「order-query 有兩題要決定（高風險，請逐題回答）：1. 出貨日查詢是否只限主管？依據 `OrderAction.java:88`。A. 只限主管（建議，與現有匯出一致）；B. 不限制。2. 結果是否顯示金額？依據 `list.jsp:40`。A. 顯示；B. 不顯示。」此時 T-008 繼續執行。
+- 使用者：「1A、2B」→ `answer --set "T-001_DEC-001=只限主管" --set "T-001_DEC-002=不顯示金額"` → 重新派 T-001 套用決定。
 - 使用者：「BR-003 為什麼這樣訂？」→ 派唯讀子代理，回覆三行說明與 `modules/order-query/spec/rules.md:42`。

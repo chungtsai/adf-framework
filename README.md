@@ -229,7 +229,7 @@ Migration 不以「新系統能跑」為完成條件。ADF 先從 Legacy 建立�
 - **`adf-tech`** — 開啟 ADF 教學網站（操作台與情境流程動畫）。網站是 Skill 內附的本地靜態網頁，與已安裝的版本相同，不連 GitHub、內網也能開；只在使用者輸入 `/adf-tech` 時執行（`disable-model-invocation: true`），不寫入任何檔案。
 - **`adf-develop`** — 一般開發主 Orchestrator；依 NEW/CHANGE/MIGRATION、Intent 與目前 Stage 執行下一個合法階段。
 - **`adf-autopilot`** — 自動駕駛：連續執行多個 Stage／Module，子代理依交接檔工作，AI 依決策分級自行決定可回復事項並記錄 `DEC-*`，高風險問題與 Human Gate 延後到批次審查包；可中斷續跑。
-- **`adf-coordinator`** — 統籌：你只跟統籌對話，每件工作派給上下文獨立的子代理；問題與 Human Gate 逐題當場問你，其他 Module 繼續執行。與 `adf-autopilot` 共用同一份進度，可互相接續。開不了子代理時會先提醒，由你選擇停止、在同一個 session 繼續或再試一次。只在使用者輸入 `/adf-coordinator` 時執行（`disable-model-invocation: true`）。
+- **`adf-coordinator`** — 統籌：你只跟統籌對話，每件工作派給上下文獨立的子代理；問題與 Human Gate 當場問你（同一個任務的問題一起列出，高風險仍逐題回答），其他 Module 繼續執行。與 `adf-autopilot` 共用同一份進度，可互相接續。開不了子代理時會先提醒，由你選擇停止、在同一個 session 繼續或再試一次。只在使用者輸入 `/adf-coordinator` 時執行（`disable-model-invocation: true`）。
 - **`adf-migrate`** — Legacy → Target Migration 的快速入口與流程協調。
 - **`adf-retrofit-verification`** — 已移轉完成且 Legacy 還存在時，事後做 Golden/Dual Verification；預設 Verify Only。
 - **`adf-baseline-adoption`** — 已完成開發但沒有 Legacy 時，建立 Current Approved Baseline、Regression Tests 與 Traceability。

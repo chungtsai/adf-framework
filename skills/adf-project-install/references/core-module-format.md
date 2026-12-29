@@ -945,11 +945,23 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 |---|---|
 | `next --interactive` | 回傳 `action`：`DISPATCH`（可派工，可同時有待回答的問題）、`ASK`、`WAIT`、`DONE`、`NO_AGENT`、`STOP`（後兩者 exit 3）。有問題、阻擋、失敗或待核准 Gate 的 Module 不派工，其他 Module 繼續；`D4` 只停該 Module。接手尚未填寫的審查包時，將它改名為 `review-packet-<時間>.superseded.md`；已填寫的必須先 `apply-review`。達到交接點時附 `checkpoint`（14.6「交接點」）。 |
 | `record <T-id> --interactive` | 與 `record` 相同，但不判斷整個 run 是否停止（由 `next --interactive` 判斷）。 |
-| `questions` | 下一個要問的項目（唯讀）。順序：`DECISION`（`DEFERRED`，`D4` 先於 `D3`）、`STUCK`（`BLOCKED`／`FAILED`）、`CONFIRM`（`D2`）、`CONFIRM_BATCH`（`D1`）、`GATE`。`D1`／`D2` 等到該 Module 要核准 Gate 或沒有待辦任務時才問。`waiting` 是該 Module 仍有任務執行中、暫時不能回答的項目數。`GATE` 附 `unresolved`：該任務修改的 Module 文件中仍有 `UNKNOWN`／`REVIEW_REQUIRED`／`CONFLICT` 的位置（最多列 8 處），以及 `approves`：核准後會由 `DRAFT` 改為 `APPROVED` 的列。`DECISION`、`STUCK`、`GATE` 附 `returnable`：可以退回的 Stage。 |
-| `answer <代號>... --value <答案>` | 寫入 Human 的一個回答，規則與 `apply-review` 相同。一次一項，只有同一個 Module 的 `D1` 可以整批 `ACCEPT`；該 Module 有執行中的任務時拒絕，避免與子代理同時修改。 |
+| `questions` | 下一組要問的項目（唯讀），分組見下方「合併提問」；`remaining` 是之後還有幾組。順序：`DECISION`（`DEFERRED`，`D4` 先於 `D3`）、`STUCK`（`BLOCKED`／`FAILED`）、`CONFIRM`（`D2`）、`CONFIRM_BATCH`（`D1`）、`GATE`。`D1`／`D2` 等到該 Module 要核准 Gate 或沒有待辦任務時才問。`waiting` 是該 Module 仍有任務執行中、暫時不能回答的項目數。`GATE` 附 `unresolved`：該任務修改的 Module 文件中仍有 `UNKNOWN`／`REVIEW_REQUIRED`／`CONFLICT` 的位置（最多列 8 處），以及 `approves`：核准後會由 `DRAFT` 改為 `APPROVED` 的列。`DECISION`、`STUCK`、`GATE` 附 `returnable`：可以退回的 Stage。 |
+| `answer [<代號>... --value <答案>] [--set <代號>=<答案>]...` | 寫入 Human 的回答，規則與 `apply-review` 相同。共用 `--value` 的多個代號只限 `D1`、`D2` 的 `ACCEPT`；`--set` 各自回答，兩者可並用。一次多項只限同一個 Module 的決策，寫入前先檢查全部，任一項有錯就全部不套用；該 Module 有執行中的任務時拒絕，避免與子代理同時修改。 |
 | `undispatch [T-id]... --reason <原因>` | 子代理沒有開成：任務退回待辦、不算失敗，run 改為 `NO_AGENT`，在使用者選擇前不能派工。已有回報的任務拒絕退回。 |
 | `execution agent` | 恢復派工（再試一次）。 |
 | `execution inline --by <使用者>` | 使用者同意在同一個 session 執行（`plan.json` 的 `execution: INLINE`），只能在 `NO_AGENT` 且沒有執行中的任務時使用。之後一次一個任務，`next` 回傳 `execution_hint` 提醒先確認能否恢復派工，`record` 回傳 `checkpoint` 要求先停下來詢問；審查包與 Gate 標示未隔離執行的任務。 |
+
+**合併提問**：
+
+| 種類 | 分組 | 回答 |
+|---|---|---|
+| `DECISION`（`D3`） | 同一個任務，最多 4 題 | 每題各自回答，可以只答一部分；沒有「全部接受」 |
+| `DECISION`（`D4`） | 單獨問 | 單獨回答 |
+| `CONFIRM`（`D2`） | 同一個 Module，最多 8 項 | 可全部接受，或只改其中幾項；接受的代號要逐一列出 |
+| `CONFIRM_BATCH`（`D1`） | 同一個 Module 全部 | 同上，與 `D2` 分開列 |
+| `STUCK`、`GATE` | 單獨問 | 單獨回答，不與決策合併 |
+
+同一個任務在重新派工前收到多個指示（例如兩題都退回同一個 Stage）時，全部寫入交接檔。
 
 使用者請統籌判斷或代為回答時，由唯讀子代理閱讀後提出 10 行內的建議，仍由使用者確認後才 `answer`；統籌不自行讀 Artifact，建議也不等於核准。
 

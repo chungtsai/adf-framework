@@ -18,7 +18,7 @@
 //   node autopilot.mjs next      <project> --interactive [--json]
 //   node autopilot.mjs record    <project> <T-id> --interactive [--json]
 //   node autopilot.mjs questions <project> [--json]
-//   node autopilot.mjs answer    <project> <T-id|DEC-id>... --value <答案> [--json]
+//   node autopilot.mjs answer    <project> [<T-id|DEC-id>... --value <答案>] [--set <DEC-id>=<答案>]... [--json]
 //   開不了子代理：
 //   node autopilot.mjs undispatch <project> [T-id...] --reason <原因> [--json]
 //   node autopilot.mjs execution  <project> agent | inline --by <同意的使用者> [--json]
@@ -613,6 +613,7 @@ note:              # 一句話摘要（≤ 80 字）
   fs.writeFileSync(p, body);
   t.status = 'RUNNING';
   t.executed = inline ? 'INLINE' : 'AGENT';
+  delete t.note_pending;
   t.attempts_started = (t.attempts_started || 0) + 1;
   plan.since_checkpoint = (plan.since_checkpoint || 0) + 1;
   if (!ctx?.deferSave) savePlan(project, plan, {policy});
@@ -837,12 +838,17 @@ function buildPacket(project) {
 }
 
 // ---------- apply-review ----------
+/** Human 對任務的指示；還沒派工前收到多個（例如兩題都退回同一個 Stage）時全部保留，handoff 寫入交接檔後才重新計 */
+function instruct(t, note) {
+  t.note = t.note_pending && t.note ? (t.note.includes(note) ? t.note : `${t.note}；${note}`) : note;
+  t.note_pending = true;
+}
 function reset(project, plan, t, note, stageQueue = null) {
   const manifestCache = new Map();
   for (const x of [t, ...downstream(plan, t)]) {
     if (x.status === 'TODO' && x !== t) continue;
     x.status = 'TODO'; x.attempts = 0;
-    if (x === t) x.note = note; else x.note = `上游 ${t.id} 重做`;
+    if (x === t) instruct(x, note); else { x.note = `上游 ${t.id} 重做`; delete x.note_pending; }
     if (!manifestCache.has(x.module)) manifestCache.set(x.module, readManifest(project, x.module).manifest);
     const raw = stageRaw(manifestCache.get(x.module), x.stage);
     if (raw !== 'not_applicable') {
@@ -869,7 +875,7 @@ function parseReturn(plan, t, a) {
 /** 從最早的 Stage 起重做；每個被點名的 Stage 都帶上 Human 的指示 */
 function applyReturn(project, plan, r, stageQueue) {
   reset(project, plan, r.tasks[0], `Human 要求退回修改：${r.note}`, stageQueue);
-  for (const x of r.tasks) x.note = `Human 要求退回修改：${r.note}`;
+  for (const x of r.tasks.slice(1)) { if (!x.note_pending) x.note = null; instruct(x, `Human 要求退回修改：${r.note}`); }
 }
 
 export function applyReview(project) { return locked(project, () => applyAnswers(project)); }
@@ -973,7 +979,7 @@ function applyMap(project, plan, ans) {
       Object.assign(d, patch); queueDec(d.module, id, patch);
       if (t && ['DEFERRED', 'BLOCKED'].includes(t.status)) {
         const still = [...decs.values()].some(x => x.task === t.id && x.status === 'DEFERRED');
-        if (!still) { t.status = 'TODO'; t.attempts = 0; t.note = `Human 已決定：${t.decisions.map(x => x === id ? `${id}＝${a}` : x).join('；')}`; }
+        if (!still) { t.status = 'TODO'; t.attempts = 0; t.note = `Human 已決定：${[...decs.values()].filter(x => x.task === t.id && x.decider === 'HUMAN').map(x => `${x.id}＝${x.decision}`).join('；')}`; }
       }
       applied.push(`${ref} 由 Human 決定`);
       return;
@@ -1063,15 +1069,31 @@ function unresolvedIn(project, t) {
   return {count: out.length, items: out.slice(0, 8)};
 }
 
+export const GROUP_MAX = {DECISION: 4, CONFIRM: 8};
+/** 合併成一次詢問的題組：同一個任務的 DECISION（D4 永遠單獨問）、同一個 Module 的 CONFIRM；其他種類一項一組 */
+function groupItems(list) {
+  const groups = [];
+  for (const it of list) {
+    const max = it.level === 'D4' ? 1 : GROUP_MAX[it.kind];
+    if (!max) { groups.push(it); continue; }
+    const {kind, module, keys, waiting, returnable: back, answer: how, ...data} = it, entry = {key: keys[0], ...data};
+    const g = max > 1 && groups.find(x => x.kind === kind && x.module === module && x.level !== 'D4' && x.items.length < max && (kind !== 'DECISION' || x.task === it.task));
+    if (g) { g.items.push(entry); g.keys.push(keys[0]); continue; }
+    groups.push({kind, module, ...(kind === 'DECISION' ? {task: it.task, level: it.level, returnable: back} : {}), keys: [...keys], waiting, items: [entry], answer: how});
+  }
+  for (const g of groups) if (g.items?.length > 1)
+    g.answer = g.kind === 'DECISION' ? `每題各自回答，可以只答一部分：--set "<代號>=<${g.answer}>"` : '接受的列出代號並用 --value ACCEPT；要推翻的用 --set "<代號>=OVERRIDE: <新決定>"';
+  return groups;
+}
 export function questions(project) {
   const plan = requireRun(project);
-  const items = openItems(plan, runDecisions(project, plan)), now1 = items.filter(x => !x.waiting);
+  const items = openItems(plan, runDecisions(project, plan)), open = items.filter(x => !x.waiting), now1 = groupItems(open);
   if (now1[0]?.kind === 'GATE') {
     const t = taskOf(plan, now1[0].task);
     now1[0].unresolved = unresolvedIn(project, t);
     now1[0].approves = approvals(draftRows(project, t.module, filesUpTo(t.stage)));
   }
-  return {run: plan.run, question: now1[0] || null, remaining: Math.max(0, now1.length - 1), waiting: items.length - now1.length};
+  return {run: plan.run, question: now1[0] || null, remaining: Math.max(0, now1.length - 1), waiting: items.length - open.length};
 }
 
 /** 統籌的下一步：action 為 DISPATCH、ASK、WAIT、DONE、NO_AGENT 或 STOP */
@@ -1105,27 +1127,46 @@ export function nextInteractive(project) {
   });
 }
 
-/** 即時寫回使用者的一個答案；keys 可多個（低風險決策整批確認）。規則與 apply-review 相同 */
-export function answer(project, keys, value) {
+/** 一次回答多項時，寫入前先檢查每一項；有錯就回傳原因，全部不套用 */
+function answerError(plan, it, key, v) {
+  if (!['DECISION', 'CONFIRM', 'CONFIRM_BATCH'].includes(it.kind) || it.level === 'D4') return `${key} 要單獨回答（Gate、阻擋、失敗與 D4 一次只能回答一項）`;
+  if (it.kind !== 'DECISION') return v === 'ACCEPT' || /^OVERRIDE\s*:\s*\S/.test(v) ? null : `${key} 的回覆必須是 ACCEPT 或 OVERRIDE: <新決定>`;
+  return isReturn(v) ? parseReturn(plan, taskOf(plan, it.task), v).error && `${key}：${parseReturn(plan, taskOf(plan, it.task), v).error}` : null;
+}
+/**
+ * 即時寫回使用者的答案，規則與 apply-review 相同。keys 共用 value；sets 為 [代號, 答案] 各自回答，兩者可並用（「全部接受，除了…」）。
+ * 一次多項只限同一個 Module 的決策；高風險決策必須各自回答，不能共用 value。
+ */
+export function answer(project, keys, value, sets = []) {
   return locked(project, () => {
-    const plan = requireRun(project), v = String(value ?? '').trim();
-    if (!keys?.length || !v) fail('answer 需要代號與 --value');
+    const plan = requireRun(project), shared = String(value ?? '').trim();
+    if ((!keys?.length && !sets.length) || !!keys?.length !== !!shared) fail('answer 需要代號與 --value，或 --set "<代號>=<答案>"');
+    const entries = [...(keys || []).map(k => [k, shared]), ...sets.map(([k, x]) => [String(k).trim(), String(x ?? '').trim()])];
+    const dup = entries.find(([k], i) => entries.findIndex(([x]) => x === k) !== i);
+    if (dup) fail(`${dup[0]} 重複回答`);
+    if (entries.some(([k, x]) => !k || !x)) fail('--set 的格式是 "<代號>=<答案>"，兩邊都不可空白');
     const {stop} = checkPolicy(project, plan);
     if (stop) fail(stop);
     takeOverPacket(project, plan);
     const items = openItems(plan, runDecisions(project, plan));
-    if (keys.length > 1 && !(v === 'ACCEPT' && items.some(x => x.kind === 'CONFIRM_BATCH' && keys.every(k => x.keys.includes(k)))))
-      fail('一次只能回答一項；只有同一個 Module 的 D1 決策可以整批 ACCEPT');
-    for (const k of keys) {
-      const it = items.find(x => x.keys.includes(k));
+    const found = new Map(entries.map(([k]) => [k, items.find(x => x.keys.includes(k))]));
+    if (keys?.length > 1 && !(shared === 'ACCEPT' && keys.every(k => !found.get(k) || ['CONFIRM', 'CONFIRM_BATCH'].includes(found.get(k).kind))))
+      fail('共用同一個 --value 時一次只能回答一項；只有 D1、D2 決策可以整批 ACCEPT，其他用 --set 各自回答');
+    for (const [k, v] of entries) {
+      const it = found.get(k);
       if (!it) fail(`${k} 不在目前待回答的項目中（以 questions 查看）`);
       if (it.waiting) fail(`${it.module} 還有執行中的任務，等它 record 後再回答 ${k}`);
       if (it.kind === 'DECISION' && /^(ACCEPT|APPROVE|RETRY|OK)$/i.test(v)) fail(`${k} 需要寫出決定的內容，不能只寫 ${v}`);
     }
-    const {applied, problems, policy, decs} = applyMap(project, plan, Object.fromEntries(keys.map(k => [k, v])));
+    if (entries.length > 1) {
+      if (new Set([...found.values()].map(x => x.module)).size > 1) fail('一次只能回答同一個 Module 的決策');
+      const errors = entries.map(([k, v]) => answerError(plan, found.get(k), k, v)).filter(Boolean);
+      if (errors.length) fail(`全部未套用：${errors.join('；')}`);
+    }
+    const {applied, problems, policy, decs} = applyMap(project, plan, Object.fromEntries(entries));
     if (plan.state !== 'NO_AGENT') { plan.state = 'ACTIVE'; plan.stop_reason = null; }
     savePlan(project, plan, {policy, decs});
-    journal(project, plan, 'answer', {keys, value: v, applied, problems});
+    journal(project, plan, 'answer', {answers: Object.fromEntries(entries), applied, problems});
     return {run: plan.run, applied, problems};
   });
 }
@@ -1174,7 +1215,7 @@ export function setExecution(project, mode, by) {
 
 // ---------- CLI ----------
 function parseArgs(argv) {
-  const out = {_: [], module: [], constraint: []};
+  const out = {_: [], module: [], constraint: [], set: []};
   const flags = new Set(['json', 'conflict', 'changes-behavior', 'interactive']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -1183,7 +1224,7 @@ function parseArgs(argv) {
     if (flags.has(k)) { out[k.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = true; continue; }
     const v = argv[++i];
     if (v === undefined) fail(`${a} 需要值`);
-    if (['module', 'constraint'].includes(k)) out[k].push(v); else out[k] = v;
+    if (['module', 'constraint', 'set'].includes(k)) out[k].push(v); else out[k] = v;
   }
   return out;
 }
@@ -1237,8 +1278,8 @@ export function main(argv) {
     }
     case 'packet': { const r = packet(project); print(r, a.json, x => `${x.packet}\n${x.checkpoint}`); return 3; }
     case 'apply-review': { const r = applyReview(project); print(r, a.json, x => [...x.applied, ...x.problems.map(p => `未套用：${p}`), x.next].join('\n')); return 0; }
-    case 'questions': { const q = questions(project); print(q, a.json, x => (x.question ? `${x.question.kind} ${x.question.keys.join('、')}：${x.question.question || x.question.summary || ''}\n回答：${x.question.answer}\n之後還有 ${x.remaining} 項` : '目前沒有待回答的問題') + (x.waiting ? `（另有 ${x.waiting} 項等執行中的任務結束）` : '')); return 0; }
-    case 'answer': { const r = answer(project, a._, a.value); print(r, a.json, x => [...x.applied, ...x.problems.map(p => `未套用：${p}`)].join('\n')); return r.problems.length ? 3 : 0; }
+    case 'questions': { const q = questions(project); print(q, a.json, x => (x.question ? `${x.question.kind} ${x.question.items ? x.question.items.map(i => `\n- ${i.key}（${i.level}）${i.question}`).join('') : `${x.question.keys.join('、')}：${x.question.question || x.question.summary || ''}`}\n回答：${x.question.answer}\n之後還有 ${x.remaining} 組` : '目前沒有待回答的問題') + (x.waiting ? `（另有 ${x.waiting} 項等執行中的任務結束）` : '')); return 0; }
+    case 'answer': { const r = answer(project, a._, a.value, a.set.map(s => { const i = s.indexOf('='); return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 1)]; })); print(r, a.json, x => [...x.applied, ...x.problems.map(p => `未套用：${p}`)].join('\n')); return r.problems.length ? 3 : 0; }
     case 'constraint': { const r = constraint(project, {action: a._[0], value: a._[1], scope: a.scope}); print(r, a.json, x => x.constraints.map(c => `${c.id}（${c.scope}）${c.text}`).join('\n') || '沒有使用者約定'); return 0; }
     case 'undispatch': { const r = undispatch(project, a._, a.reason); print(r, a.json, x => x.reason); return 3; }
     case 'execution': { const r = setExecution(project, a._[0], a.by); print(r, a.json, x => `執行方式：${x.execution}`); return 0; }
