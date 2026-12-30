@@ -16,8 +16,8 @@ export function checkModels(models, stages, fail) {
   if (models === null || models === undefined) return {};
   const bad = msg => fail(`policy.yaml 的 models ${msg}`);
   if (!isObj(models)) bad('必須包含 tiers 與 stages');
-  const extra = Object.keys(models).filter(k => !['tiers', 'stages'].includes(k));
-  if (extra.length) bad(`只能有 tiers 與 stages（目前：${extra.join('、')}）${extra.some(k => MODEL_AGENTS.includes(k)) ? '；v5.20.0-beta.2 的寫法已改為：模型名稱放在 tiers.<Agent>.<等級>，stages 只寫等級' : ''}`);
+  const extra = Object.keys(models).filter(k => !['tiers', 'stages', 'phases'].includes(k));
+  if (extra.length) bad(`只能有 tiers、stages 與 phases（目前：${extra.join('、')}）${extra.some(k => MODEL_AGENTS.includes(k)) ? '；v5.20.0-beta.2 的寫法已改為：模型名稱放在 tiers.<Agent>.<等級>，stages 只寫等級' : ''}`);
   const tiers = models.tiers ?? {}, map = models.stages ?? {};
   if (!isObj(tiers)) bad(`.tiers 必須依 ${MODEL_AGENTS.join('、')} 分開設定`);
   if (!isObj(map)) bad('.stages 必須是「Stage: 等級」的清單，全部相同時寫 default: <等級>');
@@ -40,6 +40,12 @@ export function checkModels(models, stages, fail) {
     const miss = agents.filter(([, t]) => !Object.hasOwn(t, v)).map(([a]) => a);
     if (miss.length) bad(`.stages.${key} 的等級「${v}」沒有定義在 tiers.${miss.join('、tiers.')}（這裡寫等級，不寫模型名稱）`);
   };
+  const phases = models.phases ?? {};
+  if (!isObj(phases)) bad('.phases 必須是「工作段: 等級」的清單');
+  for (const [key, v] of Object.entries(phases)) {
+    if (!['default', 'design', 'develop', 'test'].includes(key)) bad(`.phases 沒有工作段「${key}」（可用：default、design、develop、test）`);
+    tier(`phases.${key}`, v);
+  }
   for (const [key, v] of Object.entries(map)) {
     if (key !== 'default' && !groups.includes(key)) bad(`.stages 沒有 Stage「${key}」（可用：default、${groups.join('、')}）`);
     if (key === 'default' || !isObj(v)) { tier(key, v); continue; }
@@ -52,10 +58,11 @@ export function checkModels(models, stages, fail) {
 }
 
 /** 任務派工時要指定的模型 {agent: 模型}；沒有設定或 inherit 的不列，沿用執行環境的預設 */
-export function modelsFor(policy, stage) {
-  const {tiers, stages: map} = policy.models || {}, [group, sub] = stage.split('.'), out = {};
+export function modelsFor(policy, stage, segment = null) {
+  const {tiers, stages: map = {}, phases = {}} = policy.models || {}, [group, sub] = stage.split('.'), out = {};
   if (!isObj(tiers) || !isObj(map)) return out;
-  const g = map[group], tier = (isObj(g) ? g[sub] ?? g.default : g) ?? map.default;
+  // 整個工作段交給一個子代理時用 phases；沒有設定時用 stages.default
+  const g = map[group], tier = segment ? phases?.[segment] ?? phases?.default ?? map.default : (isObj(g) ? g[sub] ?? g.default : g) ?? map.default;
   if (!tier || tier === INHERIT) return out;
   for (const agent of MODEL_AGENTS) {
     const v = isObj(tiers[agent]) ? tiers[agent][tier] : null;

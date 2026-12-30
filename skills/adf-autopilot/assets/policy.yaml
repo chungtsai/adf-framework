@@ -2,13 +2,16 @@
 version: 1
 # batch：Human Gate 延後到批次審查包；stage：每個 Gate 都停下等待 Human（保守）
 gate_mode: batch
+# 派工單位。phase：一個 Module 分設計、開發、測試三個工作段，一段一個子代理，Gate 在段末一次核准，
+# 前一段核准後才做下一段（provisional_depth 不適用）；stage：一個 Stage 一個子代理（gate_mode: stage 時固定用它）
+dispatch_unit: phase
 # D1（LOW）、D2（MEDIUM）是否由 AI 依推薦答案先行決定；false 時改為 DEFERRED 交 Human
 auto_decide:
   LOW: true
   MEDIUM: true
 # 一個決策影響超過幾個 ID 時升為 D3
 max_affected_ids: 10
-# 上游未核准時最多先行幾個 Stage（0：上游未核准就不往下做）
+# dispatch_unit: stage 時，上游未核准最多先行幾個 Stage（0：上游未核准就不往下做）
 provisional_depth: 2
 # 同時派發的子代理上限（同一個 Module 一次只跑一個任務）
 parallel: 3
@@ -20,10 +23,12 @@ compact_every: 5
 checkpoint_every: 6
 # 子代理使用的模型（選用）；{} 或沒有列出的 Stage 沿用執行環境的預設。只有這一項可以在執行中修改，下一次派工生效
 # tiers：等級對應的模型，等級名稱自訂，模型換名時只改這裡。Claude Code 用別名（例如 opus、sonnet），Codex 用它的模型名稱
-# stages：每個 Stage 用哪個等級；inherit 表示不指定。例如：
+# stages：每個 Stage 用哪個等級；inherit 表示不指定。
+# phases：整個工作段交給一個子代理時用哪個等級（design、develop、test、default）；沒有設定時用 stages.default。例如：
 # models:
 #   tiers:
 #     claude-code: {strong: opus, light: sonnet}
+#   phases: {design: strong, develop: strong, test: light}
 #   stages:
 #     default: light
 #     specification: strong

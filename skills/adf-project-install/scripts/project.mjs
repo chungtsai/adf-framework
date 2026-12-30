@@ -86,6 +86,20 @@ export function resolveResource(root,key,locCache=null) {
   const p=safe(owner,r.path);
   if(!fs.existsSync(p)) fail(`Missing resource: ${key}`);return p;
 }
+/** 只取 Markdown 的指定章節（含子節）。編號取自標題開頭，例如 "## 14." 與 "### 14.6"；沒有指定編號時列出目錄 */
+export function markdownSections(text,wanted) {
+  const lines=text.split('\n'),heads=[];let fenced=false;
+  lines.forEach((l,i)=>{if(/^```/.test(l)) fenced=!fenced;const m=!fenced&&l.match(/^(#{2,6})\s+(\d+(?:\.\d+)*)\.?\s/);if(m) heads.push({i,level:m[1].length,num:m[2],title:l});});
+  if(!wanted.length) return heads.map(h=>h.title).join('\n');
+  const miss=wanted.filter(n=>!heads.some(h=>h.num===n));
+  if(miss.length) fail(`Unknown section: ${miss.join(', ')}\n${heads.map(h=>h.title).join('\n')}`);
+  const keep=new Set();
+  for(const [k,h] of heads.entries()) if(wanted.includes(h.num)) {
+    const end=heads.slice(k+1).find(x=>x.level<=h.level)?.i??lines.length;
+    for(let i=h.i;i<end;i++) keep.add(i);
+  }
+  return [...keep].sort((a,b)=>a-b).map(i=>lines[i]).join('\n');
+}
 function inventory(root) {
   const blockers=[], sources={}, locations={}, locErr={};
   const rootReal=fs.realpathSync(root);
@@ -303,13 +317,19 @@ if(process.argv[1]&&isMain()) {
   try {
     const argv=process.argv.slice(2),opt=name=>{const i=argv.indexOf(name);if(i<0) return undefined;const v=argv[i+1];if(!v||v.startsWith('--')) fail(`${name} requires a value`);argv.splice(i,2);return v;};
     const flag=name=>{const i=argv.indexOf(name);if(i<0) return false;argv.splice(i,1);return true;};
-    const status=opt('--status'),ref=opt('--ref'),sel={select:opt('--select'),exclude:opt('--exclude'),add:opt('--add'),recommended:flag('--recommended')},dry=flag('--dry-run');
+    const status=opt('--status'),ref=opt('--ref'),sel={select:opt('--select'),exclude:opt('--exclude'),add:opt('--add'),recommended:flag('--recommended')},dry=flag('--dry-run'),section=opt('--section'),toc=flag('--toc');
     const [mode,target,arg]=argv;if(!target) fail('Usage: project.mjs CHECK|PLAN|APPLY|VERIFY|RESTORE|resolve|STANDARDS <project> [argument]');
     const root=path.resolve(target);
     const resolveKeys=argv.slice(2);
+    const sectioned=section!==undefined||toc;
+    if(sectioned) {
+      if(mode!=='resolve'||resolveKeys.length!==1) fail('--section and --toc need: resolve <project> <resource-key>');
+      console.log(markdownSections(fs.readFileSync(resolveResource(root,arg),'utf8'),toc?[]:section.split(',').map(x=>x.trim()).filter(Boolean)));
+    } else {
     const resolveMany=()=>{const cache=new Map(),paths={};for(const k of resolveKeys) paths[k]=resolveResource(root,k,cache);return {paths};};
     const picked=mode!=='STANDARDS'?null:arg!==undefined?(Object.values(sel).some(v=>v)?fail('Give pack IDs or selection options, not both'):arg.split(',').map(x=>x.trim()).filter(Boolean)):Object.values(sel).some(v=>v)?standardsSelect(root,sel):null;
     const result=mode==='STANDARDS'?(!picked?standardsList(root):dry?standardsPreview(root,picked):standardsInstall(root,picked,{status,ref})):mode==='CHECK'?plan(root):mode==='PLAN'?plan(root,arg?json(arg):undefined):mode==='APPLY'?apply(root,json(arg)):mode==='VERIFY'?verify(root):mode==='RESTORE'?restore(root,arg):mode==='resolve'?(resolveKeys.length>1?resolveMany():{path:resolveResource(root,arg)}):fail('Unknown mode');
     console.log(JSON.stringify(result,null,2));if(result.blockers?.length) process.exitCode=1;
+    }
   }catch(e){console.error(e.message);process.exitCode=1;}
 }

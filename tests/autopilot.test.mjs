@@ -6,17 +6,20 @@ import path from 'node:path';
 import os from 'node:os';
 import {spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {constraint, nextInteractive, questions, answer as reply, undispatch, setExecution, start, next, handoff, decide, record, packet, applyReview, status, setYamlScalar, loadPolicy, parseReport, REPORT_MARKER, AP_DIR, POLICY_TEMPLATE, PIPELINE}
+import {constraint, nextInteractive, questions, answer as reply, undispatch, setExecution, start, next, handoff, decide, record, packet, applyReview, status, setYamlScalar, loadPolicy, parseReport, REPORT_MARKER, AP_DIR, POLICY_TEMPLATE, PIPELINE, stageDone}
   from '../skills/adf-project-install/scripts/autopilot.mjs';
 import {decisionChecks, parseDecisions, appendDecision, nextDecisionId, P_CODES, DEC_FIELDS} from '../skills/adf-project-install/scripts/decisions.mjs';
 import {POSITIONS, runHooks, recordHook} from '../skills/adf-project-install/scripts/hooks.mjs';
 import {modelsFor, sameModel, actualModel} from '../skills/adf-project-install/scripts/subagent-model.mjs';
+import {markdownSections} from '../skills/adf-project-install/scripts/project.mjs';
 import {withFileLock} from '../skills/adf-project-install/scripts/file-lock.mjs';
 import {checkModule, parseYaml} from '../skills/adf-project-install/scripts/module-check.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(repo, 'skills/adf-project-install/scripts/autopilot.mjs');
 const template = fs.readFileSync(path.join(repo, 'skills/adf-feature-init/assets/manifest.yaml'), 'utf8');
+// 本檔多數測試驗證逐 Stage 派工的行為；工作段派工（預設）另有測試
+const STAGE_POLICY = POLICY_TEMPLATE.replace('dispatch_unit: phase', 'dispatch_unit: stage');
 const write = (r, p, c) => { fs.mkdirSync(path.dirname(path.join(r, p)), {recursive: true}); fs.writeFileSync(path.join(r, p), c); };
 const read = (r, p) => fs.readFileSync(path.join(r, p), 'utf8');
 
@@ -31,6 +34,7 @@ function project(t, modules = {alpha: {}}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'adf-autopilot-'));
   t.after(() => fs.rmSync(root, {recursive: true, force: true}));
   for (const [id, o] of Object.entries(modules)) write(root, `modules/${id}/manifest.yaml`, manifest(id, o));
+  write(root, `${AP_DIR}/policy.yaml`, STAGE_POLICY);
   return root;
 }
 const plan = root => JSON.parse(fs.readFileSync(path.join(root, AP_DIR, 'runs', status(root).run, 'plan.json'), 'utf8'));
@@ -74,7 +78,7 @@ test('start：Work Item 尚未建立時拒絕', t => {
 
 test('next／handoff：同一個 Module 一次一個任務、不同 Module 並行，先行深度限制往下做幾個 Stage', t => {
   const root = project(t, {alpha: {}, beta: {}});
-  write(root, `${AP_DIR}/policy.yaml`, POLICY_TEMPLATE.replace('provisional_depth: 2', 'provisional_depth: 1'));
+  write(root, `${AP_DIR}/policy.yaml`, STAGE_POLICY.replace('provisional_depth: 2', 'provisional_depth: 1'));
   start(root, {goal: 'g', modules: ['alpha', 'beta']});
   assert.deepEqual(next(root).tasks.map(x => x.id), ['T-001', 'T-005']);
   handoff(root, 'T-001');
@@ -115,7 +119,7 @@ test('record：module-check 的 ERROR 比開始時多時算失敗', t => {
 
 test('decide：依 policy 與 Evidence 自動升級，D3 與不允許自動決定的等級改為 DEFERRED', t => {
   const root = project(t, {alpha: {edits: [['preserve: []', 'preserve: [BR-009]']]}});
-  write(root, `${AP_DIR}/policy.yaml`, POLICY_TEMPLATE.replace('MEDIUM: true', 'MEDIUM: false').replace('learned_overrides: []', 'learned_overrides: ["日期"]').replace('max_affected_ids: 10', 'max_affected_ids: 2'));
+  write(root, `${AP_DIR}/policy.yaml`, STAGE_POLICY.replace('MEDIUM: true', 'MEDIUM: false').replace('learned_overrides: []', 'learned_overrides: ["日期"]').replace('max_affected_ids: 10', 'max_affected_ids: 2'));
   start(root, {goal: 'g', modules: ['alpha']});
   handoff(root, 'T-001');
   const base = {task: 'T-001', question: 'q', decision: 'A', evidence: 'x.java:1', stages: 'specification'};
@@ -223,7 +227,7 @@ test('apply-review：CHANGES 退回 Gate 並重做下游；D3 由 Human 決定�
 test('policy.yaml 在執行中被修改時停止', t => {
   const root = project(t);
   start(root, {goal: 'g', modules: ['alpha']});
-  write(root, `${AP_DIR}/policy.yaml`, POLICY_TEMPLATE.replace('provisional_depth: 2', 'provisional_depth: 9'));
+  write(root, `${AP_DIR}/policy.yaml`, STAGE_POLICY.replace('provisional_depth: 2', 'provisional_depth: 9'));
   assert.match(next(root).reason, /policy\.yaml 在執行中被修改/);
   assert.throws(() => handoff(root, 'T-001'), /policy\.yaml/);
 });
@@ -364,7 +368,7 @@ test('並行：多個子代理同時 decide，決策檔與 plan.json 都不遺�
     assert.deepEqual([...plan(root).tasks.find(y => y.id === x.id).decisions].sort(), expected);
     assert.deepEqual(parseDecisions(read(root, `modules/${x.module}/decisions/${x.module}.md`)).rows.map(r => r.v.id), expected);
   }
-  assert.deepEqual(fs.readdirSync(path.join(root, AP_DIR)).sort(), ['.gitignore', 'runs']);   // 沒有留下鎖定檔
+  assert.deepEqual(fs.readdirSync(path.join(root, AP_DIR)).sort(), ['.gitignore', 'policy.yaml', 'runs']);   // 沒有留下鎖定檔
 });
 
 test('檔案鎖：可重入、出錯也釋放、接手已結束程序的鎖、對方仍在執行時逾時且不刪除', t => {
@@ -778,7 +782,7 @@ test('使用者約定：沒有約定與舊版 plan.json 時交接檔不變、不
   assert.equal(constraint(root, {action: 'add', value: 'x'}).changed.id, 'C-1');
 });
 
-const every = (root, n) => write(root, `${AP_DIR}/policy.yaml`, POLICY_TEMPLATE.replace('checkpoint_every: 6', `checkpoint_every: ${n}`));
+const every = (root, n) => write(root, `${AP_DIR}/policy.yaml`, STAGE_POLICY.replace('checkpoint_every: 6', `checkpoint_every: ${n}`));
 const round = (root, id) => { handoff(root, id); finish(root, id, LIVE); };
 
 test('交接點：累積派工達次數且沒有執行中的任務時提醒一次，之後重新累計；0 不提醒', t => {
@@ -906,7 +910,7 @@ test('合併確認：D2 可全部接受但改其中幾項，與 D1 分開列；G
   reply(root, ['DEC-001', 'DEC-003'], 'ACCEPT', [['DEC-002', 'OVERRIDE: b']]);
   assert.deepEqual([decRows(root)['DEC-001'][0], decRows(root)['DEC-002'], decRows(root)['DEC-003'][0], decRows(root)['DEC-004'][0]], ['CONFIRMED', ['OVERRIDDEN', 'b'], 'CONFIRMED', 'AUTO']);
   assert.match(plan(root).tasks[0].note, /改為：b/);
-  assert.equal(fs.existsSync(path.join(root, AP_DIR, 'policy.yaml')), false);                    // 沒有填類別，不寫入 learned_overrides
+  assert.equal(read(root, `${AP_DIR}/policy.yaml`), STAGE_POLICY);                              // 沒有填類別，不寫入 learned_overrides
 });
 
 test('合併回答：兩題退回同一個 Stage 時指示都保留，派工後不帶到下一次', t => {
@@ -992,7 +996,7 @@ test('子代理模型：依 Stage 的等級回傳、執行中可修改、錯誤�
   assert.deepEqual(handoff(root, 'T-001').models, {});
   assert.doesNotMatch(status(root).progress_text, /指定模型/);
   // 執行中新增只有 models 的檔案：不停止，下一次派工生效
-  write(root, P, `version: 1\n${TIERS}  stages:\n    default: light\n    analysis: strong\n    verification:\n      security: strong\n`);
+  write(root, P, STAGE_POLICY.replace('models: {}', `${TIERS}  stages:\n    default: light\n    analysis: strong\n    verification:\n      security: strong`));
   assert.deepEqual(handoff(root, 'T-005').models, {'claude-code': 'opus'});
   assert.match(status(root).progress_text, /\| T-005 \|.*（指定模型：opus）/);
   const {policy} = loadPolicy(root), of = s => modelsFor(policy, s);
@@ -1020,11 +1024,11 @@ test('子代理模型：範本檔改 models 不影響雜湊，與沒有 models �
   const root = project(t), P = `${AP_DIR}/policy.yaml`, old = 'version: 1\nparallel: 2\n';
   const hash = x => { write(root, P, x); return loadPolicy(root).hash; };
   assert.equal(hash(old + TIERS), hash(old));
-  assert.equal(hash(POLICY_TEMPLATE.replace('models: {}', TIERS.trimEnd())), hash(POLICY_TEMPLATE.replace('models: {}', TIERS + '  stages:\n    design: strong')));
-  assert.notEqual(hash(POLICY_TEMPLATE), hash(POLICY_TEMPLATE.replace('parallel: 3', 'parallel: 4')));
+  assert.equal(hash(STAGE_POLICY.replace('models: {}', TIERS.trimEnd())), hash(STAGE_POLICY.replace('models: {}', TIERS + '  stages:\n    design: strong')));
+  assert.notEqual(hash(POLICY_TEMPLATE), hash(STAGE_POLICY.replace('parallel: 3', 'parallel: 4')));
   // 範本註解中的範例可以直接取消註解使用
   const sample = POLICY_TEMPLATE.slice(POLICY_TEMPLATE.indexOf('# models:'), POLICY_TEMPLATE.indexOf('models: {}')).replace(/^# /gm, '');
-  write(root, P, POLICY_TEMPLATE.replace('models: {}\n', sample));
+  write(root, P, STAGE_POLICY.replace('models: {}\n', sample));
   assert.deepEqual([modelsFor(loadPolicy(root).policy, 'verification.security'), modelsFor(loadPolicy(root).policy, 'standards')], [{'claude-code': 'opus'}, {'claude-code': 'sonnet'}]);
   write(root, P, old); start(root, {goal: 'g', modules: ['alpha']});
   undispatch(root, [], '沒有工具');
@@ -1060,4 +1064,119 @@ test('子代理模型：record 核對實際模型，只提醒不影響結果；�
   assert.equal(actualModel({...q, env: {...env, CLAUDE_CONFIG_DIR: path.join(home, 'none')}}).state, 'UNKNOWN');
   assert.deepEqual([sameModel('opus', 'claude-opus-5-6', {}), sameModel('sonnet[1m]', 'claude-sonnet-5', {}), sameModel('opus', 'qwen3:30b', {}), sameModel('opus', 'qwen3:30b', {ANTHROPIC_DEFAULT_OPUS_MODEL: 'qwen3:30b'}), sameModel('best', 'claude-opus-5-6', {})],
     [true, true, false, true, null]);
+});
+
+test('章節讀取：只輸出指定章節與子節，找不到時列出目錄', () => {
+  const doc = '# T\n\n## 1. 甲\na\n\n### 1.1 甲一\n```\n## 9. 不是標題\n```\n\n## 2. 乙\nb\n';
+  assert.match(markdownSections(doc, ['1']), /甲一[\s\S]*不是標題/);
+  assert.doesNotMatch(markdownSections(doc, ['1']), /乙/);
+  assert.doesNotMatch(markdownSections(doc, ['1.1']), /甲\na/);
+  assert.equal(markdownSections(doc, []), '## 1. 甲\n### 1.1 甲一\n## 2. 乙');
+  assert.throws(() => markdownSections(doc, ['3']), /Unknown section: 3/);
+});
+
+// ---------- 依工作段派工（dispatch_unit: phase，預設） ----------
+function phased(t, modules = {alpha: {}}) {
+  const root = project(t, modules);
+  fs.rmSync(path.join(root, AP_DIR), {recursive: true});
+  return root;
+}
+/** 模擬子代理完成目前的 Stage：把 manifest 標 done */
+function work(root, mod, stage) {
+  const f = path.join(root, `modules/${mod}/manifest.yaml`);
+  fs.writeFileSync(f, setYamlScalar(fs.readFileSync(f, 'utf8'), `status.${stage}`, 'done'));
+}
+const report = (root, lead, result = 'DONE') => {
+  const h = path.join(root, AP_DIR, 'runs', plan(root).run, 'handoff', `${lead}.md`);
+  const text = fs.readFileSync(h, 'utf8');
+  fs.writeFileSync(h, text.slice(0, text.lastIndexOf(REPORT_MARKER)) + `${REPORT_MARKER}\n\`\`\`yaml\nresult: ${result}\nchanged: []\nnote: 完成\n\`\`\`\n`);
+};
+const statuses = root => plan(root).tasks.map(x => x.status);
+
+test('工作段：一份交接檔涵蓋整段，stage-done 逐 Stage 登記，段末 Gate 一次核准', t => {
+  const root = phased(t);
+  start(root, {goal: 'g', modules: ['alpha']});
+  assert.deepEqual(next(root).tasks.map(x => [x.id, x.segment, x.stages]), [['T-001', 'design', ['analysis', 'specification', 'standards', 'design']]]);
+  const h = handoff(root, 'T-001');
+  const brief = read(root, h.handoff);
+  for (const s of ['analysis', 'specification', 'standards', 'design']) assert.match(brief, new RegExp(`### \\d\\. ${s}（`));
+  assert.match(brief, /stage-done <project> T-001/);
+  assert.match(brief, /--section 1,2,3,4,11/);
+  assert.deepEqual(statuses(root), ['RUNNING', 'TODO', 'TODO', 'TODO']);
+  // manifest 沒更新：不通過、不算失敗次數
+  assert.match(stageDone(root, 'T-001').failure, /manifest status\.analysis/);
+  assert.equal(plan(root).tasks[0].attempts, 0);
+  for (const [s, after] of [['analysis', 'specification'], ['specification', 'standards'], ['standards', 'design']]) {
+    work(root, 'alpha', s);
+    assert.equal(stageDone(root, 'T-001').continue, after);
+  }
+  assert.equal(stageOf(root, 'alpha', 'analysis'), 'provisional');
+  work(root, 'alpha', 'design');
+  report(root, 'T-001');
+  const r = record(root, 'T-001', {interactive: true});
+  assert.deepEqual(r.stages.map(x => x.status), ['PROVISIONAL', 'PROVISIONAL', 'PROVISIONAL', 'PROVISIONAL']);
+  assert.equal(fs.existsSync(path.join(root, h.handoff)), false);
+  const q = questions(root).question;
+  assert.deepEqual([q.kind, q.keys], ['GATE', ['T-001', 'T-002', 'T-004']]);
+  reply(root, q.keys, 'APPROVE');
+  assert.deepEqual(statuses(root), ['DONE', 'DONE', 'DONE', 'DONE']);
+});
+
+test('工作段：D3 讓段提前結束，回答後由該 Stage 起重新派工，期間不先問 Gate', t => {
+  const root = phased(t);
+  start(root, {goal: 'g', modules: ['alpha']});
+  handoff(root, 'T-001');
+  work(root, 'alpha', 'analysis');
+  stageDone(root, 'T-001');
+  const d = decide(root, {task: 'T-001', level: 'D3', question: 'q', decision: 'a', evidence: 'x', stages: 'design'});
+  work(root, 'alpha', 'specification');
+  const stop = stageDone(root, 'T-001');
+  assert.match(stop.stop, /T-002 為 DEFERRED/);
+  assert.equal(plan(root).tasks.find(x => x.id === 'T-002').decisions[0], d.id);
+  record(root, 'T-001', {interactive: true});
+  assert.equal(questions(root).question.kind, 'DECISION');
+  reply(root, [d.id], '採用 a');
+  assert.deepEqual(statuses(root), ['PROVISIONAL', 'TODO', 'TODO', 'TODO']);
+  const n = nextInteractive(root);
+  assert.deepEqual([n.action, n.tasks[0].id, n.tasks[0].stages], ['DISPATCH', 'T-002', ['specification', 'standards', 'design']]);
+});
+
+test('工作段：設計未核准不往下開發，核准後開發與測試各是一個工作段', t => {
+  const root = phased(t, {alpha: {short: false, edits: [['prototype:\n    status: pending', 'prototype:\n    status: not_applicable']]}});
+  start(root, {goal: 'g', modules: ['alpha']});
+  handoff(root, 'T-001');
+  for (const s of ['analysis', 'specification', 'standards']) { work(root, 'alpha', s); stageDone(root, 'T-001'); }
+  work(root, 'alpha', 'design');
+  report(root, 'T-001');
+  record(root, 'T-001');
+  assert.equal(next(root).stop, true);
+  assert.equal(nextInteractive(root).action, 'ASK');
+  reply(root, questions(root).question.keys, 'APPROVE');
+  assert.deepEqual(next(root).tasks[0].stages, ['development.backend', 'development.frontend']);
+});
+
+test('工作段：子代理沒用 stage-done 就做完整段時，record 一併登記', t => {
+  const root = phased(t);
+  start(root, {goal: 'g', modules: ['alpha']});
+  handoff(root, 'T-001');
+  for (const s of ['analysis', 'specification', 'standards', 'design']) work(root, 'alpha', s);
+  report(root, 'T-001');
+  const r = record(root, 'T-001');
+  assert.deepEqual(r.stages.map(x => x.status), ['PROVISIONAL', 'PROVISIONAL', 'PROVISIONAL', 'PROVISIONAL']);
+  assert.equal(stageOf(root, 'alpha', 'design'), 'provisional');
+});
+
+test('CLI：next --dispatch 直接產生交接檔，record --then-next 回傳下一步', t => {
+  const root = phased(t);
+  const run = (...a) => spawnSync(process.execPath, [cli, ...a, '--json'], {encoding: 'utf8', windowsHide: true});
+  start(root, {goal: 'g', modules: ['alpha']});
+  const n = JSON.parse(run('next', root, '--dispatch').stdout);
+  assert.ok(fs.existsSync(path.join(root, n.tasks[0].handoff)));
+  work(root, 'alpha', 'analysis');
+  assert.equal(JSON.parse(run('stage-done', root, 'T-001', '--note', 'ok').stdout).continue, 'specification');
+  report(root, 'T-001', 'FAILED');
+  const r = JSON.parse(run('record', root, 'T-001', '--then-next').stdout);
+  assert.equal(r.records[0].stages.at(-1).status, 'TODO');
+  assert.equal(r.next.tasks[0].id, 'T-002');
+  assert.ok(fs.existsSync(path.join(root, r.next.tasks[0].handoff)));
 });
