@@ -899,7 +899,7 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 | `packet` | 產生 `review-packet.md`：1 必須先處理（`BLOCKED`、`FAILED`、`D4`）、2 等待決定的問題（`DEFERRED`）、3 待核准 Gate（依 Stage 順序）、4 `D2` 決策、5 `D1` 決策，文末 `answers` YAML 區塊。run 改為 `WAITING_REVIEW`，並回傳 `checkpoint`（見下方「交接點」）。已有填寫的回覆時拒絕重新產生，須先 `apply-review`。 |
 | `apply-review` | 套用 `answers`：Gate `APPROVE`（上游需已核准，依順序處理，非 Gate 的先行任務隨上游一併完成）或 `CHANGES: <說明>`（該任務與下游改回待辦，manifest 改 `pending`）；決策 `ACCEPT`、`OVERRIDE: <新決定>`（從決策任務與影響 Stage 中最早者起重做，類別加入 `learned_overrides`）；`DEFERRED` 決策填答案即由 Human 決定；`D1_ALL: ACCEPT`；`BLOCKED`／`FAILED` 任務 `RETRY[: 指示]`；要由前面 Stage 修正時用 `RETURN`（見下方「退回前面的 Stage」）。套用後審查包改名為 `review-packet-<時間>.applied.md`。 |
 
-**工作段**（`policy.yaml` 的 `dispatch_unit: phase`，預設）：任務仍是一個 Stage 一筆，同一個 Module 同一段的任務交給同一個子代理。
+**工作段**（v5.21.0 起，`policy.yaml` 的 `dispatch_unit: phase`，預設）：任務仍是一個 Stage 一筆，同一個 Module 同一段的任務交給同一個子代理。
 
 | 工作段 | Stage |
 |---|---|
