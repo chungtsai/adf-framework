@@ -28,13 +28,13 @@ description: 連續自動執行 ADF Stage 的調度者：把 Module 的待辦 St
 ## 步驟
 工具一律以 `node <skill-root>/adf-project-install/scripts/autopilot.mjs <子指令> <project> --json` 執行（下稱 `autopilot`）。
 
-1. **續跑或建立**：執行 `autopilot status`。有進行中的 run 時從它續跑（不重做已完成或先行完成的任務）；狀態為 `WAITING_REVIEW` 時跳到第 7 步。沒有時執行 `autopilot start --goal "<目標>" --module <id>...`；回傳 `state: DONE`（沒有待辦 Stage）時跳到第 8 步。
+1. **續跑或建立**：執行 `autopilot status`。有進行中的 run 時從它續跑（不重做已完成或先行完成的任務，並遵守回傳的 `constraints`）；狀態為 `WAITING_REVIEW` 時，審查包已存在，不重新執行 `packet`，直接處理第 7 步的使用者回覆。沒有時執行 `autopilot start --goal "<目標>" --module <id>... [--constraint "<約定>"]...`，把使用者交代的限制（例如「不要讀某份文件」）逐條帶入；回傳 `state: DONE`（沒有待辦 Stage）時跳到第 8 步。
 2. **取得任務**：執行 `autopilot next`。`done: true` 時跳到第 8 步；`stop: true`（exit 3）時跳到第 6 步；否則取得最多 `parallel` 個可執行任務（同一個 Module 一次一個）。
 3. **派發**：對本波次所有任務一次執行 `autopilot handoff <T-1> [T-2 ...]` 批次產生交接檔，再派子代理，提示只寫：「讀取 `<handoff 路徑>` 並依其完成；回覆只寫『已完成』，結果寫在交接檔尾端的回報區塊。」互不相依的任務並行派發。開不了子代理時改到第 9 步。
 4. **登記**：子代理結束後執行 `autopilot record <T-1> [T-2 ...]`（可單筆或批次）。**只讀工具的 JSON 輸出**，不讀子代理的完整回覆、交接檔內容或 Artifact。
 5. **循環**：讀 `.adf/autopilot/runs/<run>/progress.md`（≤40 行），回到第 2 步。`record` 回傳 `stop: true` 時等其他執行中的任務都 `record` 後跳到第 6 步。
 6. **獨立驗收**：先以 `report.mjs <project> --json` 或 `module-check.mjs modules/<id> --gate --no-rerun-hooks --json` 取得各 Module 的唯讀預檢結果；若本次 run 有 `AUTO` 的 `D2` 決策，再派一個沒有參與執行的子代理逐一檢查那些 `D2` 決策與其 Evidence（不支持時以 `autopilot decide` 另登記 `D3`、`--conflict`），回覆 ≤10 行。沒有 `AUTO` `D2` 決策時可省去額外審查子代理。
-7. **批次審查包**：執行 `autopilot packet`，回覆使用者一段摘要（完成、先行、等待決定、待核准 Gate 與各等級決策的數量）與審查包路徑 `.adf/autopilot/runs/<run>/review-packet.md`，然後結束本次執行。使用者回覆後（在檔案填寫 `answers`，或在對話中回覆），把**使用者明確給的答案**逐字填入 `answers`（代號照審查包所列，多個 Module 時為 `T-011_DEC-001`；使用者只說 `DEC-001` 而有多個符合時先問是哪一個），執行 `autopilot apply-review`，回報結果；使用者要由前面的 Stage 修正時，填 `RETURN <Stage>[, <Stage>]: <指示>`；回傳 `state: DONE` 時跳到第 8 步，否則從第 2 步續跑。
+7. **批次審查包**：執行 `autopilot packet`，回覆使用者一段摘要（完成、先行、等待決定、待核准 Gate 與各等級決策的數量）與審查包路徑 `.adf/autopilot/runs/<run>/review-packet.md`，並建議使用者看審查包時先清空對話（`/clear`），看完再輸入 `/adf-autopilot` 續跑（對話閒置過久再繼續，要重讀整段內容），然後結束本次執行。使用者回覆後（在檔案填寫 `answers`，或在對話中回覆），把**使用者明確給的答案**逐字填入 `answers`（代號照審查包所列，多個 Module 時為 `T-011_DEC-001`；使用者只說 `DEC-001` 而有多個符合時先問是哪一個），執行 `autopilot apply-review`，回報結果；使用者要由前面的 Stage 修正時，填 `RETURN <Stage>[, <Stage>]: <指示>`；回傳 `state: DONE` 時跳到第 8 步，否則從第 2 步續跑。
 8. **結束**：全部任務完成時，工具已刪除執行暫存，依回傳的 `progress_text` 回報各 Module 的狀態（`cleaned: false` 時請使用者手動刪除該 run 資料夾），建議使用者執行 `adf-acceptance-checklist`（Human 簽核驗收）後再執行 `adf-development-complete`；兩者不由本 Skill 執行。
 9. **開不了子代理**：依 `core/runtime-compat.md`「子代理」執行 `autopilot undispatch`，提醒使用者並等候選擇；沒有得到選擇就停止。`next` 回傳 `execution_hint` 時先確認現在能不能開子代理，能就執行 `execution agent` 恢復派工。使用者同意在同一個 session 執行時（`execution inline`），自己依交接檔執行一個任務、填寫回報區塊後 `record`，再停下來請使用者選擇清空對話後輸入 `/adf-autopilot` 續跑，或直接繼續；省略第 6 步的獨立審查，並在摘要說明哪些任務未隔離執行。
 
@@ -51,6 +51,7 @@ description: 連續自動執行 ADF Stage 的調度者：把 Module 的待辦 St
 
 ## 禁止事項
 - 不得自行填寫或推測審查包的 `answers`；只能填入使用者明確給的答案。使用者說「全部照建議」時，只能套用 `D1_ALL: ACCEPT` 與逐條列出的 `D2` `ACCEPT`，不得代替 Human 核准 Gate 或回答 `D3`／`D4`。
+- 不得把使用者的限制只寫在派工提示：執行中新增的限制用 `autopilot.mjs constraint <project> add "<原文>"` 記錄（只跟調度者有關的加 `--scope dispatch`），工具會寫入之後每份交接檔。
 - 不得自行刪除 `.adf/autopilot/` 的檔案；清理只由工具執行。
 - 不得修改 `policy.yaml`、`plan.json` 或決策檔的 Status 來讓流程繼續；`learned_overrides` 只由 `apply-review` 寫入。
 - 不得把 `provisional` 改為 `done`、把 Review 標 `APPROVED`，或執行 `adf-acceptance-checklist` 的簽核與 `adf-development-complete`。

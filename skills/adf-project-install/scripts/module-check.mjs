@@ -277,11 +277,24 @@ function scalar(v, line) {
 }
 
 const BLOCK_SCALAR = /^([|>])([+-])?(\d+)?$/;
+const BLOCK_HEADER = /^(- +)?[A-Za-z_][\w-]*:\s+[|>][+-]?\d*$/;
 
 export function parseYaml(text) {
   const rawLines = String(text ?? '').replace(/^﻿/, '').split(/\r?\n/);
   const lines = [];
+  // 區塊字串（| 與 >）的內容是文字，不套用縮排倍數、Tab、註解與 --- 的檢查；scope 為其上層欄位的縮排
+  let scope = null, blanks = 0;
   rawLines.forEach((raw, i) => {
+    if (scope !== null) {
+      if (!raw.trim()) { blanks++; return; }
+      const indent = raw.length - raw.replace(/^ +/, '').length;
+      if (indent > scope) {
+        for (; blanks; blanks--) lines.push({indent: Infinity, content: '', line: i + 1, raw: ''});
+        lines.push({indent, content: raw.trim(), line: i + 1, raw});
+        return;
+      }
+      scope = null; blanks = 0;
+    }
     if (/^\t| \t|^\s*\t/.test(raw)) throw new YamlError(`第 ${i + 1} 行：不可用 Tab 縮排`);
     const s = stripComment(raw).replace(/\s+$/, '');
     if (!s.trim()) return;
@@ -289,6 +302,8 @@ export function parseYaml(text) {
     const indent = s.length - s.trimStart().length;
     if (indent % 2) throw new YamlError(`第 ${i + 1} 行：縮排必須是 2 個空白的倍數`);
     lines.push({indent, content: s.trim(), line: i + 1, raw});
+    const head = BLOCK_HEADER.exec(s.trim());
+    if (head) scope = indent + (head[1] ? 2 : 0);
   });
   if (!lines.length) return {};
   const isItem = c => c === '-' || c.startsWith('- ');
@@ -297,11 +312,11 @@ export function parseYaml(text) {
     const parts = [];
     let baseIndent = null;
     while (i < lines.length && lines[i].indent > parentIndent) {
-      if (baseIndent === null) baseIndent = lines[i].indent;
-      parts.push(lines[i].raw.slice(baseIndent));
+      if (baseIndent === null && lines[i].raw) baseIndent = lines[i].indent;
+      parts.push(lines[i].raw.slice(Math.min(baseIndent ?? 0, lines[i].indent)));
       i++;
     }
-    const textVal = style === '>' ? parts.map(p => p.trim()).join(' ') : parts.join('\n');
+    const textVal = style === '>' ? parts.map(p => p.trim()).filter(Boolean).join(' ') : parts.join('\n');
     return [chomp === '-' ? textVal.replace(/\n+$/, '') : textVal, i];
   }
   function block(i, indent) {

@@ -220,7 +220,7 @@ P1 完成後，在 Claude Code 與 Codex 各用一個真實 Module 走完 Requir
 
 - **小工作會變慢也更貴**：每個 agent 都要重讀規範與 Artifact。改一行文字請用 `adf-develop`，統籌的說明要主動這樣建議。
 - **統籌判斷錯誤**：它只看摘要，可能不知道內容有問題。靠 `module-check`、獨立驗收與 Human Gate 補足，不靠統籌自己發現。
-- **對話過長**：統籌的對話仍會慢慢累積。狀態在檔案，可以隨時清空後續跑。
+- **對話過長**：統籌的對話仍會慢慢累積。實測 1 個 Module 派工 28 次後，主對話到 367k token 並觸發自動壓縮。已加入交接點與使用者約定（`core/module-format.md` 14.6）；合併提問見 [coordinator-questions.md](coordinator-questions.md)（已實作）。
 - **權限詢問**：背景 agent 需要授權時，提示會出現在主對話，使用者可能看到不熟悉的指令。
 
 ## 10. 待確認
