@@ -40,7 +40,6 @@ import {loadHooks, HOOKS_FILE, STAGES as HOOK_STAGES, missingHooks, validFlowHoo
 import {loadGuidance, GUIDANCE_FILE, appliesTo as guideAppliesTo, live as guideLive} from './guidance.mjs';
 import {createRunCache} from './run-cache.mjs';
 import {withFileLock, writeFileAtomic} from './file-lock.mjs';
-import {checkModels, modelsFor, actualModel} from './subagent-model.mjs';
 
 export const FORMAT = 1;
 export const AP_DIR = '.adf/autopilot';
@@ -82,13 +81,6 @@ export class ToolError extends Error {}
 const fail = msg => { throw new ToolError(msg); };
 
 // ---------- policy ----------
-/** 模型不影響決策與核准，執行中可以調整：雜湊不含 models 區塊；只設定 models 的檔案視同預設 policy */
-function policyHash(text, y) {
-  if ('models' in y && Object.keys(y).every(k => ['version', 'models'].includes(k))) return 'default';
-  const lines = text.split('\n'), at = lines.findIndex(l => /^models:/.test(l));
-  if (at >= 0) { let end = at + 1; while (end < lines.length && /^\s+\S/.test(lines[end])) end++; lines.splice(at, end - at); }
-  return sha(lines.join('\n'));
-}
 export function loadPolicy(project) {
   const p = path.join(project, AP_DIR, 'policy.yaml');
   const text = readText(p);
@@ -103,10 +95,9 @@ export function loadPolicy(project) {
   if (!DISPATCH_UNITS.includes(policy.dispatch_unit)) fail(`policy.yaml 的 dispatch_unit 必須是 ${DISPATCH_UNITS.join(' 或 ')}（目前：${policy.dispatch_unit}）`);
   // 每個 Gate 都要停下時不可能整段交給同一個子代理
   if (policy.gate_mode === 'stage') { policy.provisional_depth = 0; policy.dispatch_unit = 'stage'; }
-  policy.models = checkModels(y.models, PIPELINE, fail);
   policy.stop_on = Array.isArray(policy.stop_on) ? policy.stop_on : [];
   policy.learned_overrides = Array.isArray(policy.learned_overrides) ? policy.learned_overrides.map(String) : [];
-  return {policy, hash: policyHash(text, y)};
+  return {policy, hash: sha(text)};
 }
 
 function addLearnedOverrides(project, categories) {
@@ -693,8 +684,6 @@ note:              # 一句話摘要（≤ 80 字）
   const p = handoffPath(project, plan, t.id);
   fs.mkdirSync(path.dirname(p), {recursive: true});
   fs.writeFileSync(p, body);
-  t.models = inline ? {} : modelsFor(policy, t.stage, bundle.length > 1 ? segmentOf(t.stage) : null);
-  delete t.model_check;
   if (bundle.length > 1) {
     t.bundle = bundle.map(x => x.id);
     for (const x of bundle) { x.lead = t.id; delete x.note_pending; }
@@ -702,7 +691,7 @@ note:              # 一句話摘要（≤ 80 字）
   plan.since_checkpoint = (plan.since_checkpoint || 0) + 1;
   if (!ctx?.deferSave) savePlan(project, plan, {policy});
   journal(project, plan, 'handoff', {task: t.id, errors_before: errs, ...(bundle.length > 1 ? {bundle: t.bundle} : {})});
-  return {run: plan.run, task: t.id, handoff: posix(path.relative(project, p)), models: t.models, ...(bundle.length > 1 ? {stages: bundle.map(x => x.stage)} : {}), policy: {provisional_depth: policy.provisional_depth}};
+  return {run: plan.run, task: t.id, handoff: posix(path.relative(project, p)), ...(bundle.length > 1 ? {stages: bundle.map(x => x.stage)} : {}), policy: {provisional_depth: policy.provisional_depth}};
 }
 
 /** 開始做一個任務：記錄開始時的狀態，供登記時比較 */
@@ -817,7 +806,6 @@ function recordSegment(project, plan, lead, ctx) {
     Object.assign(step.task, {status: 'RUNNING', started_at, errors_before, valid_hooks, executed: cur.executed});
     cur = step.task;
   }
-  if (lead.models && Object.keys(lead.models).length) lead.model_check = checkModel(plan, lead, lead.started_at);
   const ran = members.filter(x => x.status !== 'TODO' || x === cur);
   for (const x of members) delete x.lead;
   delete lead.bundle;
@@ -826,11 +814,8 @@ function recordSegment(project, plan, lead, ctx) {
   if (!ctx?.deferSave) { savePlan(project, plan, {policy, decs: allDecs}); if (!failure) removeTemp(handoffPath(project, plan, lead.id)); }
   const last = cur || ran.at(-1) || lead;
   return {run: plan.run, task: lead.id, status: last.status, failure, decisions: [...new Set(members.flatMap(x => x.decisions))],
-    stages: ran.map(x => ({task: x.id, stage: x.stage, status: x.status})), stop: !!stop, reason: stop, ...modelReport(lead)};
+    stages: ran.map(x => ({task: x.id, stage: x.stage, status: x.status})), stop: !!stop, reason: stop};
 }
-const checkModel = (plan, t, since) => (t.models['claude-code'] ? actualModel({requested: t.models['claude-code'], run: plan.run, task: t.id, since}) : {requested: t.models.codex, actual: [], state: 'UNKNOWN', reason: 'Codex 尚不支援核對'});
-const modelReport = t => (Object.keys(t.models || {}).length ? {model_check: t.model_check,
-  ...(t.model_check?.state === 'MISMATCH' ? {notice: `告訴使用者：${t.id} 指定模型 ${t.model_check.requested}，實際使用 ${t.model_check.actual.join('、')}；任務結果照常採用，要不要重做由使用者決定`} : {})} : {});
 function recordTask(project, taskId, ctx) {
   const plan = ctx?.plan || requireRun(project);
   const t = taskOf(plan, taskId);
@@ -884,21 +869,16 @@ function recordTask(project, taskId, ctx) {
     if (raw !== 'not_applicable') setStage(project, t.module, t.stage, t.status === 'DONE' ? 'done' : t.status === 'PROVISIONAL' ? 'provisional' : 'pending');
     if (t.status !== 'DEFERRED') t.note = null;
   }
-  // 只供提醒：核對結果不影響任務成敗
-  const asked = !t.lead && Object.keys(t.models || {}).length > 0;
-  if (asked) t.model_check = checkModel(plan, t, t.started_at);
   const stop = ctx?.interactive ? null : stopState(project, plan, policy, allDecs);
   if (stop && plan.state === 'ACTIVE' && !plan.tasks.some(x => x.status === 'RUNNING')) { plan.state = 'STOPPED'; plan.stop_reason = stop; }
   if (!ctx?.deferSave) { savePlan(project, plan, {policy, decs: allDecs}); dropHandoffs(project, plan, [t.id]); }
-  journal(project, plan, 'record', {task: t.id, status: t.status, attempts: t.attempts, failure, errors_after: errorsAfter, decisions: t.decisions, ...(asked ? {model_check: t.model_check} : {})});
-  return {run: plan.run, task: t.id, status: t.status, failure, decisions: t.decisions, stop: !!stop, reason: stop, ...(asked ? modelReport(t) : {}),
+  journal(project, plan, 'record', {task: t.id, status: t.status, attempts: t.attempts, failure, errors_after: errorsAfter, decisions: t.decisions});
+  return {run: plan.run, task: t.id, status: t.status, failure, decisions: t.decisions, stop: !!stop, reason: stop,
     ...(isInline(plan) ? {checkpoint: '未隔離執行：先停下來，請使用者選擇清空對話後續跑，或直接繼續下一個任務'} : {})};
 }
 
 // ---------- progress ----------
 const STATUS_LABEL = {TODO: '待辦', RUNNING: '執行中', DONE: '完成', PROVISIONAL: '先行（待核准）', BLOCKED: '阻擋', DEFERRED: '等待 Human 決定', FAILED: '失敗'};
-const modelText = t => { const m = Object.entries(t.models || {}); return m.length ? `（指定模型：${m.map(([a, v]) => (m.length > 1 ? `${a} ${v}` : v)).join('、')}${checkText(t.model_check)}）` : ''; };
-const checkText = c => (!c ? '' : c.state === 'MISMATCH' ? `；實際 ${c.actual.join('、')}，不一致` : c.state === 'MATCH' ? '，已核對' : '；實際使用無法確認');
 export function renderProgress(project, plan, ctx = {}) {
   let compact = 5;
   if (ctx.policy) compact = ctx.policy.compact_every;
@@ -914,7 +894,7 @@ export function renderProgress(project, plan, ctx = {}) {
   lines.push('| 任務 | Module | Stage | 狀態 | 摘要 |', '|---|---|---|---|---|');
   if (done.length > compact) lines.push(`| ${done[0].id}～${done.at(-1).id} | — | — | 完成 ${done.length} 個 | 細節見 plan.json |`);
   const max = 25;
-  for (const t of rows.slice(0, max)) lines.push(`| ${t.id} | ${t.module} | ${t.stage} | ${STATUS_LABEL[t.status]}${t.attempts ? `（失敗 ${t.attempts} 次）` : ''}${modelText(t)} | ${String(t.note || t.summary || '').replace(/\s+/g, ' ').replace(/\|/g, '\\|').slice(0, 60)} |`);
+  for (const t of rows.slice(0, max)) lines.push(`| ${t.id} | ${t.module} | ${t.stage} | ${STATUS_LABEL[t.status]}${t.attempts ? `（失敗 ${t.attempts} 次）` : ''} | ${String(t.note || t.summary || '').replace(/\s+/g, ' ').replace(/\|/g, '\\|').slice(0, 60)} |`);
   if (rows.length > max) lines.push(`| … | | | 另有 ${rows.length - max} 個 | |`);
   lines.push('', `- 決策：AUTO ${count(d => d.status === 'AUTO')}（D1 ${count(d => d.status === 'AUTO' && d.level === 'D1')}、D2 ${count(d => d.status === 'AUTO' && d.level === 'D2')}）、DEFERRED ${count(d => d.status === 'DEFERRED')}、CONFIRMED ${count(d => d.status === 'CONFIRMED')}、OVERRIDDEN ${count(d => d.status === 'OVERRIDDEN')}`);
   lines.push(`- 待核准 Gate：${plan.tasks.filter(t => t.status === 'PROVISIONAL' && t.gate).length}`);
@@ -1421,7 +1401,7 @@ function parseArgs(argv) {
 /** 直接為可執行的任務產生交接檔，調度者少一次往返 */
 function dispatch(project, result) {
   if (result.checkpoint) return result; // 先讓使用者決定是否交接；選擇繼續後再取一次才派工
-  for (const t of result.tasks) t.models = handoff(project, t.id).models;
+  for (const t of result.tasks) handoff(project, t.id);
   return result;
 }
 function nextStep(project, interactive) {
@@ -1470,7 +1450,7 @@ export function main(argv) {
       if (a.thenNext) {
         const records = a._.map(id => record(project, id, a.interactive ? {interactive: true} : null));
         const n = nextStep(project, a.interactive);
-        print({run: n.run, records, next: n}, a.json, r => [...r.records.map(x => `${x.task} → ${x.status}${x.failure ? `（${x.failure}）` : ''}${x.notice ? `\n${x.notice}` : ''}`), stepText(r.next)].join('\n'));
+        print({run: n.run, records, next: n}, a.json, r => [...r.records.map(x => `${x.task} → ${x.status}${x.failure ? `（${x.failure}）` : ''}`), stepText(r.next)].join('\n'));
         return stepCode(n);
       }
       if (a._.length === 1) { const r = record(project, a._[0], a.interactive ? {interactive: true} : null); print(r, a.json, x => `${x.task} → ${x.status}${x.failure ? `（${x.failure}）` : ''}${x.stop ? `\n停止：${x.reason}` : ''}`); return r.stop ? 3 : 0; }

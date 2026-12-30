@@ -2,7 +2,7 @@
 
 > 狀態：**P0、P1 已實作，已升版為 `v5.21.0`（測試版）；第 8 節為實測**（以 `v5.20.0` 為基準）。第 7 節三項已依建議確認：預設 `phase`、設計段末一次核准、核准前不先行開發。P2 只做了一次小型實測。
 >
-> 與草案的差異：段內同時只有目前的任務是 `RUNNING`；`dispatch_unit` 記在 `plan.json`，舊 run 沿用逐 Stage；`models.phases` 沒有設定時用 `stages.default`。
+> 與草案的差異：段內同時只有目前的任務是 `RUNNING`；`dispatch_unit` 記在 `plan.json`，舊 run 沿用逐 Stage。
 >
 > 一句話：子代理由「一個 Stage 一個」改為「一個工作段一個」，只分**設計、開發、測試**三段；Stage、決策、核准與檢查規則不變。
 
@@ -81,7 +81,7 @@ Human 回答後，從受影響的最早 Stage 開新的子代理。
 
 ### 3.3 模型
 
-一段只能用一個模型。`models` 新增 `phases`（例如 `{design: strong, develop: strong, test: light}`），`dispatch_unit: phase` 時使用，`stages` 只在 `stage` 模式使用。
+草案原有 `models.phases`；子代理模型設定已在 `v5.20.0` 定版前移除，本版不提供。
 
 ## 4. 減少單次讀取量
 
@@ -108,7 +108,7 @@ Human 回答後，從受影響的最早 Stage 開新的子代理。
 | 階段 | 內容 | 改動 |
 |---|---|---|
 | P0 | 章節讀取（第 4 節）、`next`／`record` 合併回合 | `project.mjs`、`autopilot.mjs`、各 Skill 的引用 |
-| P1 | `dispatch_unit`、合併交接檔、`stage-done`、段末核准、`provisional_depth` 改以段計算、`models.phases` | `autopilot.mjs`、`policy.yaml`、`core/module-format.md` 14.6／14.7、`adf-autopilot`、`adf-coordinator`、測試、網站 |
+| P1 | `dispatch_unit`、合併交接檔、`stage-done`、段末核准、`provisional_depth` 改以段計算 | `autopilot.mjs`、`policy.yaml`、`core/module-format.md` 14.6／14.7、`adf-autopilot`、`adf-coordinator`、測試、網站 |
 | P2 | 依第 5 節量測結果調整分段與預設值 | 視結果 |
 
 另一份提案「開放式外部 Invoker」（尚未提交） 解決的是主對話累積與 Host 綁定，不會減少子代理的固定開銷；本提案與它可各自實作，建議先做本提案。

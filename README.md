@@ -9,15 +9,14 @@ ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「
 - **依工作段派工**：統籌與自動駕駛改為每個 Module 分設計、開發、測試三段，一段一個子代理，不再一個階段一個。設計段的關卡在段末一次核准，核准後才開始開發。
 - **只讀需要的規格章節**：`project.mjs resolve <project> core/module-format.md --section <章節>`，子代理不必整份讀入。
 - **實測**：相較逐階段派工，費用少約 38～46%、耗時少約 37～46%（兩個測試 Module，各跑一次）。仍比單一對話的 `adf-develop` 多約六成費用。
-- 要回到逐階段派工，在 `.adf/autopilot/policy.yaml` 設 `dispatch_unit: stage`。`v5.20.0` 只發布過測試版，它的內容都包含在本版。
-- 由 v5.19／v5.20 測試版升級見 [v5.20 → v5.21 SOP](docs/upgrades/5.20-to-5.21.md)，版本說明見 [docs/releases/5.21.md](docs/releases/5.21.md)。
+- 要回到逐階段派工，在 `.adf/autopilot/policy.yaml` 設 `dispatch_unit: stage`。本版以 `v5.20.0` 正式版為基礎。
+- 由 v5.19／v5.20 升級見 [v5.20 → v5.21 SOP](docs/upgrades/5.20-to-5.21.md)，版本說明見 [docs/releases/5.21.md](docs/releases/5.21.md)。
 
 ## v5.20.0 重點
 
 - **統籌合併提問**：同一個任務的高風險問題一起列出（最多 4 題），可回「1A、2B、3 晚點再說」，仍須逐題回答；AI 已先採用的決定可回「全部接受，除了…」。晚點再回答的題目不會擋住其他 Module。
 - **記住你交代的限制**：「不要讀某份文件」「不要 commit」等約定會存檔，寫入之後每份交接檔，清空對話後仍有效。
 - **提醒交接**：統籌累積派工 6 次、自動駕駛產生審查包時，提醒清空對話再續跑，避免對話越長用量越高。次數由 `.adf/autopilot/policy.yaml` 的 `checkpoint_every` 調整，`0` 不提醒。
-- **子代理可以用不同模型**：在 `.adf/autopilot/policy.yaml` 的 `models` 為每個階段選等級（例如 `strong`、`light`），模型名稱集中在一處對應，換名時只改一行。Claude Code 會核對實際使用的模型，不一致時提醒；沒有設定時行為不變。
 - **「你代我回答」只提建議**：統籌派唯讀子代理查依據後提出建議，由你確認才寫入。
 - **修正**：子代理以多行文字回報原因時不再被誤判為失敗；重跑 `packet` 不再蓋掉已填寫的回覆；兩題退回同一個 Stage 時指示都會保留。
 - 既有 Module 不需修改。由 v5.19 升級見 [v5.19 → v5.20 SOP](docs/upgrades/5.19-to-5.20.md)，版本說明見 [docs/releases/5.20.md](docs/releases/5.20.md)。

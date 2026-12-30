@@ -892,8 +892,8 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 | `status` | 進行中 run 的狀態、`progress.md` 內容與使用者約定；沒有時 `run: null`（舊版留下已完成的 run 時顯示最近一次）。 |
 | `next` | 可執行的任務：相依都已 `DONE`／`PROVISIONAL`、上游先行任務數不超過 `provisional_depth`、同一個 Module 沒有執行中的任務，最多 `parallel` 個。沒有可執行任務、有 `D4`／`BLOCKED`、`policy.yaml` 被修改或等待審查時 `stop: true`（exit 3）。 |
 | `stage-done <T-id> [--note] [--changed] [--needs-approval]` | 工作段內完成一個 Stage 時由子代理執行：檢查同 `record`，通過才登記並回傳 `continue`（下一個 Stage）或 `stop`（原因）；沒通過回傳 `failure`（exit 3），不算失敗次數，修正後重跑。 |
-| `next --dispatch`、`record <T-id>... --then-next` | 直接為可執行的任務產生交接檔（`tasks[].handoff`、`tasks[].models`），省去個別呼叫 `handoff`；`--then-next` 在登記後回傳 `records` 與 `next`。兩者都可加 `--interactive`。回傳有 `checkpoint` 時不派工，使用者選擇繼續後再取一次。 |
-| `handoff <T-id>` | 產生交接檔 `handoff/<T-id>.md`（目標、Preflight、輸入檔、決策規則、限制、完成標準、回報區塊），記錄開始時 `module-check` 的 ERROR 數，任務改 `RUNNING`。Preflight 依 8.2 的階段對照列出本 Stage 適用的 Hook 與導引插入點，沒有時才標示可略過。回傳 `models`：派工時要指定的模型。不符合 `next` 的條件時拒絕。 |
+| `next --dispatch`、`record <T-id>... --then-next` | 直接為可執行的任務產生交接檔（`tasks[].handoff`），省去個別呼叫 `handoff`；`--then-next` 在登記後回傳 `records` 與 `next`。兩者都可加 `--interactive`。回傳有 `checkpoint` 時不派工，使用者選擇繼續後再取一次。 |
+| `handoff <T-id>` | 產生交接檔 `handoff/<T-id>.md`（目標、Preflight、輸入檔、決策規則、限制、完成標準、回報區塊），記錄開始時 `module-check` 的 ERROR 數，任務改 `RUNNING`。Preflight 依 8.2 的階段對照列出本 Stage 適用的 Hook 與導引插入點，沒有時才標示可略過。不符合 `next` 的條件時拒絕。 |
 | `decide --task --level --question --decision --evidence --stages [--options --ids --category --conflict --changes-behavior]` | 依 14.2 分級與升級後寫入一列 `DEC-*`，回傳 `AUTO` 或 `DEFERRED` 與給子代理的指示；`D4` 時 exit 3。 |
 | `record <T-id>` | 解析交接檔尾端的回報（`result: DONE|BLOCKED|FAILED`、`needs_approval`、`changed`、`blocked_reason`、`note`）。回報格式錯誤、`DONE` 但 manifest 未完成、`module-check` 的 ERROR 比開始時多，或本 Stage 的必要 Hook 沒有有效通過紀錄（見下方「必要 Hook」）都算失敗一次，達 `retry` 次後 `FAILED`。成功時：有 `DEFERRED` 決策 → `DEFERRED`；Human Gate（或回報 `needs_approval: true`，或本 Stage 產出的列仍為 `DRAFT`，例如測試案例）或上游先行 → `PROVISIONAL`（manifest 改 `provisional`）；其他 → `DONE`。 |
 | `packet` | 產生 `review-packet.md`：1 必須先處理（`BLOCKED`、`FAILED`、`D4`）、2 等待決定的問題（`DEFERRED`）、3 待核准 Gate（依 Stage 順序）、4 `D2` 決策、5 `D1` 決策，文末 `answers` YAML 區塊。run 改為 `WAITING_REVIEW`，並回傳 `checkpoint`（見下方「交接點」）。已有填寫的回覆時拒絕重新產生，須先 `apply-review`。 |
@@ -921,7 +921,7 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 
 會寫入狀態的子指令以 `.adf/autopilot/.lock` 依序執行，多個子代理可以同時 `decide`。持有鎖的程序已結束時自動接手；等待超過 30 秒時停止並說明是哪個程序（exit 2），不強制寫入。`.lock` 不提交到 git。
 
-`answers` 只能填入 Human 明確給的答案。檔案位置：`.adf/autopilot/policy.yaml`（選填，範本 `template/autopilot/policy.yaml`；`models` 以外的欄位在執行中被修改時停止，只有 `apply-review` 會更新）、`.adf/autopilot/runs/<run>/`（`plan.json`、`progress.md`、`journal.jsonl`、`handoff/`、審查包）。
+`answers` 只能填入 Human 明確給的答案。檔案位置：`.adf/autopilot/policy.yaml`（選填，範本 `template/autopilot/policy.yaml`；執行中被修改時停止，只有 `apply-review` 會更新）、`.adf/autopilot/runs/<run>/`（`plan.json`、`progress.md`、`journal.jsonl`、`handoff/`、審查包）。
 
 **核准寫回**（v5.19.0 起）：Human 對 Gate 回覆 `APPROVE` 時，工具把該 Stage 與更早 Stage 的產出中 `Status` 為 `DRAFT` 的列改為 `APPROVED`，並把 `review.status` 由 `READY_FOR_REVIEW` 改為 `APPROVED`（仍有未解決問題時不改；`review.approval` 由 Human 另行處理）。範圍：`spec/requirements.md`（`analysis`）、`spec/rules.md`（`specification`）、`design/design.md`（`design`）、`verification/functional-scenarios.md` 與 `verification/test-cases.md`（`verification.test_generation`）。`REVIEW_REQUIRED`、`UNKNOWN`、`CONFLICT` 不改，須先處理。核准前由 `questions` 的 `approves` 或審查包列出會改的列。子代理不得自行標 `APPROVED`；唯一例外是決定者為 `HUMAN` 的 `DEC-*` 已明確核准該列。
 
@@ -943,41 +943,6 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 | 自動駕駛 `packet` | 回傳 `checkpoint`：等待審查通常會閒置很久，看完審查包再以新對話續跑 |
 | 統籌 `next --interactive` | 累積派工達 `policy.yaml` 的 `checkpoint_every`（預設 6，`0` 不提醒）且沒有執行中的任務時回傳一次，之後重新累計。多個 Module 並行而一直沒有空檔時，達兩倍次數後先不派新任務，等執行中的任務結束 |
 | 同一個 session 執行（`INLINE`） | 每次 `record` 都回傳（14.7） |
-
-**子代理模型**（v5.20.0 起，選用）：`policy.yaml` 的 `models` 決定每個 Stage 的子代理用哪個模型，`handoff` 回傳該任務的模型（`models`），由調度者在開子代理時指定。
-
-```yaml
-models:
-  tiers:                 # 等級 → 模型名稱；等級名稱自訂，Claude Code 與 Codex 分開對應
-    claude-code: {strong: opus, light: sonnet}
-    codex: {strong: <模型名稱>, light: <模型名稱>}
-  stages:                # Stage → 等級，兩種 Agent 共用
-    default: light
-    design: strong
-    development: strong
-    verification:
-      security: strong
-```
-
-| 規則 | 說明 |
-|---|---|
-| `stages` 只寫等級 | 模型換名時只改 `tiers`。等級必須定義在每個有設定的 Agent，否則停止並說明 |
-| `phases` | 依工作段派工時用哪個等級（`design`、`develop`、`test`、`default`）；沒有設定時用 `stages.default` |
-| 有子階段的 Stage | 寫一個等級時套用到全部子階段；也可以逐一列出，其中的 `default` 是該組的預設 |
-| `inherit` 或沒有設定 | 不指定，沿用執行環境的預設；只使用一種 Agent 時，另一種不必列 |
-| Claude Code 只接受別名 | 需要固定版本或接到其他模型時，在 Claude Code 的設定調整別名對應，這裡不變 |
-
-`models` 不影響決策分級與核准，因此執行中可以修改，下一次派工生效；其他欄位仍不可在執行中修改。唯讀查詢與獨立審查的子代理不套用此設定；在同一個 session 執行（`INLINE`）時也不適用。
-
-有指定模型時，`record` 回傳 `model_check` 並顯示在 `progress.md`，**只供提醒，不影響任務成敗**：
-
-| `state` | 意思 |
-|---|---|
-| `MATCH` | 子代理實際使用的模型與指定相符 |
-| `MISMATCH` | 不相符，`actual` 列出實際的模型（例如執行環境強制使用其他模型）；另回傳 `notice`，由調度者轉達使用者 |
-| `UNKNOWN` | 無法確認：不是 Claude Code、派工與登記不在同一個 session、紀錄格式改變，或別名無法對應 |
-
-核對只讀目前 Claude Code session 的子代理紀錄（`<Claude 設定目錄>/projects/*/<session>/subagents/`），只取模型名稱。實作在 `subagent-model.mjs`。
 
 **必要 Hook**（v5.19.0 起）：回報 `DONE` 時，本 Stage 對應的 `before:`／`after:` 必要 Hook 都要有有效的 `PASS`、`WAIVED` 或 `NOT_APPLICABLE`。指令型必須在這次派工後執行過；流程型可沿用派工前的結果，但之後程式不得變更（8.4）。`after:development` 等前後端都完成才檢查。任務有 `DEFERRED` 決策時不檢查，重新派發後再檢查。
 
