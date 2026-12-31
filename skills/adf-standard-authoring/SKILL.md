@@ -16,6 +16,10 @@ description: 建立或修訂跨 Module 可重用的 Development Standard，以�
 
 來源缺少或版本不相容時停止，不回退全域，不保留本地副本。
 
+## 輸出
+- 專案根目錄 `standards/development/`：`DEV-*` 規範。
+- 專案根目錄 `standards/guidance.md`、`standards/guidance/<名稱>.md`：判定為導引時。
+
 ## 本 Skill 官方資源
 - `standard/development/date-time.md` → `assets/standards/development/date-time.md`。
 - `standard/development/error-handling.md` → `assets/standards/development/error-handling.md`。

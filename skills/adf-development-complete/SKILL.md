@@ -69,3 +69,7 @@ description: 只有所有適用 Gate、Test、Traceability 與 Blocker 都完成
 - 不得以編譯、建置、Lint 或跳過測試參數的結果宣稱測試通過（`T-06`）；產品功能模組必須包含實際執行且 `PASS` 的 `E2E` 測試紀錄（`T-08`）。
 - 測試報告引用的 log、截圖與報告檔必須真實存在、格式正確且於「證據檔案清單」填寫具體檔案內容說明（`T-11`、`T-12`），嚴禁以不存在檔案、空檔或偽造格式充數。
 - 僅純技術、無使用者操作流程且無前端異動之模組可將 `E2E 測試適用性` 標為 `不適用` 並寫明具體理由，於結案時交 Human 確認（`G-14` 為 `HUMAN`），AI 不得自行豁免；若 `status.verification.execution` 標為 `not_applicable` 但仍有有效 `TC-*`，同樣阻擋結案。
+
+## 輸出
+- `manifest.yaml`：Human 確認結案後的狀態與核准紀錄。
+- `.adf/reports/snapshots/`：標籤為「結案」的報表資料。

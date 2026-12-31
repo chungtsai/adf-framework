@@ -484,8 +484,8 @@ function nextTasks(project) {
 }
 
 // ---------- handoff ----------
-const ARTIFACTS = ['manifest.yaml', 'specification.md', 'srs.md', 'spec/requirements.md', 'analysis/legacy-behavior.md', 'spec/rules.md', 'spec/standards.md',
-  'design/design.md', 'verification/functional-scenarios.md', 'verification/test-cases.md', 'verification/comparison.md', 'verification/traceability.md'];
+const ARTIFACTS = ['manifest.yaml', 'specification.md', 'srs.md', 'spec/requirements.md', 'analysis/legacy-behavior.md', 'analysis/target-observed.md',
+  'analysis/refactor-analysis.md', 'analysis/security-analysis.md', 'spec/rules.md', 'spec/standards.md', 'design/design.md', 'design/prototype-review.md', 'verification/functional-scenarios.md', 'verification/test-cases.md', 'verification/comparison.md', 'verification/traceability.md'];
 
 // 依 Stage 標示本階段必讀檔案，讓冷啟動子代理不必盲讀全部 11 份文件
 const STAGE_MUST_READ = {
@@ -637,7 +637,7 @@ ${bundle.map(stageBlock).join('\n\n')}
   }
   const body = `# ${t.id} ${t.module}／${bundle.length > 1 ? `${SEGMENT_LABEL[segmentOf(t.stage)]}工作段` : `${t.stage}（${t.skill}）`}
 
-> run ${plan.run}。只依本檔工作，不假設任何對話上下文；產出寫入 Module 檔案，結果只寫在文末的回報區塊。${inline ? '\n> 未隔離執行：使用者同意由主對話直接執行本任務。不要引用先前對話的內容當作依據。' : ''}
+> run ${plan.run}。只依本檔工作，不假設任何對話上下文；Artifact 寫入 Module 檔案，程式與自動化測試寫入專案原本的原始碼與測試目錄；結果只寫在文末的回報區塊。${inline ? '\n> 未隔離執行：使用者同意由主對話直接執行本任務。不要引用先前對話的內容當作依據。' : ''}
 
 ## 目標
 ${plan.goal}

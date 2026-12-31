@@ -15,3 +15,7 @@ description: 驗證 Security Fix 已移除 Root Cause 且沒有破壞正常行�
 - 遇到 `UNKNOWN`、`REVIEW_REQUIRED`、`CONFLICT` 或缺資料時，依 `review/interactive-review.md`、`review/question-schema.md`、`review/approval-gate.md`、`review/terminology.md` 進行 Evidence-Guided Q&A。
 
 來源缺少或版本不相容時停止，不回退全域，不保留本地副本。
+
+## 輸出
+- `verification/test-report-<work_item.id>.md`：類型 `SECURITY`／`REGRESSION` 的 `TR-*`。
+- `verification/evidence/<work_item.id>/`：安全檢查的 log 與掃描報告。

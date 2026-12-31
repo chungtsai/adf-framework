@@ -30,5 +30,8 @@ description: 建立或更新 Target Development Design 與 Traceability。
 - 系統移轉時目標尚未移轉：Status 填 `PENDING`、選擇過渡處理（`HIDE`／`DISABLE`／`LEGACY`），目標功能未知填 `待定`，過渡行為交 `adf-screen-specification` 寫成 `UI-*`（11.5）。
 - 寫入後執行 `module-check.mjs`，`X-*` 的 `ERROR` 必須修正；`X-10`、`X-11` 依 11.5 處理。
 
+## 輸出
+- `design/design.md`：設計、`Table Usage` 與 `Module Links`。
+
 ## 本 Skill 官方資源
 - `template/design/design.md` → `assets/design.md`。

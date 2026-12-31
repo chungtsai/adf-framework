@@ -39,7 +39,7 @@ description: 依已核准的 test-cases.md 與 functional-scenarios.md 實際執
 5. **更新狀態**：僅當測試報告結論為 `PASS`、所有已核准 `TC-*` 皆有有效 `PASS` 紀錄、且無未重測通過的失敗時，將 `manifest.yaml` 的 `status.verification.execution` 設為 `done`（必要時同步更新 `TC-*` 狀態為 `VERIFIED`）；否則維持 `pending` 並交由 `adf-verification-fix` 處理。
 
 ## 輸出
-- `verification/test-report-<work_item.id>.md`（每個 Work Item 一份，納管保存於 `verification/`；下一個 Work Item 開始時封存，見 `core/module-format.md` 12.7）。
+- `verification/test-report-<work_item.id>.md`（每個 Work Item 一份，隨 Module 納入版控；下一個 Work Item 開始時封存，見 `core/module-format.md` 12.7）。
 - `verification/evidence/<work_item.id>/`（實測產出的 log、截圖或測試報告檔）。
 - `manifest.yaml`：`status.verification.execution: done`（僅全部實測通過時）。
 

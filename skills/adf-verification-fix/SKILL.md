@@ -20,7 +20,7 @@ description: 追查測試失敗或驗證差異的 Root Cause 並修正正確的�
 
 | 來源 | 最低要求 | 缺少時 |
 |---|---|---|
-| `verification/test-report-<work_item.id>.md` 或 `comparison.md` | 含至少一筆 `FAIL`、`BLOCKED` 或 `MIGRATION_DEFECT` | 確認失敗來源後再進入修正 |
+| `verification/test-report-<work_item.id>.md` 或 `verification/comparison.md` | 含至少一筆 `FAIL`、`BLOCKED` 或 `MIGRATION_DEFECT` | 確認失敗來源後再進入修正 |
 | `verification/test-cases.md` | 失敗對應的 `TC-*` 已定義 | 停止，補齊 `TC-*` 後再排查 |
 | `design/design.md`、`spec/rules.md` | 可追溯受影響元件與規則 | 依斷鏈提示先補齊上游規格 |
 
@@ -32,12 +32,12 @@ description: 追查測試失敗或驗證差異的 Root Cause 並修正正確的�
 
 ## 輸出
 - 修正後的程式碼、測試腳本或退回上游 Stage 的 `REVIEW_REQUIRED` 紀錄。
-- 交接 `adf-new-test` 產生重測 `TR-*` 紀錄並更新 `traceability.md`。
+- 交接 `adf-new-test` 產生重測 `TR-*` 紀錄並更新 `verification/traceability.md`。
 
 ## 完成條件
 - Root Cause 層級明確且修正落於正確 Layer。
 - 修正後已實際重跑測試（含受影響的 `E2E` 與 Regression），不再只有編譯通過。
-- 重測結果已於測試報告追加紀錄並同步 `traceability.md`。
+- 重測結果已於測試報告追加紀錄並同步 `verification/traceability.md`。
 
 ## 禁止事項
 - 不得為了取得 `PASS` 而放寬 Expected Result、刪除失敗測試案例或刪掉測試報告中的失敗 `TR-*` 列。

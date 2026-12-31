@@ -66,6 +66,10 @@ NEW 依 Requirement/Rules；CHANGE 加 Change Test 與受影響 Regression；MIG
 範例（`verification/test-cases.md` 一列示意）：
 `| TC-001 | 新增帳號成功並寫入資料庫 | REQ-001 | FS-001 | 使用者已登入 | account=TEST001 | 1. 開啟新增畫面 2. 輸入帳號 TEST001 3. 按儲存 | 顯示新增成功 | SELECT 確認 1 筆且欄位值正確 | DRAFT |`
 
+## 輸出
+- `verification/test-cases.md`：`TC-*`。
+- `verification/functional-scenarios.md`：有使用者操作流程時的 `FS-*`。
+
 ## 本 Skill 官方資源
 - `template/verification/functional-scenarios.md` → `assets/functional-scenarios.md`。
 - `template/verification/test-cases.md` → `assets/test-cases.md`。

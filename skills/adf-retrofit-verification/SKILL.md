@@ -23,3 +23,7 @@ Active Work Item 必須是 `type: MIGRATION` 且 `intents` 含 `RETROFIT_VERIFY`
 
 ## Verify Only
 第一階段禁止自動修改 Target。發現差異先保存 Evidence 與分類；確認為 `MIGRATION_DEFECT` 後，經 Human Gate 決定是否建立獨立 `CHANGE` 進行修復與 Re-Verify。
+
+## 輸出
+- `analysis/legacy-behavior.md`、`analysis/target-observed.md`：Legacy 與 Target 的分析證據。
+- `verification/comparison.md`、`verification/traceability.md`：比對分類與追溯結果。

@@ -22,5 +22,8 @@ NEW/CHANGE/MIGRATION 讀取 APPROVED DEV-*；MIGRATION 額外判斷 MIG-*，並�
 - 每個適用本 Work Type（frontmatter `applies`）的 `APPROVED` 規範都要列一列，`不適用` 也要列並寫理由；「版本」欄填評估時規範 frontmatter 的 `version`。自檢不得有 `S-03`（未評估）、`S-04`（版本空白或落差）、`S-05`（適用範圍不符）。
 - 因 `S-03`／`S-04` 重新評估時（manifest `revalidation.required: true`），逐條讀新版規範後才更新列與版本，並列出評估結果改變的規範，交 `adf-develop` 決定後續要重新驗證的 Stage；`MIG-*` 結果改變時提醒重跑 `adf-result-normalization`、`adf-result-comparison`。
 
+## 輸出
+- `spec/standards.md`：每個規範的適用性、理由與版本。
+
 ## 本 Skill 官方資源
 - `template/spec/standards.md` → `assets/standards.md`。

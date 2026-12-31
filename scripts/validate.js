@@ -11,6 +11,11 @@ const dirs=allSkillEntries.filter(d=>fs.existsSync(path.join(root,'skills',d,'SK
 const errors=[];
 const skillTexts=new Map();
 if(JSON.stringify(dirs)!==JSON.stringify(expected)||dirs.length!==39) errors.push('Expected the 39 declared skills');
+// Every skill declares where it writes; Module paths must come from the Compact Artifacts table.
+const invariants=fs.readFileSync(path.join(root,'skills/adf-project-install/references/core-invariants.md'),'utf8');
+const artifactSection=invariants.match(/^## Compact Artifacts\n[\s\S]*?(?=^## )/m)?.[0]||'';
+const artifactPaths=[...artifactSection.matchAll(/^\|[^|]*\|([^|]*)\|/gm)].flatMap(m=>[...m[1].matchAll(/`([^`]+)`/g)].map(x=>x[1]));
+if(!artifactPaths.length) errors.push('core-invariants.md: Compact Artifacts table not found');
 for(const name of dirs) {
  const folder=path.join(root,'skills',name),text=fs.readFileSync(path.join(folder,'SKILL.md'),'utf8');
  skillTexts.set(name,text);
@@ -20,6 +25,12 @@ for(const name of dirs) {
  if(/framework\/(review|templates)|install\/base|docs\/proposals\/module-format\.md/.test(text)&&name!=='adf-project-install') errors.push(`${name}: stale resource reference`);
  const version=JSON.parse(fs.readFileSync(path.join(folder,'references/release.json'))).version;
  if(version!==registry.version) errors.push(`${name}: release mismatch`);
+ const output=text.match(/^## 輸出\n[\s\S]*?(?=^## |(?![\s\S]))/m)?.[0];
+ const written=[...(output||'').matchAll(/`([^`\n]+)`/g)].map(m=>m[1]);
+ if(!output) errors.push(`${name}: missing "## 輸出" section (list every file it writes, or 不產生檔案)`);
+ else if(!output.includes('不產生檔案')&&!written.some(p=>/\/|\.(md|yaml|yml|json|html|xlsx|mjs)$/.test(p))) errors.push(`${name}: "## 輸出" has no file path`);
+ for(const p of written.map(p=>p.replace(/^modules\/<[^>]+>\//,'')))
+  if(/^(spec|analysis|design|verification|decisions)\//.test(p)&&!artifactPaths.some(a=>p===a||(a.endsWith('/')&&p.startsWith(a)))) errors.push(`${name}: "## 輸出" path ${p} is not in the core/invariants.md Compact Artifacts table`);
 }
 // Shared rules live once in core/* and review/*; skills reference them through one canonical block.
 const contract=fs.readFileSync(path.join(root,'skills/adf-project-install/references/skill-contract.md'),'utf8');

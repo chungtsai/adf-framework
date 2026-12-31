@@ -33,14 +33,22 @@ Module 預設使用以下 Artifact（路徑相對於 Module 根目錄）：
 |---|---|---|
 | Requirement | `spec/requirements.md` | `REQ-*` |
 | Legacy 行為清單（MIGRATION、RETROFIT_VERIFY） | `analysis/legacy-behavior.md` | `LB-*` |
+| Target 現況分析 | `analysis/target-observed.md` | — |
+| 行為盤點（REFACTOR） | `analysis/refactor-analysis.md` | — |
+| 安全分析（SECURITY_FIX） | `analysis/security-analysis.md` | — |
 | Rules | `spec/rules.md` | `BR-*`、`VAL-*`、`Q-*`、`UI-*` |
 | Standards 適用性 | `spec/standards.md` | `DEV-*`、`MIG-*` |
 | Design | `design/design.md` | — |
+| Frontend Prototype（非 Production Code） | `design/prototype/` | — |
+| Prototype 審查 | `design/prototype-review.md` | — |
 | Functional Scenario | `verification/functional-scenarios.md` | `FS-*` |
 | Test Case | `verification/test-cases.md` | `TC-*` |
+| 比對腳本與正規化結果 | `verification/compare/` | — |
+| Legacy 原始結果與 DB／Side Effect | `verification/compare/legacy/` | — |
 | 結果比對（MIGRATION、RETROFIT_VERIFY） | `verification/comparison.md` | — |
 | Traceability | `verification/traceability.md` | — |
 | 測試報告紀錄（每個 Work Item 一份，工作目錄只保留目前的） | `verification/test-report-<work_item.id>.md` | `TR-*` |
+| 測試證據檔（log、截圖、報告） | `verification/evidence/<work_item.id>/` | — |
 | 測試報告封存紀錄（工具寫入） | `verification/test-history.md` | — |
 | 驗收清單（每個 Work Item 一份） | `verification/acceptance-<work_item.id>.md` | `AC-*` |
 | 決策紀錄（自動駕駛，每個 Work Item 一份） | `decisions/<work_item.id>.md` | `DEC-*` |
@@ -48,6 +56,7 @@ Module 預設使用以下 Artifact（路徑相對於 Module 根目錄）：
 
 - `specification.md` 是給 Human 閱讀的彙整，不是 Source of Truth；與正式 Artifact 衝突時以正式 Artifact 為準並標記 `REVIEW_REQUIRED`。
 - 專案根目錄的 `srs.md`（選用）是整個系統的需求規格書，不定義 ID；其中彙整自 Module 的內容同樣以正式 Artifact 為準。
+- 寫入 Module 的檔案一律用上表路徑；表中沒有的產出先詢問 Human 放哪裡，不自行另開目錄或檔名。程式與測試程式寫在專案原本的目錄。
 - 沒有使用者操作流程的 Module，`functional-scenarios.md` 可標示 not applicable。
 
 ## 實作與開發原則
@@ -61,6 +70,7 @@ Module 預設使用以下 Artifact（路徑相對於 Module 根目錄）：
 - 無法由 Evidence 證明的行為必須標記 `UNKNOWN` 或 `REVIEW_REQUIRED`，不得把推測寫成事實。
 - 不得為了取得 `PASS` 而弱化 Expected Result，也不得由 Target 現況反推 Expected Result。
 - **不得將編譯／建置／型別檢查／Lint 成功當作測試通過或功能驗證完成**；Coding 階段的自檢不能取代 Verification 階段的實際測試與測試報告。
+- **自動化測試程式放進專案既有的測試目錄與測試指令**（單元、整合、API、E2E、回歸皆同），讓之後的修改與 CI 能重複執行；不得只寫在 Module 內。`verification/` 只放測試案例、報告與證據（含執行紀錄，不含作為回歸依據的測試程式）。專案沒有測試框架或測試指令時，先詢問 Human 要放哪裡，不自行引入相依套件。
 - **產品功能測試以 E2E（端對端）測試為必要測試**；僅非產品、無使用者流程之純技術模組可標示 `不適用`，且必須寫明理由並交 Human 確認，AI 不得自行豁免。
 - **測試完成後必須產出納管的測試報告紀錄**（`verification/test-report-<work_item.id>.md`），內容與格式由 `module-check.mjs --gate`（`G-14`）檢查並作為結案必要條件；不得手動刪除或改寫任何 Work Item 的測試報告；前一個 Work Item 的報告與證據只能在基準切換時以 `test-archive.mjs` 封存（`core/module-format.md` 12.7，確認可從 git 取回後才移除）。報告引用的 log、截圖或測試報告檔必須實際存在於納管位置並說明檔案內容，嚴禁以不存在檔案、空檔或偽造格式充數。
 - AI 不能自行核准；需要 Human Gate 的 Stage 只有 Human 明確確認後才能標記 `APPROVED`。
