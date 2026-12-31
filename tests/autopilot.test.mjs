@@ -1017,6 +1017,7 @@ test('工作段：一份交接檔涵蓋整段，stage-done 逐 Stage 登記，�
   for (const s of ['analysis', 'specification', 'standards', 'design']) assert.match(brief, new RegExp(`### \\d\\. ${s}（`));
   assert.match(brief, /stage-done <project> T-001/);
   assert.match(brief, /--section 1,2,3,4,11/);
+  assert.match(brief, /程式與自動化測試寫入專案原本的原始碼與測試目錄/);
   assert.deepEqual(statuses(root), ['RUNNING', 'TODO', 'TODO', 'TODO']);
   // manifest 沒更新：不通過、不算失敗次數
   assert.match(stageDone(root, 'T-001').failure, /manifest status\.analysis/);
