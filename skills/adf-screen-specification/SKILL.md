@@ -18,3 +18,6 @@ description: 建立或更新具有業務意義的 UI Rule。
 
 ## 跨 Module 的操作
 開啟、嵌入或呼叫其他 Module 功能的 Action（例如清單點擊開啟訂單維護明細）寫成 `UI-*`：觸發條件、帶入的參數、權限不足或目標資料不存在時的畫面行為。目標尚未移轉時，另寫過渡行為（隱藏、停用並提示，或開啟 Legacy 畫面的網址與參數）。關聯本身由 `adf-development-design` 記錄在 `design/design.md` 的 Module Links，並以這些 `UI-*` 為觸發（`core/module-format.md` 第 11 節）。
+
+## 輸出
+- `spec/rules.md`：`UI-*` 畫面規則。

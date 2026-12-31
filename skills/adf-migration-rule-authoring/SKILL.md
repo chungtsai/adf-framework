@@ -21,6 +21,10 @@ description: 建立或修訂 Legacy 到 Target 的 Migration Rule。
 - **跨 Module 共用的轉換**：寫成專案 `standards/migration/` 的 MIG Standard（frontmatter `id`、`status`），由 `adf-standard-authoring` 管理。
 - 兩者不可使用相同 ID；Module 內引用 `MIG-*` 時先找 Module 定義，找不到才找專案 `standards/`。
 
+## 輸出
+- 單一 Module 的規則：`spec/rules.md` 的 `## Migration Rules`。
+- 跨 Module 的規則：專案根目錄 `standards/migration/`。
+
 ## 本 Skill 官方資源
 - `standard/migration/frontend/page-to-dialog.md` → `assets/standards/migration/frontend/page-to-dialog.md`。
 - `standard/migration/display-parity.md` → `assets/standards/migration/display-parity.md`。

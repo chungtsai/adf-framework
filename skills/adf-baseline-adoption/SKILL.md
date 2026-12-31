@@ -23,3 +23,8 @@ Active Work Item 必須是 `type: NEW` 且 `intents` 含 `BASELINE_ADOPTION`（�
 
 ## Mandatory Human Gate
 `BASELINE_ADOPTION` 永遠要求 Human Approval。Target 現況只能標記 `OBSERVED`，不能直接升級為 `APPROVED`；重要 Candidate Rules 必須經人工確認後才能形成 Approved Baseline。後續功能修改改走 `CHANGE`。
+
+## 輸出
+- `analysis/target-observed.md`：由現行程式反推的現況證據。
+- `spec/requirements.md`、`spec/rules.md`：Candidate 需求與規則，經 Human Review 才核准。
+- `verification/traceability.md`：Regression 測試與規格的對應。

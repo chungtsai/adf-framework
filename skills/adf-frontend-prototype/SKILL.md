@@ -15,3 +15,7 @@ Prototype 用於確認流程與互動，可使用 Mock Data；不是 Production 
 - 遇到 `UNKNOWN`、`REVIEW_REQUIRED`、`CONFLICT` 或缺資料時，依 `review/interactive-review.md`、`review/question-schema.md`、`review/approval-gate.md`、`review/terminology.md` 進行 Evidence-Guided Q&A。
 
 來源缺少或版本不相容時停止，不回退全域，不保留本地副本。
+
+## 輸出
+- `design/prototype/`：可操作的 Prototype 與 Mock Data，不放進 Production 原始碼目錄。
+- `manifest.yaml`：`prototype.status`，沒有 UI Impact 時記錄理由。

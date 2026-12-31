@@ -33,14 +33,22 @@ Module 預設使用以下 Artifact（路徑相對於 Module 根目錄）：
 |---|---|---|
 | Requirement | `spec/requirements.md` | `REQ-*` |
 | Legacy 行為清單（MIGRATION、RETROFIT_VERIFY） | `analysis/legacy-behavior.md` | `LB-*` |
+| Target 現況分析 | `analysis/target-observed.md` | — |
+| 行為盤點（REFACTOR） | `analysis/refactor-analysis.md` | — |
+| 安全分析（SECURITY_FIX） | `analysis/security-analysis.md` | — |
 | Rules | `spec/rules.md` | `BR-*`、`VAL-*`、`Q-*`、`UI-*` |
 | Standards 適用性 | `spec/standards.md` | `DEV-*`、`MIG-*` |
 | Design | `design/design.md` | — |
+| Frontend Prototype（非 Production Code） | `design/prototype/` | — |
+| Prototype 審查 | `design/prototype-review.md` | — |
 | Functional Scenario | `verification/functional-scenarios.md` | `FS-*` |
 | Test Case | `verification/test-cases.md` | `TC-*` |
+| 比對腳本與正規化結果 | `verification/compare/` | — |
+| Legacy 原始結果與 DB／Side Effect | `verification/compare/legacy/` | — |
 | 結果比對（MIGRATION、RETROFIT_VERIFY） | `verification/comparison.md` | — |
 | Traceability | `verification/traceability.md` | — |
 | 測試報告紀錄（每個 Work Item 一份，工作目錄只保留目前的） | `verification/test-report-<work_item.id>.md` | `TR-*` |
+| 測試證據檔（log、截圖、報告） | `verification/evidence/<work_item.id>/` | — |
 | 測試報告封存紀錄（工具寫入） | `verification/test-history.md` | — |
 | 驗收清單（每個 Work Item 一份） | `verification/acceptance-<work_item.id>.md` | `AC-*` |
 | 決策紀錄（自動駕駛，每個 Work Item 一份） | `decisions/<work_item.id>.md` | `DEC-*` |
@@ -48,6 +56,7 @@ Module 預設使用以下 Artifact（路徑相對於 Module 根目錄）：
 
 - `specification.md` 是給 Human 閱讀的彙整，不是 Source of Truth；與正式 Artifact 衝突時以正式 Artifact 為準並標記 `REVIEW_REQUIRED`。
 - 專案根目錄的 `srs.md`（選用）是整個系統的需求規格書，不定義 ID；其中彙整自 Module 的內容同樣以正式 Artifact 為準。
+- 寫入 Module 的檔案一律用上表路徑；表中沒有的產出先詢問 Human 放哪裡，不自行另開目錄或檔名。程式與測試程式寫在專案原本的目錄。
 - 沒有使用者操作流程的 Module，`functional-scenarios.md` 可標示 not applicable。
 
 ## 實作與開發原則

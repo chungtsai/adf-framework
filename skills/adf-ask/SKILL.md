@@ -26,3 +26,6 @@ description: 唯讀查看 ADF 專案進度、Blocker、Review Gate 與下一個�
 詢問「某個步驟有哪些專案導引」時，執行 `node <skill-root>/scripts/guidance.mjs list <project> [--module modules/<id>] [--at before:<階段>] [--skill <skill-id>]`（唯讀，不執行 `record`、`sample`）回覆導引摘要。
 
 詢問「某個規範會影響哪些 Module」時，執行 `node <skill-root>/scripts/standards-impact.mjs <project> --standard <ID>`（不加 `--write`）回報各 Module 的結果與建議處理。
+
+## 輸出
+- 不產生檔案：唯讀，只在對話中回覆狀態與下一步。

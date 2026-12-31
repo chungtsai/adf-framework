@@ -40,7 +40,7 @@ description: ADF 統一開發 Orchestrator，依 NEW、CHANGE、MIGRATION 與 In
 
 - 專案有 `APPROVED` 的 `standards/hooks.md` 時，路由到下一個 Stage 前先確認該 Stage 的 `before:` Hook 已通過（`hooks.mjs run --at before:<階段>`）；未通過時先處理 Hook，不跳過。
 - 進入 `adf-development-complete` 前的強制結案預檢（`module-check.mjs --gate`，規則見 `core/module-format.md`）統一由 `adf-development-complete` 執行一次（避免重複執行兩次指令型 Hook）；`BLOCKED` 時依問題分類退回對應 Stage，不得直接結案。
-- 針對既有已完成 Module 僅需修正格式或拆列 `traceability.md`（不改變行為）時，建立 `Documentation Retrofit CHANGE`（`behavior.change_allowed: false`），不進入實作 Stage。
+- 針對既有已完成 Module 僅需修正格式或拆列 `verification/traceability.md`（不改變行為）時，建立 `Documentation Retrofit CHANGE`（`behavior.change_allowed: false`），不進入實作 Stage。
 
 ## Acceptance Routing
 
@@ -74,6 +74,12 @@ description: ADF 統一開發 Orchestrator，依 NEW、CHANGE、MIGRATION 與 In
 - 更新既有 `srs.md` 時只重整「彙整」段落，保留人工內容；兩者矛盾時列入待確認事項，不可直接覆寫。`status` 只有 Human 可以改為 `APPROVED`。
 - `srs.md` 不定義 ID，也不是 Module 需求的 Source of Truth；非功能需求要落實時，寫成 `standards/` 規範或 Module 的 `REQ-*` 走正式流程。
 - 沒有 `srs.md` 不影響任何 Stage 或結案。已有 `srs.md` 且本次變更影響功能摘要、範圍或外部介面時，提醒使用者同步。
+
+## 輸出
+- 本次路由到的 Stage 依該 Skill 寫入對應檔案。
+- `specification.md`（或 Module 根目錄的 `srs.md`）：Human 閱讀用的彙整。
+- 專案根目錄 `srs.md`：使用者要求系統層級需求規格書時。
+- `manifest.yaml`：Stage 狀態與 `revalidation`。
 
 ## 本 Skill 官方資源
 - `template/specification.md` → `assets/specification.md`。

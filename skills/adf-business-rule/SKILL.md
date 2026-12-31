@@ -21,5 +21,9 @@ description: 建立或更新 Business Rule 與 Validation Rule。
 - 先依 `glossary.md` 確認規則中業務名詞的定義；規則引入新的狀態、代碼或計算名詞時登記為 `DRAFT` 術語（來源 ID 填 `BR-*`／`VAL-*`），與既有定義衝突時標 `CONFLICT` 並提問，不改寫已 `APPROVED` 的術語。
 - 寫入規則文件後執行 `module-check.mjs` 自檢章節前綴（`L-06`）、引用存在性（`R-01`）與 `Status` 合法值。
 
+## 輸出
+- `spec/rules.md`：`BR-*`、`VAL-*`。
+- 專案根目錄 `glossary.md`：新增或改變定義的術語。
+
 ## 本 Skill 官方資源
 - `template/spec/rules.md` → `assets/rules.md`。

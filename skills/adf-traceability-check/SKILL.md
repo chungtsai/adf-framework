@@ -25,5 +25,8 @@ description: 檢查 Requirement/Evidence 到 Result 的完整追溯關係。
 - 既有 Module 若仍有舊寫法「一列多個 Test」（`L-10` 警告），採「碰到才轉換」：於下次 `CHANGE` 修改到 `traceability.md` 時拆列，或另開 `Documentation Retrofit CHANGE`（`behavior.change_allowed: false`）主動轉換。
 - 拆列時依序採信 `verification/comparison.md`、含 TC ID 的自動化測試報告、測試管理系統執行紀錄、Human 簽核紀錄，並將出處寫入 `Evidence` 欄；查無明確紀錄的 TC 一律填 `NOT_RUN`，嚴禁將舊列單一 Result 複製到每一列。
 
+## 輸出
+- `verification/traceability.md`：`Source` 與 `Test` 的逐列對應。
+
 ## 本 Skill 官方資源
 - `template/verification/traceability.md` → `assets/traceability.md`。

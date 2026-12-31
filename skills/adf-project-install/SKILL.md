@@ -34,3 +34,7 @@ description: 導入 ADF v5.1、將 v5.0 手動或 clone 導入轉為專案層級
 - 官方規範範例只供選用。保留 `standards/`、`modules/`、CLAUDE.md、AGENTS.md、完成狀態與核准紀錄。沒有標記版本的 v5.0 文件不是壞檔。
 - 不建立 install/base、專案範本副本或 npm CLI；NEW 功能 Module 由 adf-feature-init 建立。
 - 本工具只遷移專案設定與舊範本；客製 Skill、外部 framework 引用與舊 Skill 停用由盤點與 SOP 處理，未解決不得宣告完成。
+
+## 輸出
+- `.adf/project.yaml`、`.adf/migration.json`：安裝與移轉紀錄。
+- 專案根目錄 `standards/`、`module-map.md`：只在使用者選擇安裝規範或盤點模組時寫入。

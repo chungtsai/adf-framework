@@ -15,3 +15,6 @@ description: 分析既有 Target 系統目前實作行為，供 Retrofit 或 Bas
 - 遇到 `UNKNOWN`、`REVIEW_REQUIRED`、`CONFLICT` 或缺資料時，依 `review/interactive-review.md`、`review/question-schema.md`、`review/approval-gate.md`、`review/terminology.md` 進行 Evidence-Guided Q&A。
 
 來源缺少或版本不相容時停止，不回退全域，不保留本地副本。
+
+## 輸出
+- `analysis/target-observed.md`：標記 `TARGET_OBSERVED` 的現況與出處（`檔案:行號`）。

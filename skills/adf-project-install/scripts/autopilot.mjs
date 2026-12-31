@@ -484,8 +484,8 @@ function nextTasks(project) {
 }
 
 // ---------- handoff ----------
-const ARTIFACTS = ['manifest.yaml', 'specification.md', 'srs.md', 'spec/requirements.md', 'analysis/legacy-behavior.md', 'spec/rules.md', 'spec/standards.md',
-  'design/design.md', 'verification/functional-scenarios.md', 'verification/test-cases.md', 'verification/comparison.md', 'verification/traceability.md'];
+const ARTIFACTS = ['manifest.yaml', 'specification.md', 'srs.md', 'spec/requirements.md', 'analysis/legacy-behavior.md', 'analysis/target-observed.md',
+  'analysis/refactor-analysis.md', 'analysis/security-analysis.md', 'spec/rules.md', 'spec/standards.md', 'design/design.md', 'design/prototype-review.md', 'verification/functional-scenarios.md', 'verification/test-cases.md', 'verification/comparison.md', 'verification/traceability.md'];
 
 // 依 Stage 標示本階段必讀檔案，讓冷啟動子代理不必盲讀全部 11 份文件
 const STAGE_MUST_READ = {

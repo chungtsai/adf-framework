@@ -16,6 +16,10 @@ description: 初始化或重用 ADF Module 結構與 manifest。
 
 來源缺少或版本不相容時停止，不回退全域，不保留本地副本。
 
+## 輸出
+- `modules/<module-id>/manifest.yaml`：新 Module 或新的 Work Item。
+- 專案根目錄 `glossary.md`、`module-map.md`：不存在時建立草稿。
+
 ## 本 Skill 官方資源
 - `template/manifest.yaml` → `assets/manifest.yaml`。
 - `template/glossary.md` → `assets/glossary.md`（專案層通用語言，見 `core/module-format.md` 第 15 節）。
