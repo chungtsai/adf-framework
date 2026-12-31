@@ -891,11 +891,31 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 | `constraint <project> [add <內容> [--scope task\|dispatch] \| remove <C-id>]` | 列出、新增或移除使用者約定（見下方「使用者約定」）。 |
 | `status` | 進行中 run 的狀態、`progress.md` 內容與使用者約定；沒有時 `run: null`（舊版留下已完成的 run 時顯示最近一次）。 |
 | `next` | 可執行的任務：相依都已 `DONE`／`PROVISIONAL`、上游先行任務數不超過 `provisional_depth`、同一個 Module 沒有執行中的任務，最多 `parallel` 個。沒有可執行任務、有 `D4`／`BLOCKED`、`policy.yaml` 被修改或等待審查時 `stop: true`（exit 3）。 |
+| `stage-done <T-id> [--note] [--changed] [--needs-approval]` | 工作段內完成一個 Stage 時由子代理執行：檢查同 `record`，通過才登記並回傳 `continue`（下一個 Stage）或 `stop`（原因）；沒通過回傳 `failure`（exit 3），不算失敗次數，修正後重跑。 |
+| `next --dispatch`、`record <T-id>... --then-next` | 直接為可執行的任務產生交接檔（`tasks[].handoff`），省去個別呼叫 `handoff`；`--then-next` 在登記後回傳 `records` 與 `next`。兩者都可加 `--interactive`。回傳有 `checkpoint` 時不派工，使用者選擇繼續後再取一次。 |
 | `handoff <T-id>` | 產生交接檔 `handoff/<T-id>.md`（目標、Preflight、輸入檔、決策規則、限制、完成標準、回報區塊），記錄開始時 `module-check` 的 ERROR 數，任務改 `RUNNING`。Preflight 依 8.2 的階段對照列出本 Stage 適用的 Hook 與導引插入點，沒有時才標示可略過。不符合 `next` 的條件時拒絕。 |
 | `decide --task --level --question --decision --evidence --stages [--options --ids --category --conflict --changes-behavior]` | 依 14.2 分級與升級後寫入一列 `DEC-*`，回傳 `AUTO` 或 `DEFERRED` 與給子代理的指示；`D4` 時 exit 3。 |
 | `record <T-id>` | 解析交接檔尾端的回報（`result: DONE|BLOCKED|FAILED`、`needs_approval`、`changed`、`blocked_reason`、`note`）。回報格式錯誤、`DONE` 但 manifest 未完成、`module-check` 的 ERROR 比開始時多，或本 Stage 的必要 Hook 沒有有效通過紀錄（見下方「必要 Hook」）都算失敗一次，達 `retry` 次後 `FAILED`。成功時：有 `DEFERRED` 決策 → `DEFERRED`；Human Gate（或回報 `needs_approval: true`，或本 Stage 產出的列仍為 `DRAFT`，例如測試案例）或上游先行 → `PROVISIONAL`（manifest 改 `provisional`）；其他 → `DONE`。 |
 | `packet` | 產生 `review-packet.md`：1 必須先處理（`BLOCKED`、`FAILED`、`D4`）、2 等待決定的問題（`DEFERRED`）、3 待核准 Gate（依 Stage 順序）、4 `D2` 決策、5 `D1` 決策，文末 `answers` YAML 區塊。run 改為 `WAITING_REVIEW`，並回傳 `checkpoint`（見下方「交接點」）。已有填寫的回覆時拒絕重新產生，須先 `apply-review`。 |
 | `apply-review` | 套用 `answers`：Gate `APPROVE`（上游需已核准，依順序處理，非 Gate 的先行任務隨上游一併完成）或 `CHANGES: <說明>`（該任務與下游改回待辦，manifest 改 `pending`）；決策 `ACCEPT`、`OVERRIDE: <新決定>`（從決策任務與影響 Stage 中最早者起重做，類別加入 `learned_overrides`）；`DEFERRED` 決策填答案即由 Human 決定；`D1_ALL: ACCEPT`；`BLOCKED`／`FAILED` 任務 `RETRY[: 指示]`；要由前面 Stage 修正時用 `RETURN`（見下方「退回前面的 Stage」）。套用後審查包改名為 `review-packet-<時間>.applied.md`。 |
+
+**工作段**（v5.21.0 起，`policy.yaml` 的 `dispatch_unit: phase`，預設）：任務仍是一個 Stage 一筆，同一個 Module 同一段的任務交給同一個子代理。
+
+| 工作段 | Stage |
+|---|---|
+| `design`（設計） | `analysis`、`specification`、`standards`、`prototype`、`design` |
+| `develop`（開發） | `development.backend`、`development.frontend` |
+| `test`（測試） | `verification.*` |
+
+| 規則 | 說明 |
+|---|---|
+| 交接 | `handoff <第一個任務>` 產生涵蓋整段的一份交接檔；段內同時只有目前的任務是 `RUNNING` |
+| 段內進度 | 除最後一個 Stage 外，每完成一個執行 `stage-done`；任務成為 `DEFERRED`／`BLOCKED`／`FAILED` 或下一個 Stage 不能做時段即結束，其餘任務維持待辦，之後從該處重新派工 |
+| 結束 | `record <第一個任務>` 讀回報（描述目前的 Stage）並回傳 `stages`；子代理沒用 `stage-done` 就做完後面 Stage 時一併登記。`stage-done`、`decide`、`record`、`undispatch` 都以第一個任務代號呼叫 |
+| 先行 | 段內先行不限深度；前面的工作段有 `PROVISIONAL` 任務時不做下一段，`provisional_depth` 不適用 |
+| Gate | 整段沒有待辦任務後才問，同一段的 Gate 合併成一題，可一次 `APPROVE`；要修改時回答該任務 `CHANGES` 或 `RETURN` |
+
+`dispatch_unit: stage` 是一個 Stage 一個子代理；`gate_mode: stage` 固定使用它。`dispatch_unit` 在 `start` 時寫入 `plan.json`，沒有此欄位的舊 run 沿用逐 Stage。在同一個 session 執行（`INLINE`）時一次做一個 Stage。
 
 `answers` 的決策代號：run 只有一個 Module 時為 `DEC-001`；有多個 Module 時加上任務編號，寫成 `T-011_DEC-001`，因為 `DEC-*` 只在 Module 內唯一。只寫 `DEC-001` 而有多個 Module 符合時不套用，並列出可用的代號。
 
@@ -959,7 +979,7 @@ node <Skill 目錄>/adf-project-install/scripts/autopilot.mjs <子指令> <proje
 | `DECISION`（`D4`） | 單獨問 | 單獨回答 |
 | `CONFIRM`（`D2`） | 同一個 Module，最多 8 項 | 可全部接受，或只改其中幾項；接受的代號要逐一列出 |
 | `CONFIRM_BATCH`（`D1`） | 同一個 Module 全部 | 同上，與 `D2` 分開列 |
-| `STUCK`、`GATE` | 單獨問 | 單獨回答，不與決策合併 |
+| `STUCK`、`GATE` | 單獨問（依工作段派工時，同一段的 Gate 為一題） | 單獨回答，不與決策合併；同一段的 Gate 可一次 `APPROVE` |
 
 同一個任務在重新派工前收到多個指示（例如兩題都退回同一個 Stage）時，全部寫入交接檔。
 

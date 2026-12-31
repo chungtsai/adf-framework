@@ -1,8 +1,16 @@
-# ADF — AI Development Framework v5.20
+# ADF — AI Development Framework v5.21
 
 > **語言政策：人看的內容使用繁體中文；機器識別碼與程式代碼維持英文。**
 
 ADF 的目的不是讓 AI 單純寫得更快，而是把「相信 AI」轉成「相信可驗證的證據」。透過分析、規格、標準、設計、開發、測試、比對、Traceability 與 Human Gate，降低 AI 誤解需求與 Legacy 行為的風險。
+
+## v5.21.0 重點
+
+- **依工作段派工**：統籌與自動駕駛改為每個 Module 分設計、開發、測試三段，一段一個子代理，不再一個階段一個。設計段的關卡在段末一次核准，核准後才開始開發。
+- **只讀需要的規格章節**：`project.mjs resolve <project> core/module-format.md --section <章節>`，子代理不必整份讀入。
+- **實測**：相較逐階段派工，費用少約 38～46%、耗時少約 37～46%（兩個測試 Module，各跑一次）。仍比單一對話的 `adf-develop` 多約六成費用。
+- 要回到逐階段派工，在 `.adf/autopilot/policy.yaml` 設 `dispatch_unit: stage`。本版以 `v5.20.0` 正式版為基礎。
+- 由 v5.19／v5.20 升級見 [v5.20 → v5.21 SOP](docs/upgrades/5.20-to-5.21.md)，版本說明見 [docs/releases/5.21.md](docs/releases/5.21.md)。
 
 ## v5.20.0 重點
 
@@ -237,8 +245,8 @@ Migration 不以「新系統能跑」為完成條件。ADF 先從 Legacy 建立�
 - **`adf-report`** — 開啟進度報表網頁（背景啟動本機伺服器），看所有 Module 的進度、結案預檢、版本比較與趨勢。只在使用者輸入 `/adf-report` 時執行（`disable-model-invocation: true`），不建立資料、不修改 Artifact。
 - **`adf-tech`** — 開啟 ADF 教學網站（操作台與情境流程動畫）。網站是 Skill 內附的本地靜態網頁，與已安裝的版本相同，不連 GitHub、內網也能開；只在使用者輸入 `/adf-tech` 時執行（`disable-model-invocation: true`），不寫入任何檔案。
 - **`adf-develop`** — 一般開發主 Orchestrator；依 NEW/CHANGE/MIGRATION、Intent 與目前 Stage 執行下一個合法階段。
-- **`adf-autopilot`** — 自動駕駛：連續執行多個 Stage／Module，子代理依交接檔工作，AI 依決策分級自行決定可回復事項並記錄 `DEC-*`，高風險問題與 Human Gate 延後到批次審查包；可中斷續跑。
-- **`adf-coordinator`** — 統籌：你只跟統籌對話，每件工作派給上下文獨立的子代理；問題與 Human Gate 當場問你（同一個任務的問題一起列出，高風險仍逐題回答），其他 Module 繼續執行。與 `adf-autopilot` 共用同一份進度，可互相接續。開不了子代理時會先提醒，由你選擇停止、在同一個 session 繼續或再試一次。只在使用者輸入 `/adf-coordinator` 時執行（`disable-model-invocation: true`）。
+- **`adf-autopilot`** — 自動駕駛：連續執行多個 Stage／Module，子代理依交接檔工作（預設一個 Module 分設計、開發、測試三段派工），AI 依決策分級自行決定可回復事項並記錄 `DEC-*`，高風險問題與 Human Gate 延後到批次審查包；可中斷續跑。
+- **`adf-coordinator`** — 統籌：你只跟統籌對話，每個 Module 分設計、開發、測試三個工作段，各派一個上下文獨立的子代理（`dispatch_unit: stage` 可改為逐 Stage）；問題與 Human Gate 當場問你（同一個任務的問題一起列出，高風險仍逐題回答），其他 Module 繼續執行。與 `adf-autopilot` 共用同一份進度，可互相接續。開不了子代理時會先提醒，由你選擇停止、在同一個 session 繼續或再試一次。只在使用者輸入 `/adf-coordinator` 時執行（`disable-model-invocation: true`）。
 - **`adf-migrate`** — Legacy → Target Migration 的快速入口與流程協調。
 - **`adf-retrofit-verification`** — 已移轉完成且 Legacy 還存在時，事後做 Golden/Dual Verification；預設 Verify Only。
 - **`adf-baseline-adoption`** — 已完成開發但沒有 Legacy 時，建立 Current Approved Baseline、Regression Tests 與 Traceability。
@@ -464,9 +472,9 @@ ADF_REF=main; t=$(mktemp -d) && curl -fsSL "https://codeload.github.com/chungtsa
 $r='main'; $t=Join-Path $env:TEMP "adf-$(New-Guid)"; Invoke-WebRequest -UseBasicParsing "https://codeload.github.com/chungtsai/adf-framework/zip/$r" -OutFile "$t.zip"; Expand-Archive "$t.zip" $t; & (Get-ChildItem "$t\*\scripts\install.ps1").FullName; Remove-Item -Recurse -Force $t, "$t.zip"
 ```
 
-`ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.20.0）安裝，才能留下 `skills-lock.json` 來源紀錄。
+`ADF_REF` 只決定安裝腳本取自哪個分支／tag；Skill 本身一律由 `npx skills` 從正式 tag（預設 v5.21.0）安裝，才能留下 `skills-lock.json` 來源紀錄。
 
-腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.20.0 全部 39 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
+腳本會依序：檢查是否為全新專案 → 下載同版本原始檔 → 專案層級 `npx skills add`（v5.21.0 全部 39 支）→ **逐檔比對每支 Skill 的 `SKILL.md`、`scripts/`、`assets/`、`references/` 都已放在正確位置且內容一致** → `PLAN`（計畫檔存在專案外暫存目錄）→ `APPLY` → `VERIFY`。只新增 Skill、`skills-lock.json` 與 `.adf/`，不碰其他檔案。有缺檔會停止並列出，不會自行補檔（補檔會與 `skills-lock.json` 雜湊不符）。
 
 安裝完成後的位置（Claude Code 預設）：
 

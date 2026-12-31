@@ -10,6 +10,9 @@
 //   node autopilot.mjs decide  <project> --task <T-id> --level <D1|D2|D3|D4> --question <q> --decision <d> --evidence <e> --stages <s,...>
 //                              [--options <o>] [--ids <ID,...>] [--category <c>] [--conflict] [--changes-behavior] [--json]
 //   node autopilot.mjs record  <project> <T-id> [--json]
+//   node autopilot.mjs stage-done <project> <T-id> [--note <摘要>] [--changed <檔,...>] [--needs-approval] [--json]  工作段內完成一個 Stage（子代理執行）
+//   node autopilot.mjs next    <project> --dispatch        取得任務並直接產生交接檔
+//   node autopilot.mjs record  <project> <T-id> --then-next  登記後直接回傳下一步與交接檔
 //   node autopilot.mjs packet  <project> [--json]
 //   node autopilot.mjs apply-review <project> [--json]
 //   使用者約定（跨對話保留，自動寫入交接檔）：
@@ -53,6 +56,12 @@ export const POLICY_TEMPLATE = fs.readFileSync(POLICY_FILE, 'utf8');
 export const DEFAULT_POLICY = Object.freeze(parseYaml(POLICY_TEMPLATE));
 
 const DONE_RAW = ['done', 'passed', 'not_applicable'];
+// 工作段（policy dispatch_unit: phase）：同一個 Module 同一段的任務交給同一個子代理，任務與狀態仍是一個 Stage 一筆
+export const DISPATCH_UNITS = ['phase', 'stage'];
+export const SEGMENTS = ['design', 'develop', 'test'];
+const SEGMENT_LABEL = {design: '設計', develop: '開發', test: '測試'};
+export const segmentOf = stage => (stage.startsWith('development') ? 'develop' : stage.startsWith('verification') ? 'test' : 'design');
+const byPhase = plan => plan.dispatch_unit === 'phase';
 // 多個子代理會同時執行 decide：所有會寫入狀態的子指令都在同一個專案鎖內「讀取 → 修改 → 寫回」，否則後寫的會蓋掉先寫的
 const LOCK_FILE = '.lock';
 function locked(project, fn, create = false) {
@@ -83,7 +92,9 @@ export function loadPolicy(project) {
   for (const k of ['max_affected_ids', 'provisional_depth', 'parallel', 'retry', 'compact_every', 'checkpoint_every'])
     if (!Number.isInteger(policy[k]) || policy[k] < 0) fail(`policy.yaml 的 ${k} 必須是 0 以上的整數`);
   if (policy.parallel < 1 || policy.retry < 1) fail('policy.yaml 的 parallel 與 retry 至少為 1');
-  if (policy.gate_mode === 'stage') policy.provisional_depth = 0;
+  if (!DISPATCH_UNITS.includes(policy.dispatch_unit)) fail(`policy.yaml 的 dispatch_unit 必須是 ${DISPATCH_UNITS.join(' 或 ')}（目前：${policy.dispatch_unit}）`);
+  // 每個 Gate 都要停下時不可能整段交給同一個子代理
+  if (policy.gate_mode === 'stage') { policy.provisional_depth = 0; policy.dispatch_unit = 'stage'; }
   policy.stop_on = Array.isArray(policy.stop_on) ? policy.stop_on : [];
   policy.learned_overrides = Array.isArray(policy.learned_overrides) ? policy.learned_overrides.map(String) : [];
   return {policy, hash: sha(text)};
@@ -244,7 +255,7 @@ function removeTemp(p) {
 }
 /** 登記成功的任務不再需要交接檔（回報已寫入 plan.json）；失敗的保留到重新派發，供查原因。須在 savePlan 之後呼叫 */
 function dropHandoffs(project, plan, ids) {
-  for (const id of ids) if (!['TODO', 'RUNNING', 'FAILED'].includes(taskOf(plan, id).status)) removeTemp(handoffPath(project, plan, id));
+  for (const id of ids) if (!['TODO', 'RUNNING', 'FAILED'].includes(taskOf(plan, id).status) && !taskOf(plan, id).lead) removeTemp(handoffPath(project, plan, id));
 }
 /** 全部任務完成：正式結果已在 manifest、decisions/ 與 Artifact，刪除整個 run。先存 DONE，沒刪成時也不會被當成進行中 */
 function finishRun(project, plan, ctx = {}) {
@@ -305,7 +316,7 @@ function startRun(project, {goal, modules, constraints = [], date} = {}) {
   if (!modules?.length) fail('start 需要至少一個 --module');
   const cur = activeRun(project);
   if (cur) fail(`已有進行中的自動駕駛 ${cur.run}（${cur.state}）；續跑請執行 status／next，或先處理其審查包`);
-  const {hash} = loadPolicy(project);
+  const {policy, hash} = loadPolicy(project);
   const agreed = [];
   for (const text of constraints) addConstraint(agreed, text);
   const tasks = [];
@@ -325,7 +336,7 @@ function startRun(project, {goal, modules, constraints = [], date} = {}) {
   }
   let run = runId(date);
   while (fs.existsSync(runDir(project, run))) run = `${run}-${crypto.randomBytes(2).toString('hex')}`;
-  const plan = {tool: 'adf-autopilot', format: FORMAT, run, goal, created: now(), policy_hash: hash, state: tasks.length ? 'ACTIVE' : 'DONE', stop_reason: null, modules, constraints: agreed, tasks};
+  const plan = {tool: 'adf-autopilot', format: FORMAT, run, goal, created: now(), policy_hash: hash, dispatch_unit: policy.dispatch_unit, state: tasks.length ? 'ACTIVE' : 'DONE', stop_reason: null, modules, constraints: agreed, tasks};
   if (!tasks.length) return plan; // 沒有待辦任務，不留下空的 run
   ignoreTemp(project);
   savePlan(project, plan);
@@ -398,6 +409,8 @@ const NO_AGENT_REASON = plan => `無法開啟子代理（${plan.stop_reason}）�
 export function ready(plan, t, policy, map = null) {
   const m = map || taskMapOf(plan);
   if (!depsOf(plan, t, m).every(d => ['DONE', 'PROVISIONAL'].includes(d.status))) return false;
+  // 依工作段派工時：段內的先行不限深度，前面的工作段要核准後才往下做
+  if (byPhase(plan)) return upstream(plan, t, m).every(d => d.status !== 'PROVISIONAL' || segmentOf(d.stage) === segmentOf(t.stage));
   return upstream(plan, t, m).filter(d => d.status === 'PROVISIONAL').length <= policy.provisional_depth;
 }
 
@@ -432,8 +445,28 @@ function stopState(project, plan, policy, preDecs = null) {
   return null;
 }
 
-const taskInfo = (plan, t) => ({id: t.id, module: t.module, stage: t.stage, skill: t.skill,
-  handoff: posix(path.join(AP_DIR, 'runs', plan.run, 'handoff', `${t.id}.md`))});
+/** 從 t 起、同一個子代理要做的任務：同 Module、同工作段、依序仍為 TODO 或 t 本身 */
+function bundleOf(plan, t) {
+  if (!byPhase(plan) || isInline(plan)) return [t];
+  const out = [t];
+  for (const x of plan.tasks.slice(plan.tasks.indexOf(t) + 1)) {
+    if (x.module !== t.module) continue;
+    if (x.status !== 'TODO' || segmentOf(x.stage) !== segmentOf(t.stage)) break;
+    out.push(x);
+  }
+  return out;
+}
+/** 目前在做的任務：工作段的代號是第一個任務（lead），段內往下做之後 RUNNING 的是後面的任務 */
+function currentOf(plan, id) {
+  const t = taskOf(plan, id);
+  return t.lead ? plan.tasks.find(x => x.lead === t.lead && x.status === 'RUNNING') || t : t;
+}
+const taskInfo = (plan, t) => {
+  const bundle = bundleOf(plan, t);
+  return {id: t.id, module: t.module, stage: t.stage, skill: t.skill,
+    ...(bundle.length > 1 ? {segment: segmentOf(t.stage), stages: bundle.map(x => x.stage)} : {}),
+    handoff: posix(path.join(AP_DIR, 'runs', plan.run, 'handoff', `${t.id}.md`))};
+};
 
 export function next(project) { return locked(project, () => nextTasks(project)); }
 function nextTasks(project) {
@@ -471,6 +504,11 @@ const STAGE_MUST_READ = {
   'verification.comparison': ['manifest.yaml', 'analysis/legacy-behavior.md', 'spec/standards.md', 'verification/comparison.md'],
   'verification.traceability': ['manifest.yaml', 'spec/requirements.md', 'analysis/legacy-behavior.md', 'spec/rules.md', 'verification/functional-scenarios.md', 'verification/test-cases.md', 'verification/traceability.md'],
 };
+
+// 各 Stage 會用到的 core/module-format.md 章節（避免子代理整份讀入）
+const STAGE_SECTIONS = {analysis: '4', specification: '4', standards: '9.5', prototype: '4', design: '4,11', development: '3.3',
+  'verification.test_generation': '4,12', 'verification.execution': '12', 'verification.traceability': '4,6.2'};
+const sectionsFor = stage => `1,2,3,${STAGE_SECTIONS[stage] || STAGE_SECTIONS[stage.split('.')[0]] || '4'}`;
 
 function resolveSkillRoot(project) {
   try {
@@ -528,19 +566,10 @@ function handoffTask(project, taskId, ctx) {
   if (inline && plan.tasks.some(x => x !== t && x.status === 'RUNNING')) fail('在同一個 session 執行時一次只能有一個任務，先 record 執行中的任務');
   if (!ready(plan, t, policy)) fail(`${t.id} 的上游尚未完成或超過先行深度（provisional_depth: ${policy.provisional_depth}），不能派發`);
   if (t.status === 'TODO' && plan.tasks.some(x => x.status === 'RUNNING' && x.module === t.module)) fail(`${t.module} 已有執行中的任務，同一個 Module 一次只跑一個任務`);
+  const bundle = bundleOf(plan, t);
   const dir = moduleDir(project, t.module);
-  const mustSet = new Set(STAGE_MUST_READ[t.stage] || ['manifest.yaml']);
-  const mustInputs = [], otherInputs = [];
-  for (const f of ARTIFACTS) {
-    if (!fs.existsSync(path.join(dir, f))) continue;
-    const item = `- modules/${t.module}/${f}`;
-    if (mustSet.has(f)) mustInputs.push(item); else otherInputs.push(item);
-  }
   const hasGlossary = fs.existsSync(path.join(project, GLOSSARY_FILE));
-  if (hasGlossary) mustInputs.unshift(`- ${GLOSSARY_FILE}（專案通用語言：優先以 \`glossary.mjs\` 查詢適用本 Module 的術語，產出與決策一律使用標準術語）`);
   const dec = decisionFile(t.work_item);
-  if (fs.existsSync(path.join(dir, dec))) mustInputs.push(`- modules/${t.module}/${dec}（本 Work Item 已有的決策，沿用不重複決定）`);
-  const provisional = upstream(plan, t).filter(d => d.status === 'PROVISIONAL').map(d => `${d.id}（${d.stage}）`);
   const skillRoot = resolveSkillRoot(project);
   const cli = `node ${skillRoot}/adf-project-install/scripts/autopilot.mjs`;
   const runCache = ctx?.runCache || createRunCache();
@@ -550,26 +579,70 @@ function handoffTask(project, taskId, ctx) {
     errs = ck.summary.error;
     workType = ck.manifest?.work_item?.type ?? null;
   } catch { errs = null; }
-  const preflight = preflightSummary(project, t.module, t.stage, t.skill, workType);
   const agreed = constraintsOf(plan).filter(c => c.scope === 'TASK');
-  t.errors_before = errs;
-  t.started_at = now();
-  try { t.valid_hooks = validFlowHooks(project, dir, readManifest(project, t.module).manifest); } catch { t.valid_hooks = []; }
-  const body = `# ${t.id} ${t.module}／${t.stage}（${t.skill}）
+  const provisional = upstream(plan, t).filter(d => d.status === 'PROVISIONAL').map(d => `${d.id}（${d.stage}）`);
+  activate(project, plan, t, errs);
+  const listed = new Set();
+  const inputsOf = x => {
+    const mustSet = new Set(STAGE_MUST_READ[x.stage] || ['manifest.yaml']);
+    const must = [], other = [];
+    for (const f of ARTIFACTS) {
+      if (!fs.existsSync(path.join(dir, f)) || listed.has(f)) continue;
+      if (mustSet.has(f)) { must.push(`- modules/${t.module}/${f}`); listed.add(f); }
+      else if (bundle.length === 1) other.push(`- modules/${t.module}/${f}`);
+    }
+    if (x === t) {
+      if (hasGlossary) must.unshift(`- ${GLOSSARY_FILE}（專案通用語言：優先以 \`glossary.mjs\` 查詢適用本 Module 的術語，產出與決策一律使用標準術語）`);
+      if (fs.existsSync(path.join(dir, dec))) must.push(`- modules/${t.module}/${dec}（本 Work Item 已有的決策，沿用不重複決定）`);
+    }
+    return {must, other};
+  };
+  const specLine = x => `規格章節（需要時才讀）：\`node ${skillRoot}/adf-project-install/scripts/project.mjs resolve <project> core/module-format.md --section ${sectionsFor(x.stage)}\``;
+  const stageBlock = (x, n) => {
+    const {must} = inputsOf(x);
+    return `### ${n + 1}. ${x.stage}（${x.skill}）${x.note ? `\n\n**本次重做原因（Human 回覆）**：${x.note}` : ''}
+
+Preflight（工具已預查，標示「無」者可略過）：
+${preflightSummary(project, x.module, x.stage, x.skill, workType).join('\n')}
+
+必讀${n ? '（前面 Stage 已讀過的不重讀）' : ''}：
+${must.join('\n') || '- （沒有新增的既有檔案）'}
+${specLine(x)}`;
+  };
+  let intro;
+  if (bundle.length === 1) {
+    const {must, other} = inputsOf(t);
+    intro = `本任務：依 \`${t.skill}\` 的 SKILL.md 完成 Module \`${t.module}\`（Work Item \`${t.work_item}\`）的 \`${t.stage}\` Stage。${t.note ? `\n\n**本次重做原因（Human 回覆）**：${t.note}` : ''}
+
+## Preflight（工具已預查，標示「無」者可略過）
+${preflightSummary(project, t.module, t.stage, t.skill, workType).join('\n')}
+
+## 本階段必讀
+${must.join('\n') || '- （Module 尚無 Artifact）'}
+${other.length ? `\n### 其他既有檔案（按需再讀）\n${other.join('\n')}\n` : ''}${specLine(t)}
+`;
+  } else {
+    intro = `本任務：Module \`${t.module}\`（Work Item \`${t.work_item}\`）的${SEGMENT_LABEL[segmentOf(t.stage)]}工作段，依序完成下列 ${bundle.length} 個 Stage，各依所列 Skill 的 SKILL.md。共用規範（core/invariants.md、core/runtime-compat.md）整段只讀一次。
+
+## 各 Stage（依序）
+${bundle.map(stageBlock).join('\n\n')}
+
+## 段內進度
+- 每完成一個 Stage（最後一個除外）立刻執行 \`${cli} stage-done <project> ${t.id} --note "<一句話摘要>" --changed "<檔案,...>"\`（需要 Human 核准時加 \`--needs-approval\`）。
+- 回傳 \`continue\` 才做下一個 Stage；回傳 \`stop\` 就直接結束，不必填回報。
+- 回傳 \`failure\`：修正後重跑；無法修正時填回報 \`FAILED\`。
+- 最後一個 Stage 完成、或目前的 Stage 需要回報 \`BLOCKED\`／\`FAILED\` 時填文末回報；回報只描述目前這個 Stage。
+- \`decide --task\` 一律填 \`${t.id}\`。
+`;
+  }
+  const body = `# ${t.id} ${t.module}／${bundle.length > 1 ? `${SEGMENT_LABEL[segmentOf(t.stage)]}工作段` : `${t.stage}（${t.skill}）`}
 
 > run ${plan.run}。只依本檔工作，不假設任何對話上下文；產出寫入 Module 檔案，結果只寫在文末的回報區塊。${inline ? '\n> 未隔離執行：使用者同意由主對話直接執行本任務。不要引用先前對話的內容當作依據。' : ''}
 
 ## 目標
 ${plan.goal}
 
-本任務：依 \`${t.skill}\` 的 SKILL.md 完成 Module \`${t.module}\`（Work Item \`${t.work_item}\`）的 \`${t.stage}\` Stage。${t.note ? `\n\n**本次重做原因（Human 回覆）**：${t.note}` : ''}
-
-## Preflight（工具已預查，標示「無」者可略過）
-${preflight.join('\n')}
-
-## 本階段必讀
-${mustInputs.join('\n') || '- （Module 尚無 Artifact）'}
-${otherInputs.length ? `\n### 其他既有檔案（按需再讀）\n${otherInputs.join('\n')}\n` : ''}${agreed.length ? `\n## 使用者約定（本次執行都適用）\n${agreed.map(c => `- ${c.id}：${c.text}`).join('\n')}\n\n約定只能讓限制更嚴格：與 core/invariants.md、Skill 禁止事項或已核准規範衝突時，以後者為準並登記決策；約定不等於 Human 核准。\n` : ''}${provisional.length ? `\n上游尚未經 Human 核准（先行）：${provisional.join('、')}。以其內容為準繼續，不得把上游標為 APPROVED。\n` : ''}
+${intro}${agreed.length ? `\n## 使用者約定（本次執行都適用）\n${agreed.map(c => `- ${c.id}：${c.text}`).join('\n')}\n\n約定只能讓限制更嚴格：與 core/invariants.md、Skill 禁止事項或已核准規範衝突時，以後者為準並登記決策；約定不等於 Human 核准。\n` : ''}${provisional.length ? `\n上游尚未經 Human 核准（先行）：${provisional.join('、')}。以其內容為準繼續，不得把上游標為 APPROVED。\n` : ''}
 ## 決策規則（policy：${AP_DIR}/policy.yaml）
 遇到 \`UNKNOWN\`、\`REVIEW_REQUIRED\`、\`CONFLICT\` 或缺資料時，**不要問 Human**（由調度者轉達），依 Risk 分級後登記決策：
 
@@ -592,10 +665,10 @@ ${cli} decide <project> --task ${t.id} --level <D1|D2|D3|D4> --question "<問題
 - Human Gate 不得標 \`APPROVED\`；需要 Human 核准的 Stage 完成時 Review 狀態標 \`READY_FOR_REVIEW\`。Artifact 列的 \`DRAFT\` 由工具在 Human 核准 Gate 時改為 \`APPROVED\`，不要自行修改；唯一例外：決策檔中決定者為 \`HUMAN\` 的 DEC 已明確核准該列時，改為 \`APPROVED\` 並註明依該 DEC。
 - 依 core/invariants.md 執行專案 Hook；exit 1 修正後重跑，仍失敗則 \`result: FAILED\`。exit 3 是流程型 Hook 待執行：依流程檔執行後以 \`hooks.mjs record\` 記錄，流程本身需要 Human 時登記為 D3。必要 Hook 沒有這次有效的通過紀錄時，回報 \`DONE\` 會被判定失敗。
 - 審查類 Hook 不通過、要由前面 Stage 修正時：記錄 \`FAIL\`，登記 D3（\`--stages\` 填要退回的 Stage），以 \`result: BLOCKED\` 回報，不自行修改前面 Stage 的產出。
-- manifest \`${manifestKey(t.stage)}\` 完成時設為 \`done\`（工具會依核准狀態改為 \`provisional\`）。
+- manifest ${bundle.map(x => `\`${manifestKey(x.stage)}\``).join('、')} 完成時設為 \`done\`（工具會依核准狀態改為 \`provisional\`）。
 
 ## 完成標準
-- 本 Stage 依 Skill 的完成條件完成；\`module-check.mjs modules/${t.module} --json\` 的 ERROR 不比開始時多（開始時：${t.errors_before ?? '未知'} 個）。
+- ${bundle.length > 1 ? '每個' : '本'} Stage 依 Skill 的完成條件完成；\`module-check.mjs modules/${t.module} --json\` 的 ERROR 不比開始時多（開始時：${t.errors_before ?? '未知'} 個）。
 - 所有自行決定的事項都已登記 DEC。
 
 ## 回報（完成後把下方 YAML 填好，保留標記；只寫回報，不貼完整產出）
@@ -611,14 +684,25 @@ note:              # 一句話摘要（≤ 80 字）
   const p = handoffPath(project, plan, t.id);
   fs.mkdirSync(path.dirname(p), {recursive: true});
   fs.writeFileSync(p, body);
-  t.status = 'RUNNING';
-  t.executed = inline ? 'INLINE' : 'AGENT';
-  delete t.note_pending;
-  t.attempts_started = (t.attempts_started || 0) + 1;
+  if (bundle.length > 1) {
+    t.bundle = bundle.map(x => x.id);
+    for (const x of bundle) { x.lead = t.id; delete x.note_pending; }
+  } else { delete t.bundle; delete t.lead; }
   plan.since_checkpoint = (plan.since_checkpoint || 0) + 1;
   if (!ctx?.deferSave) savePlan(project, plan, {policy});
-  journal(project, plan, 'handoff', {task: t.id, errors_before: errs});
-  return {run: plan.run, task: t.id, handoff: posix(path.relative(project, p)), policy: {provisional_depth: policy.provisional_depth}};
+  journal(project, plan, 'handoff', {task: t.id, errors_before: errs, ...(bundle.length > 1 ? {bundle: t.bundle} : {})});
+  return {run: plan.run, task: t.id, handoff: posix(path.relative(project, p)), ...(bundle.length > 1 ? {stages: bundle.map(x => x.stage)} : {}), policy: {provisional_depth: policy.provisional_depth}};
+}
+
+/** 開始做一個任務：記錄開始時的狀態，供登記時比較 */
+function activate(project, plan, t, errorsBefore) {
+  t.errors_before = errorsBefore;
+  t.started_at = now();
+  try { t.valid_hooks = validFlowHooks(project, moduleDir(project, t.module), readManifest(project, t.module).manifest); } catch { t.valid_hooks = []; }
+  t.status = 'RUNNING';
+  t.executed = isInline(plan) ? 'INLINE' : 'AGENT';
+  delete t.note_pending;
+  t.attempts_started = (t.attempts_started || 0) + 1;
 }
 
 // ---------- decide ----------
@@ -626,7 +710,7 @@ const bump = (level, steps = 1) => LEVELS[Math.min(LEVELS.indexOf(level) + steps
 export function decide(project, a) { return locked(project, () => decideTask(project, a)); }
 function decideTask(project, a) {
   const plan = requireRun(project);
-  const t = taskOf(plan, a.task || fail('decide 需要 --task'));
+  const t = currentOf(plan, a.task || fail('decide 需要 --task'));
   if (!['D1', 'D2', 'D3', 'D4'].includes(a.level)) fail('--level 必須是 D1、D2、D3 或 D4');
   for (const k of ['question', 'evidence', 'stages']) if (!a[k]) fail(`decide 需要 --${k}`);
   if (['D1', 'D2'].includes(a.level) && !a.decision) fail('D1／D2 需要 --decision（推薦答案）');
@@ -668,14 +752,76 @@ export function parseReport(text) {
   return {report: y};
 }
 
-export function record(project, taskId, ctx = null) { return locked(project, () => recordTask(project, taskId, ctx)); }
+export function record(project, taskId, ctx = null) {
+  return locked(project, () => {
+    const plan = ctx?.plan || requireRun(project), t = taskOf(plan, taskId);
+    const lead = t.lead ? taskOf(plan, t.lead) : null;
+    return lead?.bundle ? recordSegment(project, plan, lead, ctx) : recordTask(project, taskId, ctx);
+  });
+}
+
+/** 段內依序下一個任務；沒有或不能做時回傳 null 與原因 */
+function advance(project, plan, t, policy) {
+  const lead = taskOf(plan, t.lead), at = lead.bundle.indexOf(t.id), next1 = lead.bundle[at + 1];
+  if (!['DONE', 'PROVISIONAL'].includes(t.status)) return {stop: `${t.id} 為 ${t.status}：${t.note || ''}`};
+  if (!next1) return {stop: '本工作段的 Stage 都已完成'};
+  const x = taskOf(plan, next1);
+  return x.status === 'TODO' && ready(plan, x, policy) ? {task: x} : {stop: `${x.id}（${x.stage}）目前不能做`};
+}
+
+/** 子代理在工作段內完成一個 Stage：檢查通過才登記並往下做；沒通過時不算失敗次數，修正後重跑 */
+export function stageDone(project, taskId, {note, changed, needsApproval} = {}) {
+  return locked(project, () => {
+    const plan = requireRun(project), t = currentOf(plan, taskId);
+    if (t.status !== 'RUNNING' || !t.lead) fail(`${taskId} 目前不在工作段執行中`);
+    const {policy} = loadPolicy(project);
+    const report = {result: 'DONE', note, needs_approval: !!needsApproval, changed: splitList(changed)};
+    const r = recordTask(project, t.id, {plan, policy, report, interactive: true, deferSave: true, check: true});
+    if (r.failure) return {run: plan.run, task: t.id, stage: t.stage, failure: r.failure};
+    const step = advance(project, plan, t, policy);
+    if (step.task) {
+      let errs = null;
+      try { errs = checkModule(moduleDir(project, step.task.module), {project, git: false, cache: createRunCache()}).summary.error; } catch { errs = null; }
+      activate(project, plan, step.task, errs);
+    }
+    savePlan(project, plan, {policy});
+    return {run: plan.run, task: t.id, stage: t.stage, status: t.status, ...(step.task ? {continue: step.task.stage} : {stop: step.stop})};
+  });
+}
+
+/** 工作段結束：登記目前的 Stage（子代理沒用 stage-done 就做完後面的也一併登記），其餘退回待辦 */
+function recordSegment(project, plan, lead, ctx) {
+  const policy = ctx?.policy || loadPolicy(project).policy, allDecs = ctx?.allDecs || runDecisions(project, plan);
+  const members = lead.bundle.map(id => taskOf(plan, id));
+  let cur = members.find(x => x.status === 'RUNNING'), failure = null;
+  const {report} = parseReport(readText(handoffPath(project, plan, lead.id)));
+  while (cur) {
+    const {started_at, errors_before, valid_hooks} = cur;
+    const r = recordTask(project, cur.id, {...ctx, plan, policy, allDecs, interactive: true, deferSave: true});
+    failure = r.failure;
+    if (failure || report?.result !== 'DONE') break;
+    const step = advance(project, plan, cur, policy);
+    const raw = step.task && stageRaw(readManifest(project, step.task.module).manifest, step.task.stage);
+    if (!step.task || !DONE_RAW.includes(raw)) break;
+    Object.assign(step.task, {status: 'RUNNING', started_at, errors_before, valid_hooks, executed: cur.executed});
+    cur = step.task;
+  }
+  const ran = members.filter(x => x.status !== 'TODO' || x === cur);
+  for (const x of members) delete x.lead;
+  delete lead.bundle;
+  const stop = ctx?.interactive ? null : stopState(project, plan, policy, allDecs);
+  if (stop && plan.state === 'ACTIVE' && !plan.tasks.some(x => x.status === 'RUNNING')) { plan.state = 'STOPPED'; plan.stop_reason = stop; }
+  if (!ctx?.deferSave) { savePlan(project, plan, {policy, decs: allDecs}); if (!failure) removeTemp(handoffPath(project, plan, lead.id)); }
+  const last = cur || ran.at(-1) || lead;
+  return {run: plan.run, task: lead.id, status: last.status, failure, decisions: [...new Set(members.flatMap(x => x.decisions))],
+    stages: ran.map(x => ({task: x.id, stage: x.stage, status: x.status})), stop: !!stop, reason: stop};
+}
 function recordTask(project, taskId, ctx) {
   const plan = ctx?.plan || requireRun(project);
   const t = taskOf(plan, taskId);
   if (t.status !== 'RUNNING') fail(`${t.id} 的狀態是 ${t.status}，只能登記 RUNNING 的任務（先執行 handoff）`);
   const policy = ctx?.policy || loadPolicy(project).policy;
-  const p = handoffPath(project, plan, t.id);
-  const {report, error} = parseReport(readText(p));
+  const {report, error} = ctx?.report ? {report: ctx.report} : parseReport(readText(handoffPath(project, plan, t.lead || t.id)));
   const allDecs = ctx?.allDecs || runDecisions(project, plan);
   const decs = [...allDecs.values()].filter(d => d.task === t.id);
   t.decisions = [...new Set([...t.decisions, ...decs.map(d => d.id)])];
@@ -701,6 +847,7 @@ function recordTask(project, taskId, ctx) {
     if (miss.length) failure = `必要 Hook 沒有有效的通過紀錄：${miss.map(h => `${h.hook}（${h.position}，${h.reason}）`).join('、')}`;
   }
   if (!failure && report.result === 'FAILED') failure = report.blocked_reason || '子代理回報 FAILED';
+  if (failure && ctx?.check) return {failure};
   if (report && report.needs_approval === true) t.gate = true;
   // 這個 Stage 的產出仍是 DRAFT（例如測試案例）：需要 Human 核准，否則之後不計入覆蓋率也不能結案
   if (report?.result === 'DONE' && !t.gate && draftRows(project, t.module, filesOf(t.stage)).length) t.gate = true;
@@ -847,7 +994,7 @@ function reset(project, plan, t, note, stageQueue = null) {
   const manifestCache = new Map();
   for (const x of [t, ...downstream(plan, t)]) {
     if (x.status === 'TODO' && x !== t) continue;
-    x.status = 'TODO'; x.attempts = 0;
+    x.status = 'TODO'; x.attempts = 0; delete x.lead; delete x.bundle;
     if (x === t) instruct(x, note); else { x.note = `上游 ${t.id} 重做`; delete x.note_pending; }
     if (!manifestCache.has(x.module)) manifestCache.set(x.module, readManifest(project, x.module).manifest);
     const raw = stageRaw(manifestCache.get(x.module), x.stage);
@@ -1035,12 +1182,28 @@ function openItems(plan, decs) {
     const d1 = auto.filter(d => d.level === 'D1');
     if (d1.length) push('CONFIRM_BATCH', m, d1.map(ref), {decisions: d1.map(d => ({key: ref(d), ...decData(d)})), answer: 'ACCEPT（全部 keys）；要推翻的另以 OVERRIDE: <新決定> 回答'});
   }
-  for (const t of gates) if (depsOf(plan, t, map).every(d => d.status === 'DONE'))
-    push('GATE', t.module, [t.id], {task: t.id, stage: t.stage, skill: t.skill, summary: t.summary, changed: t.changed || [], isolated: t.executed !== 'INLINE', returnable: back(t.id).returnable, answer: `APPROVE | CHANGES: <要修改的地方>${back(t.id).hint}`});
+  const gateData = t => ({task: t.id, stage: t.stage, skill: t.skill, summary: t.summary, changed: t.changed || [], isolated: t.executed !== 'INLINE', returnable: back(t.id).returnable, answer: `APPROVE | CHANGES: <要修改的地方>${back(t.id).hint}`});
+  if (!byPhase(plan)) {
+    for (const t of gates) if (depsOf(plan, t, map).every(d => d.status === 'DONE')) push('GATE', t.module, [t.id], gateData(t));
+    return items;
+  }
+  // 依工作段派工：整段做完才問，同一段的 Gate 一次核准
+  for (const m of plan.modules) for (const s of SEGMENTS) {
+    const seg = plan.tasks.filter(t => t.module === m && segmentOf(t.stage) === s), mine = gates.filter(t => seg.includes(t));
+    if (!mine.length || seg.some(t => ['TODO', 'RUNNING'].includes(t.status))) continue;
+    if (!upstream(plan, mine[0], map).every(d => d.status === 'DONE' || seg.includes(d))) continue;
+    const last = mine.at(-1), data = gateData(last);
+    push('GATE', m, mine.map(t => t.id), mine.length === 1 ? data : {...data, segment: s, summary: mine.map(t => `${t.stage}：${t.summary || '—'}`).join('；'),
+      changed: [...new Set(seg.flatMap(t => t.changed || []))], isolated: seg.every(t => t.executed !== 'INLINE'),
+      gates: mine.map(t => ({key: t.id, stage: t.stage, skill: t.skill, summary: t.summary})),
+      answer: `全部核准：answer ${mine.map(t => t.id).join(' ')} --value APPROVE；要修改時只回答該任務 CHANGES: <說明>，或 RETURN <Stage>: <指示>`});
+  }
   return items;
 }
 /** 還有問題或 Gate 沒有回答的 Module：統籌不再往下派工 */
-const heldModules = (plan, decs) => new Set([...plan.tasks.filter(t => ['BLOCKED', 'FAILED', 'DEFERRED'].includes(t.status) || (t.status === 'PROVISIONAL' && t.gate)).map(t => t.module),
+const gateHolds = (plan, t) => t.status === 'PROVISIONAL' && t.gate
+  && !(byPhase(plan) && plan.tasks.some(x => x.module === t.module && x.status === 'TODO' && segmentOf(x.stage) === segmentOf(t.stage)));
+const heldModules = (plan, decs) => new Set([...plan.tasks.filter(t => ['BLOCKED', 'FAILED', 'DEFERRED'].includes(t.status) || gateHolds(plan, t)).map(t => t.module),
   ...[...decs.values()].filter(d => d.status === 'DEFERRED').map(d => d.module)]);
 
 /** 自動駕駛留下的審查包：沒有填寫時改名保留並由統籌接手；已填寫的要先套用，不可丟掉 */
@@ -1092,7 +1255,7 @@ export function questions(project, skip = []) {
   const open = ready1.filter(x => !x.keys.some(k => skip.includes(k))), now1 = groupItems(open);
   if (now1[0]?.kind === 'GATE') {
     const t = taskOf(plan, now1[0].task);
-    now1[0].unresolved = unresolvedIn(project, t);
+    now1[0].unresolved = unresolvedIn(project, {module: t.module, changed: now1[0].changed});
     now1[0].approves = approvals(draftRows(project, t.module, filesUpTo(t.stage)));
   }
   return {run: plan.run, question: now1[0] || null, remaining: Math.max(0, now1.length - 1), waiting: items.length - ready1.length, ...(skip.length ? {skipped: ready1.length - open.length} : {})};
@@ -1152,7 +1315,8 @@ export function answer(project, keys, value, sets = []) {
     takeOverPacket(project, plan);
     const items = openItems(plan, runDecisions(project, plan));
     const found = new Map(entries.map(([k]) => [k, items.find(x => x.keys.includes(k))]));
-    if (keys?.length > 1 && !(shared === 'ACCEPT' && keys.every(k => !found.get(k) || ['CONFIRM', 'CONFIRM_BATCH'].includes(found.get(k).kind))))
+    const oneGate = shared === 'APPROVE' && !sets.length && found.get(keys?.[0])?.kind === 'GATE' && keys.every(k => found.get(keys[0]).keys.includes(k));
+    if (keys?.length > 1 && !oneGate && !(shared === 'ACCEPT' && keys.every(k => !found.get(k) || ['CONFIRM', 'CONFIRM_BATCH'].includes(found.get(k).kind))))
       fail('共用同一個 --value 時一次只能回答一項；只有 D1、D2 決策可以整批 ACCEPT，其他用 --set 各自回答');
     for (const [k, v] of entries) {
       const it = found.get(k);
@@ -1160,7 +1324,7 @@ export function answer(project, keys, value, sets = []) {
       if (it.waiting) fail(`${it.module} 還有執行中的任務，等它 record 後再回答 ${k}`);
       if (it.kind === 'DECISION' && /^(ACCEPT|APPROVE|RETRY|OK)$/i.test(v)) fail(`${k} 需要寫出決定的內容，不能只寫 ${v}`);
     }
-    if (entries.length > 1) {
+    if (entries.length > 1 && !oneGate) {
       if (new Set([...found.values()].map(x => x.module)).size > 1) fail('一次只能回答同一個 Module 的決策');
       const errors = entries.map(([k, v]) => answerError(plan, found.get(k), k, v)).filter(Boolean);
       if (errors.length) fail(`全部未套用：${errors.join('；')}`);
@@ -1181,12 +1345,15 @@ export function undispatch(project, ids, reason) {
     if (!reason) fail('undispatch 需要 --reason');
     if (isInline(plan)) fail('目前已是在同一個 session 執行，沒有派發中的子代理');
     if (plan.state === 'WAITING_REVIEW') fail('審查包等待 Human 回覆，目前沒有派發中的任務');
-    const tasks = ids.map(id => taskOf(plan, id));
+    const tasks = ids.map(id => currentOf(plan, id));
     for (const t of tasks) {
       if (t.status !== 'RUNNING') fail(`${t.id} 的狀態是 ${t.status}，只能退回 RUNNING 的任務`);
-      if (parseReport(readText(handoffPath(project, plan, t.id))).report) fail(`${t.id} 已有回報，請執行 record`);
+      if (parseReport(readText(handoffPath(project, plan, t.lead || t.id))).report) fail(`${t.id} 已有回報，請執行 record`);
     }
-    for (const t of tasks) { t.status = 'TODO'; t.attempts_started = Math.max(0, (t.attempts_started || 1) - 1); delete t.executed; }
+    for (const t of tasks) {
+      t.status = 'TODO'; t.attempts_started = Math.max(0, (t.attempts_started || 1) - 1); delete t.executed;
+      if (t.lead) { const lead = t.lead; for (const x of plan.tasks) if (x.lead === lead) { delete x.lead; delete x.bundle; } }
+    }
     plan.since_checkpoint = Math.max(0, (plan.since_checkpoint || 0) - tasks.length);
     plan.state = 'NO_AGENT';
     plan.stop_reason = String(reason);
@@ -1218,7 +1385,7 @@ export function setExecution(project, mode, by) {
 // ---------- CLI ----------
 function parseArgs(argv) {
   const out = {_: [], module: [], constraint: [], set: [], skip: []};
-  const flags = new Set(['json', 'conflict', 'changes-behavior', 'interactive']);
+  const flags = new Set(['json', 'conflict', 'changes-behavior', 'interactive', 'dispatch', 'then-next', 'needs-approval']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith('--')) { out._.push(a); continue; }
@@ -1231,6 +1398,19 @@ function parseArgs(argv) {
   return out;
 }
 
+/** 直接為可執行的任務產生交接檔，調度者少一次往返 */
+function dispatch(project, result) {
+  if (result.checkpoint) return result; // 先讓使用者決定是否交接；選擇繼續後再取一次才派工
+  for (const t of result.tasks) handoff(project, t.id);
+  return result;
+}
+function nextStep(project, interactive) {
+  return dispatch(project, interactive ? nextInteractive(project) : next(project));
+}
+const stepText = n => [n.action || (n.stop ? '停止' : n.done ? '完成' : '可派工'), n.reason || '', ...n.tasks.map(t => `${t.id} ${t.module}／${(t.stages || [t.stage]).join('、')} ${t.handoff}`),
+  n.questions ? `待回答 ${n.questions} 項` : '', n.checkpoint || ''].filter(Boolean).join('\n');
+const stepCode = n => (n.stop || ['STOP', 'NO_AGENT'].includes(n.action) ? 3 : 0);
+
 function print(result, json, text) {
   if (json) console.log(JSON.stringify(result, null, 2));
   else console.log(text(result));
@@ -1238,7 +1418,7 @@ function print(result, json, text) {
 
 export function main(argv) {
   const [cmd, projectArg, ...rest] = argv;
-  const usage = 'usage: autopilot.mjs <start|status|next|handoff|decide|record|packet|apply-review|questions|answer|constraint|undispatch|execution> <project> [...]';
+  const usage = 'usage: autopilot.mjs <start|status|next|handoff|decide|stage-done|record|packet|apply-review|questions|answer|constraint|undispatch|execution> <project> [...]';
   if (!cmd || !projectArg) fail(usage);
   const a = parseArgs(rest);
   const project = path.resolve(projectArg);
@@ -1246,7 +1426,8 @@ export function main(argv) {
   switch (cmd) {
     case 'start': { const plan = start(project, {goal: a.goal, modules: a.module, constraints: a.constraint}); print(plan, a.json, r => (r.tasks.length ? `已建立 ${r.run}：${r.tasks.length} 個任務\n${readText(path.join(runDir(project, r.run), 'progress.md')) ?? ''}` : '沒有待辦的 Stage，未建立 run')); return 0; }
     case 'status': { const s = status(project); print(s, a.json, r => (r.run ? r.progress_text : '沒有自動駕駛紀錄')); return 0; }
-    case 'next': if (a.interactive) {
+    case 'stage-done': { if (!a._.length) fail('stage-done 需要任務 ID'); const r = stageDone(project, a._[0], a); print(r, a.json, x => (x.failure ? `未通過：${x.failure}` : x.continue ? `繼續 ${x.continue}` : `停止：${x.stop}`)); return r.failure ? 3 : 0; }
+    case 'next': if (a.dispatch) { const n = nextStep(project, a.interactive); print(n, a.json, stepText); return stepCode(n); } else if (a.interactive) {
       const n = nextInteractive(project);
       print(n, a.json, r => `${r.action}${r.reason ? `：${r.reason}` : ''}${r.tasks.map(t => `\n${t.id} ${t.module}／${t.stage}（${t.skill}）`).join('')}${r.questions ? `\n待回答 ${r.questions} 項` : ''}${r.checkpoint ? `\n${r.checkpoint}` : ''}`);
       return ['STOP', 'NO_AGENT'].includes(n.action) ? 3 : 0;
@@ -1266,12 +1447,18 @@ export function main(argv) {
     case 'decide': { const d = decide(project, a); print(d, a.json, r => `${r.id} ${r.level} ${r.status}${r.upgraded.length ? `（升級：${r.upgraded.join('；')}）` : ''}\n${r.instruction}`); return d.level === 'D4' ? 3 : 0; }
     case 'record': {
       if (!a._.length) fail('record 需要任務 ID');
+      if (a.thenNext) {
+        const records = a._.map(id => record(project, id, a.interactive ? {interactive: true} : null));
+        const n = nextStep(project, a.interactive);
+        print({run: n.run, records, next: n}, a.json, r => [...r.records.map(x => `${x.task} → ${x.status}${x.failure ? `（${x.failure}）` : ''}`), stepText(r.next)].join('\n'));
+        return stepCode(n);
+      }
       if (a._.length === 1) { const r = record(project, a._[0], a.interactive ? {interactive: true} : null); print(r, a.json, x => `${x.task} → ${x.status}${x.failure ? `（${x.failure}）` : ''}${x.stop ? `\n停止：${x.reason}` : ''}`); return r.stop ? 3 : 0; }
       const {run, list} = locked(project, () => {
         const plan = requireRun(project), {policy} = loadPolicy(project), allDecs = runDecisions(project, plan), runCache = createRunCache();
         const list = a._.map(id => record(project, id, {plan, policy, allDecs, runCache, interactive: a.interactive, deferSave: true}));
         savePlan(project, plan, {policy, decs: allDecs});
-        dropHandoffs(project, plan, a._);
+        dropHandoffs(project, plan, list.filter(x => !x.failure).map(x => x.task));
         return {run: plan.run, list};
       });
       const anyStop = list.some(x => x.stop);
